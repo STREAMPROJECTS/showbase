@@ -309,6 +309,7 @@ function begin() {
 	last = undefined;
 	attempt = 0;
 	history.replaceState(null, "", `/?room=${room}&role=${as}`);
+	document.body.dataset.role = as;
 	document.body.classList.toggle("overlay", as === "overlay");
 	form.hidden = true;
 	el<HTMLButtonElement>("enter").disabled = true;

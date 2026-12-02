@@ -92,9 +92,10 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 		["/play.html", "text/html"],
 		["/store.js", "text/javascript"],
 		["/view.js", "text/javascript"],
+		["/streams.js", "text/javascript"],
 		["/store.css", "text/css"],
 		["/store-mark.svg", "image/svg+xml"],
-		...["counter", "lotomal", "wheel"].map((n) => [
+		...["counter", "lotomal", "wheel", "round"].map((n) => [
 			"/art/" + n + ".webp",
 			"image/webp",
 		]),
@@ -154,8 +155,10 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 	});
 	const portal = await browser.newPage();
 	await portal.goto(origin);
-	await portal.getByRole("heading", { name: "Обзор", exact: true }).waitFor();
-	await portal.locator(".hero a").click();
+	await portal
+		.getByRole("heading", { name: "Игровая площадка", exact: true })
+		.waitFor();
+	await portal.getByRole("link", { name: /Счётчик/ }).click();
 	await portal
 		.getByRole("heading", { name: "Счётчик", exact: true, level: 1 })
 		.waitFor();

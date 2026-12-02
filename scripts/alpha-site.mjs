@@ -27,8 +27,9 @@ export async function writePortal(out) {
 		["apps/store/mark.svg", "store-mark.svg"],
 		["dist/apps/store/main.js", "store.js"],
 		["dist/apps/store/view.js", "view.js"],
+		["dist/apps/store/streams.js", "streams.js"],
 		["docs/GAME_SDK.md", "docs/game-sdk.md"],
-		...["counter", "lotomal", "wheel"].map((name) => [
+		...["counter", "lotomal", "wheel", "round"].map((name) => [
 			`apps/store/art/${name}.webp`,
 			`art/${name}.webp`,
 		]),

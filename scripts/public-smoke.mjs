@@ -20,7 +20,9 @@ try {
 		guest = await participant.newPage();
 	const home = publicURL.origin;
 	await guest.goto(home);
-	await guest.getByRole("heading", { name: "Обзор", level: 1 }).waitFor();
+	await guest
+		.getByRole("heading", { name: /^(Обзор|Игровая площадка)$/, level: 1 })
+		.waitFor();
 	assert.ok(
 		await guest.evaluate(
 			() => document.documentElement.scrollWidth <= innerWidth,
@@ -65,7 +67,6 @@ try {
 	console.log(
 		JSON.stringify({
 			portal: home,
-			room: publicURL.searchParams.get("room"),
 			score: score + 1,
 			publicRound: true,
 			reload: true,

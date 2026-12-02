@@ -3,118 +3,151 @@
 }
 body {
 	margin: 0;
+	min-height: 100dvh;
 	background: var(--bg);
 	color: var(--ink);
 	font-family: var(--font);
 }
 main {
-	width: min(calc(100% - 32px), 540px);
+	width: min(calc(100% - 28px), 540px);
 	margin: clamp(16px, 6vh, 70px) auto;
-	padding: clamp(20px, 4vw, 38px);
+	padding: clamp(18px, 3vw, 32px);
 	border: 1px solid var(--line);
-	border-radius: 9px;
+	border-top: 7px solid var(--accent);
+	border-radius: 20px;
 	background: var(--panel);
 }
 header {
 	display: flex;
 	align-items: center;
 	gap: 9px;
-	font: 750 20px var(--head);
+	font: 900 24px var(--head);
+	letter-spacing: -0.06em;
 	border-bottom: 1px solid var(--line);
-	padding-bottom: 20px;
-	letter-spacing: -0.04em;
+	padding-bottom: 17px;
 }
 .signal {
-	display: inline-grid;
-	place-items: center;
-	width: 27px;
-	height: 27px;
-	line-height: 1;
-	background: var(--accent);
-	color: var(--bg);
-	border-radius: 5px;
+	height: 33px;
+	width: 33px;
+	transform: rotate(-5deg);
 }
 h1 {
-	font: 640 clamp(31px, 5vw, 43px) / 1 var(--head);
+	font: 900 clamp(30px, 5vw, 44px) / 1.05 var(--head);
 	letter-spacing: -0.045em;
-	margin: 22px 0 12px;
+	margin: 22px 0 14px;
 }
 label {
 	display: grid;
-	gap: 6px;
-	margin: 15px 0;
-	font-size: 13px;
+	gap: 7px;
+	margin: 14px 0;
+	font-size: 14px;
+	font-weight: 650;
 	color: var(--dim);
 }
 input,
 select,
 button {
 	font: inherit;
-	min-height: 44px;
-	border-radius: 5px;
-	padding: 9px 12px;
+	min-height: 46px;
+	border-radius: 10px;
+	padding: 10px 12px;
 }
 input,
 select {
-	background: #101519;
+	background: var(--bg);
 	color: var(--ink);
-	border: 1px solid #455053;
-	font-size: 15px;
+	border: 1px solid var(--line);
+	font-size: 16px;
+}
+#code {
+	font-family: var(--mono);
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
 }
 button {
 	display: block;
 	background: var(--accent);
-	color: #162110;
-	font-weight: 650;
+	color: var(--bg);
+	font-weight: 750;
 	border: 0;
 	cursor: pointer;
-	margin: 18px 0;
+	margin: 18px 0 0;
+	width: 100%;
+	border-radius: 999px;
+}
+button:hover {
+	box-shadow: inset 0 0 0 2px var(--ink);
 }
 button:disabled {
-	opacity: 0.55;
+	opacity: 0.58;
 	cursor: wait;
 }
 :focus-visible {
-	outline: 2px solid var(--accent);
+	outline: 3px solid var(--lilac);
 	outline-offset: 3px;
+}
+#game > p {
+	display: inline-block;
+	background: var(--lilac);
+	color: var(--bg);
+	font-size: 13px;
+	font-weight: 700;
+	border-radius: 99px;
+	padding: 5px 11px;
+	margin: 0 0 18px;
+}
+#game > div {
+	color: var(--dim);
+	font-size: 14px;
 }
 output {
 	display: block;
-	margin: 6px 0 17px;
-	font: 650 clamp(62px, 11vw, 92px) / 1 var(--head);
+	font: 900 clamp(62px, 13vw, 108px) / 1 var(--head);
 	letter-spacing: -0.06em;
 	font-variant-numeric: tabular-nums;
+	margin: 3px 0 18px;
 }
 code {
-	display: block;
 	overflow-wrap: anywhere;
-	margin: 5px 0;
-	color: #cdd6cb;
+	display: block;
+	margin-top: 5px;
+	font-size: 14px;
+	color: var(--ink);
+}
+small,
+#status,
+#identity {
+	color: var(--dim);
+	font: 12px / 1.5 var(--mono);
 }
 small {
 	display: block;
-	line-height: 1.5;
-}
-small,
-#identity,
-#status {
-	color: var(--dim);
-	font: 12px / 1.55 var(--mono);
+	overflow-wrap: anywhere;
 }
 #identity {
 	overflow-wrap: anywhere;
 }
-#game > p {
-	color: var(--accent);
-	margin: 6px 0 24px;
-}
-#game > div {
-	color: var(--dim);
-	font-size: 13px;
+#revision {
+	margin-top: 18px;
 }
 #status {
+	margin: 16px 0 0;
 	border-top: 1px solid var(--line);
 	padding-top: 12px;
+}
+#status:empty {
+	display: none;
+}
+body[data-role="admin"] main,
+body[data-role="owner"] main {
+	border-top-color: var(--orange);
+}
+body[data-role="spectator"] main {
+	border-top-color: var(--lilac);
+}
+:root:has(body.overlay) {
+	color-scheme: normal;
+	background: transparent;
 }
 body.overlay,
 body.overlay main {
@@ -122,8 +155,8 @@ body.overlay main {
 }
 body.overlay main {
 	margin: 0;
-	max-width: 100%;
 	width: 100%;
+	max-width: none;
 	aspect-ratio: 16 / 9;
 	border: 0;
 	color: white;
@@ -136,6 +169,9 @@ body.overlay.online #status {
 	display: none;
 }
 body.overlay #status {
-	border: 0;
 	color: inherit;
+	border: 0;
+}
+body.overlay #game > p {
+	text-shadow: none;
 }

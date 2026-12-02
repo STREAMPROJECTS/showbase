@@ -1,3 +1,4 @@
+import { streamCards, streamFeed } from "./streams.js";
 import {
 	auth,
 	confirmation,
@@ -11,6 +12,8 @@ import {
 	html,
 	icon,
 	joinForm,
+	liveRegion,
+	lobbyRegion,
 	statusNames,
 	type Game,
 	type Session,
@@ -23,11 +26,12 @@ const main = byId("content"),
 	profile = byId<HTMLAnchorElement>("account-link");
 let pendingEmail = "";
 const menuItems = [
-	["home", "Обзор", "home"],
 	["catalog", "Каталог игр", "catalog"],
+	["streams", "Сейчас в эфире", "streams"],
 	["lobbies", "Лобби", "lobbies"],
 	["library", "Библиотека", "library"],
 	["developers", "Разработчикам", "developers"],
+	["download", "Скачать Host", "download"],
 ];
 let games: Game[] = [],
 	session: Session = { user: null, library: [] },
@@ -77,7 +81,12 @@ function sessionData(value: unknown): value is Session {
 	return (
 		record(value) &&
 		(value.user === null ||
-			(record(value.user) && strings(value.user, ["name", "email", "id"]))) &&
+			(record(value.user) &&
+				strings(value.user, ["name", "id"]) &&
+				(value.user.email == null || typeof value.user.email === "string") &&
+				[value.user.twitchLinked, value.user.discoveryEnabled].every(
+					(v) => v === undefined || typeof v === "boolean",
+				))) &&
 		Array.isArray(value.library) &&
 		value.library.every((id: unknown) => typeof id === "string") &&
 		(value.message === undefined || typeof value.message === "string")
@@ -105,6 +114,30 @@ function localRoute(
 		validPort(value.lobby.port)
 	);
 }
+const validEnabled = (v: unknown): v is { enabled: boolean } =>
+	record(v) && typeof v.enabled === "boolean";
+const validLink = (v: unknown): v is { url: string } => {
+	if (!record(v) || typeof v.url !== "string") return false;
+	try {
+		const url = new URL(v.url);
+		return (
+			url.origin === "https://id.twitch.tv" &&
+			url.pathname === "/oauth2/authorize" &&
+			!url.username &&
+			!url.password
+		);
+	} catch {
+		return false;
+	}
+};
+let twitchAvailable = false;
+const notice = new URLSearchParams(location.search).get("twitch");
+let authMessage =
+	notice === "cancelled"
+		? "Вход через Twitch отменён."
+		: notice === "failed"
+			? "Не удалось завершить вход через Twitch. Попробуйте ещё раз."
+			: "";
 let catalogError = false,
 	accountError = false;
 class ApiError extends Error {
@@ -155,25 +188,23 @@ function route() {
 }
 function header(path: string) {
 	screen = path;
-	byId("navigation").innerHTML =
-		'<span class="nav-caption">ПЛАТФОРМА</span>' +
-		menuItems
-			.map(
-				([id, label, symbol], i) =>
-					(i === 3 ? '<span class="nav-caption more">ЛИЧНОЕ</span>' : "") +
-					"<a " +
-					(path === id || (id === "catalog" && path.startsWith("game/"))
-						? 'aria-current="page" '
-						: "") +
-					'href="#' +
-					id +
-					'">' +
-					icon(symbol ?? "") +
-					"<span>" +
-					label +
-					"</span></a>",
-			)
-			.join("");
+	byId("navigation").innerHTML = menuItems
+		.filter(([id]) => id !== "library" || session.user)
+		.map(
+			([id, label, symbol]) =>
+				"<a " +
+				(path === id || (id === "catalog" && path.startsWith("game/"))
+					? 'aria-current="page" '
+					: "") +
+				'href="#' +
+				id +
+				'">' +
+				icon(symbol ?? "") +
+				"<span>" +
+				label +
+				"</span></a>",
+		)
+		.join("");
 	profile.href = accountError || session.user ? "#profile" : "#login";
 	profile.innerHTML = `${icon("user")}<span>${html(accountError ? "Аккаунт недоступен" : (session.user?.name ?? "Войти"))}</span>`;
 	byId("sidebar").classList.remove("open");
@@ -241,9 +272,10 @@ function player(code: string, port?: number) {
 	url.searchParams.set("room", code);
 	return url.href;
 }
-async function loadLobbies(id: number) {
+async function loadLobbies(id: number, gameId?: string) {
 	try {
-		const { lobbies } = await request(lobbyList, "lobbies");
+		const feed = await request(lobbyList, "lobbies");
+		const lobbies = feed.lobbies.filter((l) => !gameId || l.gameId === gameId);
 		if (id !== epoch) return;
 		byId("live-list").innerHTML = lobbies.length
 			? '<div class="list">' +
@@ -268,16 +300,37 @@ async function loadLobbies(id: number) {
 				"</div>"
 			: '<div class="empty"><span>' +
 				icon("lobbies") +
-				"</span><h2>Публичных лобби пока нет</h2><p>Уже получили приглашение? Введите код комнаты выше.</p></div>";
+				"</span><h2>Публичных лобби пока нет</h2><p>Организатор может открыть комнату в Showbase Host.</p></div>";
 	} catch {
 		if (id === epoch)
 			byId("live-list").innerHTML =
 				'<div class="notice">Не удалось получить список лобби. <button data-retry>Повторить</button></div>';
 	}
 }
+let streamTimer: number | undefined;
+let streamRequestId = 0;
+async function loadStreams(id: number, gameId?: string) {
+	clearTimeout(streamTimer);
+	const serial = ++streamRequestId;
+	const feed = await request(streamFeed, "streams").catch(() => ({
+		status: "unavailable" as const,
+		streams: [],
+	}));
+	if (id !== epoch || serial !== streamRequestId) return;
+	byId("streams-list").innerHTML = streamCards(
+		feed,
+		games,
+		player,
+		gameId,
+		screen === "home" ? 3 : 100,
+	);
+	if (!document.hidden)
+		streamTimer = window.setTimeout(() => void loadStreams(id, gameId), 75000);
+}
 function render() {
 	const { path, query } = route();
 	if (!initialized) return;
+	clearTimeout(streamTimer);
 	const id = ++epoch;
 	header(path);
 	main.setAttribute("aria-busy", "false");
@@ -306,6 +359,10 @@ function render() {
 					"#catalog",
 					"Открыть каталог",
 				);
+	} else if (path === "streams") {
+		page =
+			heading("Сейчас в эфире", "Трансляции ведущих Showbase на Twitch.") +
+			liveRegion();
 	} else if (path === "lobbies") {
 		page =
 			heading(
@@ -314,7 +371,13 @@ function render() {
 			) +
 			'<div class="panel join-panel">' +
 			joinForm() +
-			'</div><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить ↻</button></div><div id="live-list" aria-live="polite"><p class="notice">Ищем активные комнаты…</p></div>';
+			'</div><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить ↻</button></div>' +
+			'<label class="genre">Игра <select id="lobby-game"><option value="">Все игры</option>' +
+			games
+				.map((g) => `<option value="${html(g.id)}">${html(g.title)}</option>`)
+				.join("") +
+			"</select></label>" +
+			lobbyRegion();
 	} else if (path === "library") {
 		const library = games.filter((g) => session.library.includes(g.id));
 		page =
@@ -346,10 +409,18 @@ function render() {
 					"</span><div><h2>" +
 					html(session.user.name) +
 					"</h2><p>" +
-					html(session.user.email) +
+					html(
+						session.user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase",
+					) +
 					'</p></div></div><form id="profile-form" class="fields"><label>Отображаемое имя<input name="name" required maxlength="40" value="' +
 					html(session.user.name) +
-					'"></label><button class="button secondary">Сохранить имя</button><p class="field-message" role="status"></p></form><button id="logout" class="textlink">Выйти из аккаунта</button></section>'
+					'"></label><button class="button secondary">Сохранить имя</button><p class="field-message" role="status"></p></form><section class="privacy"><h2>Twitch и приватность</h2>' +
+					(twitchAvailable && session.user.twitchLinked
+						? `<form id="discovery-form" class="fields"><label class="toggle"><input type="checkbox" name="enabled" ${session.user.discoveryEnabled ? "checked" : ""}>Показывать мой эфир</label><small>Показ в каталоге возможен, пока ваш Host активен и на Twitch идёт эфир.</small><button class="button secondary">Сохранить приватность</button><p class="field-message" role="status"></p></form>`
+						: twitchAvailable
+							? '<button id="link-twitch" class="button twitch">Привязать Twitch</button>'
+							: "<p>Подключение Twitch на этом стенде недоступно.</p>") +
+					'</section><section class="privacy"><h2>Устройства</h2><p>В окне публичного лобби Showbase Host можно разрешить устройство или отозвать его доступ.</p><a class="textlink" href="#download">Скачать Host ↗</a></section><button id="logout" class="textlink">Выйти из аккаунта</button></section>'
 				: empty(
 						"Вы ещё не вошли",
 						"Войдите, чтобы изменить имя и открыть библиотеку.",
@@ -363,7 +434,12 @@ function render() {
 			location.replace("#profile");
 			return;
 		}
-		page = auth(path === "register");
+		page = auth(
+			path === "register",
+			twitchAvailable,
+			afterLogin || "#profile",
+			authMessage,
+		);
 	} else if (path === "developers") page = developers();
 	else if (path === "download") page = download(meta("alpha-installer"));
 	else
@@ -375,9 +451,24 @@ function render() {
 		);
 	main.innerHTML = page;
 	document.title = `${main.querySelector("h1")?.textContent ?? "Обзор"} · Showbase`;
-	if (path === "lobbies") void loadLobbies(id);
+	const gameId = path.startsWith("game/") ? path.slice(5) : undefined;
+	if (byId("live-list")) void loadLobbies(id, gameId);
+	if (byId("streams-list")) void loadStreams(id, gameId);
+	if (authMessage && path !== "login" && path !== "register") {
+		announce(authMessage);
+		authMessage = "";
+	}
 }
+let twitchConfig: Promise<void>;
 async function start() {
+	twitchConfig = request(validEnabled, "twitch/config").then(
+		(config) => {
+			twitchAvailable = config.enabled;
+		},
+		() => {
+			twitchAvailable = false;
+		},
+	);
 	const [catalog, account] = await Promise.allSettled([
 		request(catalogData, "catalog"),
 		request(sessionData, "session"),
@@ -386,6 +477,8 @@ async function start() {
 	accountError = account.status === "rejected";
 	if (catalog.status === "fulfilled") games = catalog.value.games;
 	if (account.status === "fulfilled") session = account.value;
+	if (["login", "register", "profile"].includes(route().path))
+		await twitchConfig;
 	initialized = true;
 	render();
 }
@@ -410,6 +503,21 @@ async function run(
 main.addEventListener("click", (e) => {
 	const b = (e.target as Element).closest<HTMLButtonElement>("button");
 	if (!b) return;
+	if (b.hasAttribute("data-stream-retry")) {
+		b.disabled = true;
+		void loadStreams(
+			epoch,
+			screen.startsWith("game/") ? screen.slice(5) : undefined,
+		);
+		return;
+	}
+	if (b.id === "link-twitch") {
+		void run(async () => {
+			const { url } = await request(validLink, "twitch/link", {});
+			location.assign(url);
+		}, b);
+		return;
+	}
 	if (b.hasAttribute("data-retry")) {
 		if (catalogError || accountError || !initialized) void start();
 		else render();
@@ -446,6 +554,10 @@ main.addEventListener("click", (e) => {
 		}, b);
 });
 main.addEventListener("change", (e) => {
+	if (e.target instanceof HTMLSelectElement && e.target.id === "lobby-game") {
+		byId("live-list").textContent = "Ищем активные комнаты…";
+		void loadLobbies(++epoch, e.target.value);
+	}
 	if (e.target instanceof HTMLSelectElement && e.target.id === "category") {
 		filters.category = e.target.value;
 		render();
@@ -518,6 +630,19 @@ main.addEventListener("submit", (e) => {
 			b,
 			form,
 		);
+	if (form.id === "discovery-form")
+		void run(
+			async () => {
+				const { enabled } = await request(validEnabled, "discovery", {
+					enabled: data.enabled === "on",
+				});
+				if (session.user) session.user.discoveryEnabled = enabled;
+				render();
+				announce("Настройки приватности сохранены.");
+			},
+			b,
+			form,
+		);
 	if (form.id === "profile-form")
 		void run(
 			async () => {
@@ -547,6 +672,7 @@ document.addEventListener("keydown", (e) => {
 		search.focus();
 	}
 	if (e.key === "Escape") {
+		if (byId("sidebar").classList.contains("open")) byId("menu").focus();
 		byId("sidebar").classList.remove("open");
 		byId("menu").setAttribute("aria-expanded", "false");
 	}
@@ -560,14 +686,43 @@ byId("menu").onclick = () =>
 		"aria-expanded",
 		String(byId("sidebar").classList.toggle("open")),
 	);
+if (notice === "cancelled" || notice === "failed") {
+	const address = new URL(location.href);
+	address.searchParams.delete("twitch");
+	history.replaceState(null, "", address);
+}
 byId("search-icon").innerHTML = icon("search");
-window.addEventListener("hashchange", () => {
+profile.addEventListener("click", () => {
+	const { path } = route();
+	if (
+		!session.user &&
+		/^(?:home|catalog|library|lobbies|streams|download|developers|game\/[\w.-]+)$/.test(
+			path,
+		)
+	)
+		afterLogin = `#${path}`;
+});
+window.addEventListener("hashchange", async () => {
+	if (["login", "register", "profile"].includes(route().path)) {
+		await twitchConfig;
+	} else authMessage = "";
 	render();
 	window.scrollTo(0, 0);
 });
+document.addEventListener("visibilitychange", () => {
+	if (document.hidden) clearTimeout(streamTimer);
+	else if (byId("streams-list"))
+		void loadStreams(
+			epoch,
+			screen.startsWith("game/") ? screen.slice(5) : undefined,
+		);
+});
 const confirmationParams = new URLSearchParams(location.hash.slice(1));
-if (confirmationParams.has("access_token") || confirmationParams.has("refresh_token")) {
-	history.replaceState(null, "", location.pathname + "#login");
+if (
+	confirmationParams.has("access_token") ||
+	confirmationParams.has("refresh_token")
+) {
+	history.replaceState(null, "", `${location.pathname}#login`);
 }
 const invitation = new URLSearchParams(location.search);
 if (invitation.has("room")) {

@@ -16,6 +16,8 @@ export const html = (value: unknown) =>
 			] ?? c,
 	);
 const paths: Record<string, string> = {
+	streams:
+		"M8 6a8 8 0 0 0 0 12 M16 6a8 8 0 0 1 0 12 M5 3a12 12 0 0 0 0 18 M19 3a12 12 0 0 1 0 18 M12 10a2 2 0 1 0 .1 0",
 	home: "M3 10 12 3l9 7v10h-6v-7H9v7H3z",
 	catalog: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
 	lobbies:
@@ -64,6 +66,8 @@ export const cards = (games: Game[]) =>
 				html(g.title) +
 				"</h3><p>" +
 				html(g.category) +
+				" · " +
+				html(g.players) +
 				"</p></div>" +
 				icon("arrow") +
 				"</div></a>",
@@ -95,32 +99,23 @@ export function joinForm() {
 		'</button></div><small class="field-message" role="status"></small></form>'
 	);
 }
+export const liveRegion = () =>
+	'<div id="streams-list" aria-live="polite"><p class="notice">Проверяем эфиры…</p></div>';
+export const lobbyRegion = () =>
+	'<div id="live-list" aria-live="polite"><p class="notice">Ищем активные комнаты…</p></div>';
+export const section = (title: string, link: string, label: string) =>
+	`<div class="section-title"><h2>${title}</h2><a href="${link}">${label} ${icon("arrow")}</a></div>`;
 export function home(games: Game[]) {
-	const g = games.find((x) => x.status === "available");
-	return (
-		'<div class="page-title"><div><p class="kicker">ПЛАТФОРМА ИНТЕРАКТИВНЫХ ИГР</p><h1>Обзор</h1></div><span class="version"><i></i> Alpha 0.2</span></div>' +
-		(g
-			? '<section class="hero"><img src="' +
-				cover(g) +
-				'" alt=""><div class="hero-copy"><span class="hero-label"><i></i> ИГРА В ФОКУСЕ</span><h2>' +
-				html(g.title) +
-				"</h2><p>" +
-				html(g.tagline) +
-				'</p><a class="button primary" href="' +
-				gameLink(g) +
-				'">Об игре ' +
-				icon("arrow") +
-				"</a></div></section>"
-			: "") +
-		'<section class="join-strip"><div class="strip-heading"><span class="tile-icon">' +
-		icon("ticket") +
-		"</span><div><h2>Есть код лобби?</h2><p>Войдите в игру через браузер.</p></div></div>" +
-		joinForm() +
-		'</section><div class="section-title"><h2>Каталог игр</h2><a href="#catalog">Весь каталог ' +
-		icon("arrow") +
-		"</a></div>" +
-		cards(games)
+	const ordered = [...games].sort(
+		(a, b) =>
+			Number(a.category === "Диагностика") -
+			Number(b.category === "Диагностика"),
 	);
+	return `<div class="home-head"><h1>Игровая площадка</h1>
+	<a class="host-download" href="#download">${icon("download")} Скачать Host</a></div>
+	<section class="join-strip"><div class="strip-heading">${icon("ticket")}<div><h2>Есть код лобби?</h2><p>Присоединяйтесь из браузера.</p></div></div>${joinForm()}</section>
+	${section("Игры", "#catalog", "Весь каталог")}${cards(ordered)}
+	${section("Сейчас в эфире", "#streams", "Все эфиры")}${liveRegion()}`;
 }
 export function gamePage(g: Game, session: Session) {
 	const added = session.library.includes(g.id);
@@ -159,7 +154,10 @@ export function gamePage(g: Game, session: Session) {
 				(g.status === "available"
 					? " · Приобретение платных игр пока закрыто.</p>"
 					: ". Установка откроется после выпуска.</p>")) +
-		"</aside></section>"
+		`</aside></section>
+		${g.id === "showbase.test-game" ? '<section class="game-spec"><h2>Как проходит раунд</h2><p>Организатор запускает Host на Windows x64. Игроку и зрителю нужен браузер. Камера и микрофон для «Счётчика» не требуются.</p><figure><img src="/art/round.webp" width="474" height="300" alt="Экран ведущего после первого очка в тестовом раунде"><figcaption>Экран ведущего · Счётчик</figcaption></figure></section>' : ""}
+		${section("Публичные лобби", "#lobbies", "Все лобби")}${lobbyRegion()}
+		${section("Сейчас в эфире", "#streams", "Все эфиры")}${liveRegion()}`
 	);
 }
 export const heading = (title: string, sub = "") =>
@@ -177,14 +175,31 @@ export function confirmation(email: string) {
 		'"></label><label>Код из письма<input name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label><button class="button primary">Подтвердить</button><p class="field-message" role="status"></p></form><p class="sub-link"><a href="#login">Перейти ко входу</a></p></div>'
 	);
 }
-export function auth(register: boolean) {
+export function auth(
+	register: boolean,
+	twitch: boolean,
+	returnTo: string,
+	authMessage: string,
+) {
 	return (
 		'<div class="narrow">' +
 		heading(
 			register ? "Регистрация" : "Вход в Showbase",
 			"Один аккаунт для профиля и библиотеки игр.",
 		) +
+		(authMessage
+			? `<p class="notice" role="status">${html(authMessage)}</p>`
+			: "") +
+		(!register
+			? `<section class="twitch-auth"><span class="tile-icon">${icon("streams")}</span><h2>Twitch</h2>
+		${
+			twitch
+				? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`
+				: "<p>Вход через Twitch пока недоступен. Можно войти по почте.</p>"
+		}</section>`
+			: "") +
 		'<form id="auth" class="panel fields">' +
+		(!register ? "<h2>Вход по почте</h2>" : "") +
 		(register
 			? '<label>Имя<input name="name" required maxlength="40" autocomplete="nickname"></label>'
 			: "") +
@@ -206,7 +221,7 @@ export function auth(register: boolean) {
 export function download(url: string) {
 	return (
 		heading("Скачать клиент") +
-		'<section class="download-panel"><div class="big-mark"><img src="/store-mark.svg" alt=""></div><div><p class="kicker">WINDOWS · ALPHA 0.2</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
+		'<section class="download-panel"><div class="big-mark"><img src="/store-mark.svg" alt=""></div><div><p class="kicker">WINDOWS x64</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
 		(url
 			? '<a class="button primary" href="' +
 				html(url) +

@@ -1,13 +1,15 @@
 :root {
 	color-scheme: dark;
-	--bg: #101318;
-	--rail: #14191d;
-	--panel: #191f24;
-	--line: #30373b;
-	--ink: #eff1eb;
-	--dim: #a5adae;
-	--accent: #c2f972;
+	--bg: #17151b;
+	--rail: #1e1b21;
+	--panel: #242128;
+	--line: #49444e;
+	--ink: #faf5e8;
+	--dim: #c3bdc6;
+	--accent: #d6f24b;
+	--orange: #ff9666;
+	--lilac: #c7b3ff;
 	--mono: "Cascadia Mono", Consolas, monospace;
 	--font: "Inter", "Segoe UI", Arial, sans-serif;
-	--head: "Bahnschrift", "Inter", "Segoe UI", sans-serif;
+	--head: "Segoe UI Black", "Arial Black", "Segoe UI", Arial, sans-serif;
 }

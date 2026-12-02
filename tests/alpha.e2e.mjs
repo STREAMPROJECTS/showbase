@@ -28,7 +28,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	const s = await stand();
 	cleanups.push(() => s.close());
 	const dev = await s.setup("alpha-room");
-	await s.relay();
+	const relay = await s.relay();
 	const host = await s.host(dev);
 	await host.ready("room_online");
 	const port = await freePort(),
@@ -66,7 +66,10 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	p.on("pageerror", (e) => errors.push(e.message));
 	const out =
 		process.env.SHOWBASE_CAPTURE === "yes"
-			? resolve("artifacts/screenshots")
+			? resolve(
+					"artifacts/screenshots",
+					process.env.SHOWBASE_CAPTURE_BASELINE === "yes" ? "before" : "after",
+				)
 			: null;
 	if (out) await mkdir(out, { recursive: true });
 	async function shot(page, name, options = {}) {
@@ -77,11 +80,31 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 					Array.from(document.images, (i) => i.decode().catch(() => {})),
 				);
 			});
-			await page.screenshot({
-				path: join(out, `${name}.png`),
-				animations: "disabled",
-				...options,
-			});
+			const original = page.viewportSize();
+			for (const [width, height] of [
+				[1440, 900],
+				[1920, 1080],
+				[390, 844],
+				[360, 800],
+			]) {
+				await page.setViewportSize({ width, height });
+				assert.ok(
+					await page.evaluate(
+						() => document.documentElement.scrollWidth <= innerWidth,
+					),
+					`${name} overflows at ${width}`,
+				);
+				await page.screenshot({
+					path: join(out, `${name}-${width}.png`),
+					animations: "disabled",
+					...options,
+					mask: [
+						...(options.mask ?? []),
+						page.locator("#code, #identity, #personal, .lobby code"),
+					],
+				});
+			}
+			await page.setViewportSize(original);
 		}
 	}
 	async function page(hash, title, name) {
@@ -91,12 +114,16 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			.waitFor();
 		if (name) await shot(p, name);
 	}
-	await page("home", "Обзор", "web-home");
-	await p.locator(".hero .button").click();
+	await page("home", "Игровая площадка", "web-home");
+	await p.getByRole("link", { name: /Счётчик/ }).click();
 	await p
 		.getByRole("heading", { name: "Счётчик", exact: true, level: 1 })
 		.waitFor();
 	await shot(p, "web-game");
+	await page("streams", "Сейчас в эфире", "web-streams");
+	await p
+		.getByText(/Не удалось проверить эфиры|Сейчас нет открытых эфиров/)
+		.waitFor();
 	await page("catalog", "Каталог игр", "web-catalog");
 	await p.getByRole("button", { name: "Скоро", exact: true }).click();
 	assert.equal(await p.locator(".game-card").count(), 1);
@@ -143,7 +170,9 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("heading", { name: "Счётчик" }).waitFor();
 	await page("profile", "Профиль");
 	await p.getByRole("button", { name: "Выйти из аккаунта" }).click();
-	await p.getByRole("heading", { name: "Обзор", level: 1 }).waitFor();
+	await p
+		.getByRole("heading", { name: "Игровая площадка", level: 1 })
+		.waitFor();
 	await page("login", "Вход в Showbase");
 	await p.getByLabel("Электронная почта").fill(email);
 	await p.getByLabel("Пароль").fill(password);
@@ -175,8 +204,27 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		() => document.querySelector("#score")?.textContent === "1",
 	);
 	await shot(guest, "web-playing", { mask: [guest.locator("#personal")] });
+	await shot(control, "web-control");
+	const overlay = await guestCtx.newPage();
+	await overlay.goto(host.links.overlay);
+	await overlay.locator("body.overlay.online").waitFor();
+	assert.equal(
+		await overlay.locator("header:visible,button:visible,#personal").count(),
+		0,
+	);
+	await shot(overlay, "web-overlay");
+	if (out)
+		await control.locator("#game").screenshot({ path: join(out, "round.png") });
+	await relay.stop();
+	await guest
+		.getByText("Связь прервана. Восстанавливаем подключение…")
+		.waitFor();
+	await shot(guest, "web-reconnect");
+	await s.relay();
+	await guest.getByText("На связи", { exact: true }).waitFor();
+	assert.equal(await guest.locator("#score").textContent(), "1");
 	await p.setViewportSize({ width: 390, height: 844 });
-	await page("home", "Обзор", "web-mobile");
+	await page("home", "Игровая площадка", "web-mobile");
 	assert.ok(
 		await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
 	);
@@ -210,5 +258,109 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.unroute("**/api/catalog");
 	await p.getByRole("button", { name: "Повторить" }).click();
 	await p.getByRole("heading", { name: "Каталог игр", exact: true }).waitFor();
+	// Browser boundary checks with fixture data only, independent of real Twitch accounts.
+	await p.route("**/api/streams", (r) =>
+		r.fulfill({ json: { status: "ok", streams: [] } }),
+	);
+	await page("streams", "Сейчас в эфире");
+	await p.getByText("Сейчас нет открытых эфиров").waitFor();
+	const fixture = {
+		id: "42",
+		login: "showbase_fixture",
+		name: "Тестовый канал",
+		avatar: "",
+		thumbnail: "",
+		title: "Тестовый эфир",
+		viewers: 3,
+		language: "ru",
+		gameId: "showbase.test-game",
+	};
+	await p.unroute("**/api/streams");
+	await p.route("**/api/streams", (r) =>
+		r.fulfill({ json: { status: "ok", streams: [fixture] } }),
+	);
+	await p.getByRole("button", { name: "Обновить" }).click();
+	await p.getByText(fixture.title).waitFor();
+	assert.equal(
+		await p
+			.getByRole("link", { name: /Смотреть на Twitch/ })
+			.getAttribute("href"),
+		"https://www.twitch.tv/showbase_fixture",
+	);
+	assert.equal(await p.getByRole("link", { name: /Войти в лобби/ }).count(), 0);
+	await p.unroute("**/api/streams");
+	await p.route("**/api/streams", (r) =>
+		r.fulfill({
+			json: { status: "ok", streams: [{ ...fixture, roomCode: "AB1234CD" }] },
+		}),
+	);
+	await page("game/showbase.test-game", "Счётчик");
+	assert.match(
+		await p.getByRole("link", { name: /Войти в лобби/ }).getAttribute("href"),
+		/room=AB1234CD/,
+	);
+	await p.unroute("**/api/streams");
+	await p.route("**/api/streams", (r) =>
+		r.fulfill({ json: { status: "unavailable", streams: [fixture] } }),
+	);
+	await page("streams", "Сейчас в эфире");
+	await p.getByText("Не удалось проверить эфиры").waitFor();
+	assert.equal(
+		await p.getByRole("link", { name: /Смотреть на Twitch/ }).count(),
+		0,
+	);
+	await p.route("**/api/twitch/config", (r) =>
+		r.fulfill({ json: { enabled: true } }),
+	);
+	await p.route("**/api/session", (r) =>
+		r.fulfill({ json: { user: null, library: [] } }),
+	);
+	await p.goto(`${origin}/?twitch=cancelled#login`);
+	await p.getByText("Вход через Twitch отменён.").waitFor();
+	assert.match(
+		await p
+			.getByRole("link", { name: "Войти через Twitch" })
+			.getAttribute("href"),
+		/^\/api\/twitch\/start\?/,
+	);
+	await p.unroute("**/api/session");
+	const twitchUser = {
+		id: "42",
+		name: "Тестовый ведущий",
+		twitchLinked: true,
+		discoveryEnabled: false,
+	};
+	await p.route("**/api/session", (r) =>
+		r.fulfill({ json: { user: twitchUser, library: [] } }),
+	);
+	await p.goto(`${origin}/#profile`);
+	await p.reload();
+	await p.getByText("Twitch подключён").waitFor();
+	const toggle = p.getByRole("checkbox", { name: "Показывать мой эфир" });
+	assert.equal(await toggle.isChecked(), false);
+	await toggle.check();
+	await p.route("**/api/discovery", (r) => {
+		assert.deepEqual(r.request().postDataJSON(), { enabled: true });
+		return r.fulfill({ json: { enabled: true } });
+	});
+	await p.getByRole("button", { name: "Сохранить приватность" }).click();
+	await p.getByText("Настройки приватности сохранены.").waitFor();
+	assert.equal(await toggle.isChecked(), true);
+	await p.emulateMedia({ reducedMotion: "reduce" });
+	await page("home", "Игровая площадка");
+	await p.reload();
+	await p
+		.getByRole("heading", { name: "Игровая площадка", level: 1 })
+		.waitFor();
+	await p.keyboard.press("Tab");
+	assert.equal(
+		await p.locator(".skip").evaluate((e) => e === document.activeElement),
+		true,
+	);
+	await p.keyboard.press("Enter");
+	assert.equal(
+		await p.locator("main").evaluate((e) => e === document.activeElement),
+		true,
+	);
 	assert.deepEqual(errors, []);
 });
