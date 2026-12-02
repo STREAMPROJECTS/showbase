@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { afterEach, expect, test, vi } from "vitest";
 import { createPlatform } from "../apps/platform/http.js";
 import { TwitchFlow, pkceChallenge } from "../apps/platform/twitch-flow.js";
+import { SupabasePlatform } from "../apps/platform/supabase.js";
 import { TwitchDirectory } from "../apps/platform/twitch-streams.js";
 
 const random = () => randomBytes(32).toString("base64url");
@@ -390,4 +391,27 @@ test("mock Helix honors batching, cached app credentials, 401 retry, 429 backoff
 	shouldRefresh = true;
 	status = 503;
 	expect(await directory.get()).toEqual({ status: "unavailable", streams: [] });
+});
+
+test("expired host heartbeat returns 401 without rotating the native refresh cookie", async () => {
+	const request = vi
+		.fn<typeof fetch>()
+		.mockResolvedValue(new Response(null, { status: 401 }));
+	const platform = new SupabasePlatform(
+		{ url: "https://provider.test", publishableKey: "sb_publishable_test" },
+		request,
+	);
+	const ctx = {
+		tokens: { access: "expired-test", refresh: "private-test" },
+		setTokens: vi.fn(),
+	};
+	await expect(
+		platform.hostPresence("f".repeat(64), true, ctx),
+	).rejects.toMatchObject({ status: 401 });
+	expect(request).toHaveBeenCalledTimes(1);
+	expect(String(request.mock.calls[0]?.[0])).toBe(
+		"https://provider.test/rest/v1/rpc/sb_host_presence",
+	);
+	expect(JSON.stringify(request.mock.calls)).not.toContain(ctx.tokens.refresh);
+	expect(ctx.setTokens).not.toHaveBeenCalled();
 });

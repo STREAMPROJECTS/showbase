@@ -318,7 +318,9 @@ export class SupabasePlatform implements PlatformStore {
 		return { enabled };
 	}
 	async hostPresence(device: string, active: boolean, ctx: Context) {
-		await this.requireUser(ctx);
+		// The supervisor forwards access from the native cookie jar. Only the native
+		// session client may rotate refresh tokens and persist the replacement.
+		if (!ctx.tokens.access) throw new PlatformError(401, "Войдите в аккаунт.");
 		if (
 			(await this.call(
 				"/rest/v1/rpc/sb_host_presence",
