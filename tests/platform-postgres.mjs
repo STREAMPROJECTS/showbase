@@ -1,7 +1,7 @@
 // No published ports or network. Verifies the migration and grants against real PostgreSQL.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -195,13 +195,54 @@ try {
 	);
 	assert.equal(as("anon", "", "select " + consume(7)), "f");
 	assert.equal(as("anon", "", "select " + consume(8)), "t");
+	// Independent PostgreSQL connections share the same cold quota row.
+	const concurrent = await Promise.all(
+		Array.from(
+			{ length: 4 },
+			() =>
+				new Promise((resolve, reject) => {
+					const child = execFile(
+						"docker",
+						[
+							"exec",
+							"-i",
+							name,
+							"psql",
+							"-X",
+							"-qAt",
+							"-v",
+							"ON_ERROR_STOP=1",
+							"-U",
+							"postgres",
+						],
+						{ windowsHide: true, timeout: 30000 },
+						(error, stdout) => {
+							if (error) reject(error);
+							else resolve(Number(stdout.trim()));
+						},
+					);
+					child.stdin.on("error", reject);
+					child.stdin.end(
+						"set role anon; select count(*) from generate_series(1,12) i where " +
+							consume("i*0+9") +
+							";",
+					);
+				}),
+		),
+	);
+	assert.equal(
+		concurrent.reduce((sum, n) => sum + n, 0),
+		20,
+	);
 	sql("update sb_quota_windows set deadline=now()-interval '1 minute'");
 	assert.equal(as("anon", "", "select " + consume(7)), "t");
 	assert.throws(
 		() => as("anon", "", "select * from sb_quota_windows"),
 		/permission denied/,
 	);
-	console.log("PASS shared SQL rate limit, expiry and independent buckets");
+	console.log(
+		"PASS shared SQL rate limit across four concurrent database connections, expiry and independent buckets",
+	);
 	console.log(
 		"PASS PostgreSQL 17 schema, grants, account isolation, free library claims, public lease expiry and revocation",
 	);
