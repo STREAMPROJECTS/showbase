@@ -6,6 +6,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,13 +18,26 @@ using System.Windows.Forms;
 
 namespace Showbase
 {
+    static class Profile
+    {
+        public static readonly string Root = Path.GetFullPath(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Showbase", "Alpha"));
+        public static string Hash(string value)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
     static class Entry
     {
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
         [STAThread]
         static void Main()
         {
+            SetProcessDPIAware();
             bool first;
-            using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha", out first))
+            using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha" + (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) ? "" : "." + Profile.Hash(Profile.Root.ToUpperInvariant())), out first))
             {
                 if (!first)
                 {
@@ -45,7 +62,25 @@ namespace Showbase
             category = group;
             moduleVersion = version;
             if (!String.IsNullOrEmpty(asset) && asset == Path.GetFileName(asset))
-                Photo = Image.FromFile(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "art", asset));
+            {
+                try
+                {
+                    using (var image = Image.FromFile(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "art", asset)))
+                        Photo = new Bitmap(image);
+                }
+                catch (IOException)
+                {
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (OutOfMemoryException)
+                {
+                }
+            }
+
+            DoubleBuffered = true;
+            AccessibleRole = AccessibleRole.Graphic;
         }
 
         protected override void Dispose(bool disposing)
@@ -64,40 +99,171 @@ namespace Showbase
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.FromArgb(34, 42, 35));
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.Clear(HostWindow.Paper);
+            int split = Width / 2;
+            var art = new Rectangle(split, 0, Width - split, Height);
             if (Photo != null)
             {
-                var scale = Math.Max((double)Width / Photo.Width, (double)Height / Photo.Height);
-                var drawn = new Size((int)(Photo.Width * scale), (int)(Photo.Height * scale));
-                g.DrawImage(Photo, new Rectangle((Width - drawn.Width) / 2, (Height - drawn.Height) / 2, drawn.Width, drawn.Height));
+                var scale = Math.Max((double)art.Width / Photo.Width, (double)Height / Photo.Height);
+                int w = (int)(Photo.Width * scale), h = (int)(Photo.Height * scale);
+                g.SetClip(art);
+                g.DrawImage(Photo, split + (art.Width - w) / 2, (Height - h) / 2, w, h);
+                g.ResetClip();
+            }
+            else
+            {
+                using (var brush = new SolidBrush(HostWindow.Lime))
+                    g.FillRectangle(brush, art);
+                using (var pen = new Pen(HostWindow.Bg, Math.Max(4, Height / 16)))
+                    for (int i = 0; i < 3; i++)
+                        g.DrawLine(pen, split + art.Width / 4 + i * Height / 5, Height * 3 / 4, split + art.Width / 4 + i * Height / 5 + Height / 5, Height / 4);
             }
 
-            using (var wash = new LinearGradientBrush(new Point(0, 0), new Point(Width, 0), Color.FromArgb(237, 16, 19, 24), Color.FromArgb(25, 16, 19, 24)))
-                g.FillRectangle(wash, 0, 0, Width, Height);
-            using (var f = new Font("Segoe UI", 10, FontStyle.Bold))
-            using (var b = new SolidBrush(Color.FromArgb(194, 249, 114)))
-                g.DrawString("SHOWBASE  /  " + category.ToUpperInvariant(), f, b, 22, 18);
-            using (var f = new Font("Segoe UI", 30, FontStyle.Bold))
-            using (var b = new SolidBrush(Color.FromArgb(241, 241, 234)))
-                g.DrawString(gameTitle, f, b, 18, 50);
-            using (var f = new Font("Segoe UI", 10))
-            using (var b = new SolidBrush(Color.LightGray))
-                g.DrawString("Версия " + moduleVersion, f, b, 24, 116);
+            int pad = Math.Max(12, Height / 9);
+            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+            using (var small = new Font("Consolas", 10, FontStyle.Bold))
+            using (var title = new Font("Segoe UI", Math.Min(38, Math.Max(22, split / 13)), FontStyle.Bold))
+            {
+                TextRenderer.DrawText(g, category.ToUpperInvariant(), small, new Rectangle(pad, pad / 2, split - 2 * pad, Height / 5), HostWindow.Bg, flags);
+                TextRenderer.DrawText(g, gameTitle, title, new Rectangle(pad, Height / 4, split - pad, Height / 2), HostWindow.Bg, flags);
+                TextRenderer.DrawText(g, moduleVersion.Length == 0 ? "" : "v" + moduleVersion, small, new Rectangle(pad, Height * 3 / 4, split - pad, Height / 6), HostWindow.Bg, flags);
+            }
+        }
+    }
+
+    sealed class TileButton : Button
+    {
+        bool hover, down;
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            hover = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hover = down = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            down = true;
+            Invalidate();
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            down = false;
+            Invalidate();
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (SystemInformation.HighContrast)
+            {
+                base.OnPaint(e);
+                return;
+            }
+
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            int radius = Math.Min(Height - 1, Math.Max(8, Height / 2));
+            g.Clear(Parent == null ? HostWindow.Bg : Parent.BackColor);
+            using (var path = new GraphicsPath())
+            {
+                path.AddArc(rect.Left, rect.Top, radius, radius, 180, 90);
+                path.AddArc(rect.Right - radius, rect.Top, radius, radius, 270, 90);
+                path.AddArc(rect.Right - radius, rect.Bottom - radius, radius, radius, 0, 90);
+                path.AddArc(rect.Left, rect.Bottom - radius, radius, radius, 90, 90);
+                path.CloseFigure();
+                var fill = down && Enabled ? ControlPaint.Dark(BackColor, 0.08f) : hover && Enabled ? FlatAppearance.MouseOverBackColor : BackColor;
+                using (var brush = new SolidBrush(fill))
+                    g.FillPath(brush, path);
+                if (Focused && ShowFocusCues)
+                    using (var pen = new Pen(ForeColor, 3))
+                        g.DrawPath(pen, path);
+            }
+
+            var textRect = Rectangle.Inflate(rect, -6, -1);
+            var align = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
+            if (align == TextFormatFlags.Left)
+                textRect.X += Padding.Left;
+            TextRenderer.DrawText(g, Text, Font, textRect, Enabled ? ForeColor : SystemColors.GrayText, align | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
         }
     }
 
     class HostWindow : Form
     {
-        static readonly Color Bg = Color.FromArgb(16, 19, 24), Side = Color.FromArgb(22, 26, 32), Card = Color.FromArgb(34, 40, 48), Ink = Color.FromArgb(241, 241, 234), Muted = Color.FromArgb(163, 174, 184), Lime = Color.FromArgb(194, 249, 114);
-        readonly FlowLayoutPanel body = new FlowLayoutPanel(), nav = new FlowLayoutPanel();
+        internal static readonly Color Bg = Color.FromArgb(23, 21, 27), Paper = Color.FromArgb(250, 245, 232), Lime = Color.FromArgb(214, 242, 75);
+        static readonly Color Side = Color.FromArgb(36, 33, 40), Card = Color.FromArgb(54, 49, 60), Ink = Paper, Muted = Color.FromArgb(195, 189, 198), Lilac = Color.FromArgb(199, 179, 255);
+        readonly FlowLayoutPanel body = new FlowLayoutPanel(), nav = new FlowLayoutPanel(), shelf = new FlowLayoutPanel();
+        readonly Panel rail = new Panel();
+        readonly TextBox search = new TextBox();
         readonly Label foot = new Label();
         readonly NotifyIcon tray = new NotifyIcon();
-        readonly JavaScriptSerializer json = new JavaScriptSerializer();
+        readonly JavaScriptSerializer json = new JavaScriptSerializer
+        {
+            MaxJsonLength = 256 * 1024
+        };
         readonly List<Button> navigation = new List<Button>();
-        readonly HttpClient http;
+        readonly List<string> history = new List<string>
+        {
+            "library"
+        };
+        int historyIndex, originGeneration;
+        readonly float dpiScale;
+        Button back, forward, profileNav;
+        HttpClient http;
+        CookieContainer cookies;
+        Uri sessionOrigin;
+        bool twitchLinked, discovery, streamLoading, updating, restoreStarted;
+        readonly HttpClient images = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+        {
+            MaxResponseContentBufferSize = 512 * 1024,
+            Timeout = TimeSpan.FromSeconds(5)
+        };
+        string accountId = "", streamStatus = "", updateStatus = "";
+        DateTime lastPresenceRefresh = DateTime.MinValue, lastStreamsCheck = DateTime.MinValue;
+        int presenceIssued, presenceHandled;
+        bool loggingOut;
+        TcpListener attempt;
+        readonly System.Windows.Forms.Timer presenceTimer = new System.Windows.Forms.Timer
+        {
+            Interval = 30000
+        };
+        Dictionary<string, object>[] streams = new Dictionary<string, object>[0];
         const string PublicSite = "https://showbase-swart.vercel.app";
-        Uri web { get { return Flag("publicPilot") ? new Uri(PublicSite) : PlatformOrigin(); } }
+        bool cloudAccount;
+        static bool LocalAuthFixture
+        {
+            get
+            {
+                return !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) && Environment.GetEnvironmentVariable("SHOWBASE_LOCAL_AUTH_TEST") == "1";
+            }
+        }
+
+        Uri web
+        {
+            get
+            {
+                return Flag("publicPilot") || cloudAccount ? new Uri(PublicSite) : PlatformOrigin();
+            }
+        }
+
+        Uri discoveryOrigin
+        {
+            get
+            {
+                return LocalAuthFixture && !Flag("publicPilot") ? PlatformOrigin() : new Uri(PublicSite);
+            }
+        }
+
         static Uri PlatformOrigin()
         {
             int port;
@@ -109,7 +275,7 @@ namespace Showbase
 
         Process broker;
         Dictionary<string, object> state = new Dictionary<string, object>();
-        string tab = "library", lastState = "", notice = "", email = "";
+        string tab = "library", lastState = "", notice = "";
         bool busy = true, closing = false, acknowledged = false;
         readonly HashSet<string> entitlements = new HashSet<string>();
         bool acquired
@@ -120,79 +286,177 @@ namespace Showbase
             }
         }
 
-        string displayName = "";
+        string displayName = "", storeSelection = "";
+        bool showRoomCode;
+        string selectedParticipant = "";
+        readonly Queue<string> events = new Queue<string>();
         public HostWindow()
         {
-            Text = "Showbase Host · Alpha 0.2";
+            Text = "Showbase Host · " + Updates.Current;
             Name = "ShowbaseHost";
             AccessibleName = "Showbase Host";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(984, 685);
-            MinimumSize = new Size(915, 640);
+            using (var graphics = CreateGraphics())
+                dpiScale = graphics.DpiX / 96;
             Font = new Font("Segoe UI", 10);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleMode = AutoScaleMode.None;
+            var area = Screen.FromControl(this).WorkingArea;
+            ClientSize = new Size(Math.Min(D(1150), area.Width - D(22)), Math.Min(D(715), area.Height - D(44)));
+            MinimumSize = new Size(D(820), D(510));
             BackColor = Bg;
             ForeColor = Ink;
-            var handler = new HttpClientHandler
-            {
-                UseProxy = false,
-                AllowAutoRedirect = false,
-                UseCookies = true,
-                CookieContainer = new CookieContainer()
-            };
-            http = new HttpClient(handler)
-            {
-                Timeout = TimeSpan.FromSeconds(6)
-            };
-
-            var left = new Panel
-            {
-                Dock = DockStyle.Left,
-                Width = 205,
-                BackColor = Side,
-                Padding = new Padding(16, 24, 12, 20)
-            };
-            var logo = new Panel
+            cloudAccount = File.Exists(SessionFile);
+            ResetClient(web);
+            var top = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 64
+                Height = D(66),
+                WrapContents = false,
+                BackColor = Side,
+                Padding = new Padding(D(12), D(10), 0, 0),
+                AutoScroll = true
             };
-            var brandIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            logo.Controls.Add(new PictureBox { Left = 5, Top = 6, Width = 30, Height = 30, Image = brandIcon.ToBitmap(), SizeMode = PictureBoxSizeMode.StretchImage });
-            logo.Controls.Add(new Label { Text = "SHOWBASE", Left = 42, Top = 5, Width = 134, Height = 35, Font = new Font("Segoe UI", 15, FontStyle.Bold), ForeColor = Ink });
-            nav.Dock = DockStyle.Fill;
-            nav.FlowDirection = FlowDirection.TopDown;
-            nav.WrapContents = false;
-            Navigation("library", "Библиотека");
-            Navigation("store", "Магазин");
-            Navigation("lobby", "Лобби");
-            Navigation("settings", "Настройки");
-            Navigation("account", "Аккаунт");
-            var site = Button("Сайт Showbase ↗", 169, delegate
+            var brand = new PictureBox
             {
-                Open(Flag("publicPilot") ? PublicSite : web.AbsoluteUri);
+                Width = D(36),
+                Height = D(36),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                Image = Icon.ExtractAssociatedIcon(Application.ExecutablePath).ToBitmap(),
+                Margin = new Padding(0, D(4), 0, 0)
+            };
+            top.Controls.Add(brand);
+            var logo = new Label
+            {
+                Text = "SHOWBASE",
+                AutoSize = false,
+                Width = D(116),
+                Height = D(40),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", 13, FontStyle.Bold),
+                BackColor = Side,
+                ForeColor = Ink,
+                Margin = new Padding(0, D(2), D(8), 0)
+            };
+            top.Controls.Add(logo);
+            back = Button("‹", 34, delegate
+            {
+                Travel(-1);
             });
-            site.BackColor = Side;
-            site.ForeColor = Muted;
-            site.TextAlign = ContentAlignment.MiddleLeft;
-            site.Padding = new Padding(13, 0, 0, 0);
-            nav.Controls.Add(site);
-            foot.Dock = DockStyle.Bottom;
-            foot.Height = 68;
-            foot.ForeColor = Muted;
-            foot.Text = "Showbase Host\nWindows   /   Alpha 0.2";
-            foot.TextAlign = ContentAlignment.BottomLeft;
-            left.Controls.Add(nav);
-            left.Controls.Add(logo);
-            left.Controls.Add(foot);
+            forward = Button("›", 34, delegate
+            {
+                Travel(1);
+            });
+            back.AccessibleName = "Назад";
+            forward.AccessibleName = "Вперёд";
+            top.Controls.Add(back);
+            top.Controls.Add(forward);
+            nav.AutoSize = true;
+            nav.WrapContents = false;
+            nav.Margin = Padding.Empty;
+            Navigation("store", "Магазин");
+            Navigation("library", "Библиотека");
+            Navigation("streams", "Эфиры");
+            Navigation("lobby", "Лобби");
+            Navigation("account", "Аккаунт");
+            profileNav = navigation[navigation.Count - 1];
+            top.Controls.Add(nav);
+            rail.Dock = DockStyle.Left;
+            rail.Width = D(228);
+            rail.BackColor = Side;
+            rail.Padding = new Padding(D(14), D(20), D(14), D(8));
+            var searchBlock = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = D(56)
+            };
+            var shelfTitle = new Label
+            {
+                Text = "Поиск игр",
+                Dock = DockStyle.Top,
+                Height = D(29),
+                ForeColor = Muted,
+                Font = new Font("Consolas", 10, FontStyle.Bold)
+            };
+            search.Name = "GameSearch";
+            search.AccessibleName = "Поиск игр";
+            search.MaxLength = 80;
+            search.Dock = DockStyle.Bottom;
+            search.ForeColor = Ink;
+            search.BackColor = Card;
+            search.BorderStyle = BorderStyle.FixedSingle;
+            searchBlock.Controls.Add(search);
+            searchBlock.Controls.Add(shelfTitle);
+            shelf.Dock = DockStyle.Fill;
+            shelf.FlowDirection = FlowDirection.TopDown;
+            shelf.WrapContents = false;
+            shelf.AutoScroll = true;
+            search.TextChanged += delegate
+            {
+                PopulateShelf();
+            };
+            rail.Controls.Add(shelf);
+            rail.Controls.Add(searchBlock);
             body.Dock = DockStyle.Fill;
             body.AutoScroll = true;
             body.FlowDirection = FlowDirection.TopDown;
             body.WrapContents = false;
-            body.Padding = new Padding(30, 24, 22, 22);
+            body.Padding = new Padding(D(24), D(14), D(16), D(12));
             body.BackColor = Bg;
+            var bottom = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                BackColor = Side,
+                Height = D(46),
+                Padding = new Padding(D(12), 0, 0, 0),
+                WrapContents = false
+            };
+            foreach (var pair in new[]
+            {
+                new[]
+                {
+                    "downloads",
+                    "Загрузки"
+                },
+                new[]
+                {
+                    "settings",
+                    "Настройки"
+                }
+            }
+
+            )
+            {
+                var key = pair[0];
+                var btn = Button(pair[1], 112, delegate
+                {
+                    Jump(key);
+                });
+                btn.Tag = key;
+                bottom.Controls.Add(btn);
+                navigation.Add(btn);
+            }
+
+            foot.Width = D(490);
+            foot.Height = D(40);
+            foot.ForeColor = Muted;
+            foot.TextAlign = ContentAlignment.MiddleLeft;
+            bottom.Controls.Add(foot);
             Controls.Add(body);
-            Controls.Add(left);
+            Controls.Add(rail);
+            Controls.Add(bottom);
+            Controls.Add(top);
+            body.SizeChanged += delegate
+            {
+                if (IsHandleCreated && !closing)
+                    ResizeContent();
+            };
+            presenceTimer.Tick += delegate
+            {
+                Presence(true);
+                if (Visible && tab == "streams" && DateTime.UtcNow >= lastStreamsCheck.AddSeconds(60))
+                    LoadStreams();
+            };
+            presenceTimer.Start();
             var menu = new ContextMenuStrip();
             menu.Items.Add("Открыть Showbase", null, delegate
             {
@@ -218,6 +482,7 @@ namespace Showbase
             };
             Shown += delegate
             {
+                Event("Открыт Showbase Host");
                 Render();
                 StartBroker();
             };
@@ -229,32 +494,29 @@ namespace Showbase
             Show();
             WindowState = FormWindowState.Normal;
             Activate();
+            if (tab == "streams" && DateTime.UtcNow >= lastStreamsCheck.AddSeconds(60))
+                LoadStreams();
         }
 
         void Navigation(string key, string label)
         {
-            var b = Button(label, 169, delegate
+            var b = Button(label, label == "Библиотека" ? 117 : 96, delegate
             {
-                tab = key;
-                notice = "";
-                Render();
+                Jump(key);
             });
             b.Tag = key;
-            b.TextAlign = ContentAlignment.MiddleLeft;
-            b.Padding = new Padding(13, 0, 0, 0);
-            b.Margin = new Padding(0, 1, 0, 4);
             nav.Controls.Add(b);
             navigation.Add(b);
         }
 
         Button Button(string label, int width, Action action, bool primary = false)
         {
-            var b = new Button
+            var b = new TileButton
             {
                 Text = label,
                 AccessibleName = label,
-                Width = width,
-                Height = 38,
+                Width = D(width),
+                Height = D(39),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? Lime : Card,
                 ForeColor = primary ? Bg : Ink,
@@ -264,7 +526,7 @@ namespace Showbase
                 UseVisualStyleBackColor = false
             };
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(211, 255, 146) : Color.FromArgb(52, 62, 73);
+            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(229, 255, 124) : Color.FromArgb(78, 71, 84);
             b.Click += delegate
             {
                 try
@@ -284,7 +546,7 @@ namespace Showbase
         {
             get
             {
-                return Math.Max(505, body.ClientSize.Width - 80);
+                return Math.Max(D(210), body.ClientSize.Width - body.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - D(5));
             }
         }
 
@@ -294,7 +556,7 @@ namespace Showbase
             {
                 Text = text,
                 Width = Span,
-                Height = height,
+                Height = D(height),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
                 ForeColor = color,
@@ -306,42 +568,87 @@ namespace Showbase
 
         void Head(string title, string text)
         {
-            Line(title, 24, 49, Ink, true);
-            Line(text, 10, 38, Muted);
+            Line(title, 25, 48, Ink, true);
+            if (text.Length != 0)
+                Line(text, 10, 30, Muted);
+        }
+
+        Dictionary<string, object> CatalogItem(string id)
+        {
+            object rows;
+            if (state.TryGetValue("catalog", out rows))
+                foreach (var entry in (System.Collections.IEnumerable)rows)
+                {
+                    var item = entry as Dictionary<string, object>;
+                    if (FieldValue(item, "id") == id)
+                        return item;
+                }
+
+            return null;
         }
 
         void Hero()
         {
-            var modules = state.ContainsKey("games") ? state["games"] as System.Collections.IEnumerable : null;
-            var choices = new List<KeyValuePair<string, string>>();
-            if (modules != null)
-                foreach (var row in modules)
+            if (Value("gameId").Length == 0)
+                return;
+            body.Controls.Add(new ModuleArt(Value("gameTitle"), Value("category"), Value("version"), Value("art")) { Width = Span, Height = D(164), Margin = new Padding(0, D(6), 0, D(12)), AccessibleName = Value("gameTitle") });
+        }
+
+        int D(int pixels)
+        {
+            return (int)Math.Round(pixels * dpiScale);
+        }
+
+        void ResizeContent()
+        {
+            foreach (Control c in body.Controls)
+                if (c is Label || c is FlowLayoutPanel || c is ModuleArt || c is CheckBox)
+                    c.Width = Span;
+        }
+
+        void PopulateShelf()
+        {
+            shelf.SuspendLayout();
+            while (shelf.Controls.Count > 0)
+                shelf.Controls[0].Dispose();
+            object value;
+            if (state.TryGetValue(tab == "store" && state.ContainsKey("catalog") ? "catalog" : "games", out value))
+                foreach (var entry in (System.Collections.IEnumerable)value)
                 {
-                    var m = row as Dictionary<string, object>;
-                    if (m != null)
-                        choices.Add(new KeyValuePair<string, string>(Convert.ToString(m["id"]), Convert.ToString(m["title"])));
+                    var game = entry as Dictionary<string, object>;
+                    string title = FieldValue(game, "title"), id = FieldValue(game, "id");
+                    if (title.IndexOf(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) < 0)
+                        continue;
+                    var btn = Button(title, 192, delegate
+                    {
+                        if (tab == "store")
+                        {
+                            storeSelection = id;
+                            if (FieldValue(game, "status") == "available" && id != Value("gameId"))
+                                Send(new { cmd = "select", value = id });
+                            else
+                                Render();
+                        }
+                        else if (id != Value("gameId"))
+                            Send(new { cmd = "select", value = id });
+                    });
+                    btn.TextAlign = ContentAlignment.MiddleLeft;
+                    btn.Padding = new Padding(D(12), 0, 0, 0);
+                    btn.Margin = new Padding(0, D(12), 0, 0);
+                    btn.ForeColor = id == (tab == "store" && storeSelection != "" ? storeSelection : Value("gameId")) ? Lime : Ink;
+                    btn.Enabled = id == Value("gameId") || FieldValue(game, "status") == "development" || FieldValue(game, "status") == "soon" || (!busy && !Flag("running"));
+                    shelf.Controls.Add(btn);
                 }
 
-            if (choices.Count > 1)
-            {
-                var picker = new ComboBox
-                {
-                    Width = Span,
-                    DropDownStyle = ComboBoxStyle.DropDownList,
-                    Enabled = !Flag("running") && !busy,
-                    DisplayMember = "Value",
-                    ValueMember = "Key",
-                    DataSource = choices
-                };
-                picker.SelectedValue = Value("gameId");
-                picker.SelectionChangeCommitted += delegate
-                {
-                    Send(new { cmd = "select", value = picker.SelectedValue });
-                };
-                body.Controls.Add(picker);
-            }
+            if (shelf.Controls.Count == 0)
+                shelf.Controls.Add(new Label { Text = acknowledged ? "Игры не найдены" : "Загрузка…", Width = D(185), ForeColor = Muted, Margin = new Padding(0, D(14), 0, 0) });
+            shelf.ResumeLayout();
+        }
 
-            body.Controls.Add(new ModuleArt(Value("gameTitle"), Value("category"), Value("version"), Value("art")) { Width = Span, Height = 150, Margin = new Padding(0, 5, 0, 14), AccessibleName = Value("gameTitle") });
+        static string FieldValue(Dictionary<string, object> fields, string key)
+        {
+            object val;
+            return fields != null && fields.TryGetValue(key, out val) ? Convert.ToString(val) : "";
         }
 
         void Row(params Button[] buttons)
@@ -385,9 +692,48 @@ namespace Showbase
 
         void Jump(string key)
         {
+            if (key == tab)
+                return;
+            history.RemoveRange(historyIndex + 1, history.Count - historyIndex - 1);
+            history.Add(key);
+            historyIndex++;
+            Navigate(key);
+        }
+
+        void Travel(int delta)
+        {
+            var next = historyIndex + delta;
+            if (next < 0 || next >= history.Count)
+                return;
+            historyIndex = next;
+            Navigate(history[next]);
+        }
+
+        void Navigate(string key)
+        {
             tab = key;
             notice = "";
+            body.AutoScrollPosition = Point.Empty;
             Render();
+            if (key == "streams")
+                LoadStreams();
+        }
+
+        protected override bool ProcessCmdKey(ref System.Windows.Forms.Message message, Keys key)
+        {
+            if (key == (Keys.Alt | Keys.Left))
+            {
+                Travel(-1);
+                return true;
+            }
+
+            if (key == (Keys.Alt | Keys.Right))
+            {
+                Travel(1);
+                return true;
+            }
+
+            return base.ProcessCmdKey(ref message, key);
         }
 
         Button Cmd(string title, int width, string cmd, bool enabled = true, bool primary = false)
@@ -414,7 +760,16 @@ namespace Showbase
         {
             if (IsDisposed || closing)
                 return;
+            var oldScroll = -body.AutoScrollPosition.Y;
+            var focused = body.ContainsFocus && ActiveControl != null ? ActiveControl.AccessibleName : null;
             body.SuspendLayout();
+            rail.Visible = tab == "store" || tab == "library";
+            if (rail.Visible && !search.Focused)
+                PopulateShelf();
+            back.Enabled = historyIndex > 0;
+            forward.Enabled = historyIndex + 1 < history.Count;
+            profileNav.Text = accountId.Length > 0 ? "Профиль" : "Аккаунт";
+            foot.Text = "Host " + Updates.Current + "    /    " + (Flag("running") ? (Flag("online") ? "Лобби на связи" : "Локальное управление") : acknowledged ? "Комната остановлена" : "Запуск Host…");
             while (body.Controls.Count > 0)
             {
                 var c = body.Controls[0];
@@ -425,22 +780,33 @@ namespace Showbase
             foreach (var item in navigation)
             {
                 bool on = (string)item.Tag == tab;
-                item.BackColor = on ? Card : Side;
-                item.ForeColor = on ? Lime : Muted;
+                item.BackColor = on ? Paper : Side;
+                item.ForeColor = on ? Bg : Muted;
+                item.FlatAppearance.MouseOverBackColor = on ? Lime : Card;
             }
 
             if (tab == "library")
             {
-                Head("Библиотека", "Установленные игровые модули на этом компьютере.");
+                Head("Библиотека", "");
                 Hero();
                 if (Flag("installed"))
                 {
                     Line("Установлено  ·  версия " + Value("version"), 11, 32, Lime);
-                    Row(Button(Flag("running") ? "Управление лобби" : "Открыть лобби", 185, delegate
+                    if (Flag("running"))
+                        Row(Button("Управление лобби", 195, delegate
+                        {
+                            Jump("lobby");
+                        }, true));
+                    else
+                        Row(Cmd(Flag("recover") ? "Продолжить лобби" : "Создать лобби", 200, Flag("recover") ? "recover" : "start", true, true));
+                    Line("Об игре", 16, 36, Ink, true);
+                    Line(Value("summary"), 11, 70, Muted);
+                    var details = CatalogItem(Value("gameId"));
+                    if (details != null)
+                        Line(FieldValue(details, "developer") + "    /    " + FieldValue(details, "players"), 11, 34, Lilac);
+                    Row(Button("Управление файлами", 190, delegate
                     {
-                        Jump("lobby");
-                    }, true), Button("О модуле", 110, delegate
-                    {
+                        storeSelection = Value("gameId");
                         Jump("store");
                     }));
                 }
@@ -455,44 +821,57 @@ namespace Showbase
             }
             else if (tab == "store")
             {
-                Head("Магазин", "Доступный модуль Showbase для локальной установки.");
-                Hero();
-                Line("О модуле", 16, 38, Ink, true);
-                Line(Value("summary"), 11, 70, Muted);
-                if (Flag("installed"))
+                Head("Магазин", "");
+                var listing = CatalogItem(storeSelection);
+                if (listing != null && FieldValue(listing, "status") != "available")
                 {
-                    Line("Установлена версия " + Value("version"), 10, 30, Lime);
-                    Row(Button("В библиотеку", 135, delegate
-                    {
-                        Jump("library");
-                    }, true), Cmd("Проверить пакет", 146, "install", !Flag("running")), Button("Удалить модуль", 145, delegate
-                    {
-                        if (!Flag("running") && MessageBox.Show(this, "Удалить файлы модуля? Сохранённые комнаты останутся в хранилище.", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
-                            Send("remove");
-                    }));
+                    var title = FieldValue(listing, "title");
+                    string art = FieldValue(listing, "id") == "lotomal" ? "lotomal.jpg" : FieldValue(listing, "id") == "wheel-show" ? "wheel.jpg" : "";
+                    body.Controls.Add(new ModuleArt(title, FieldValue(listing, "category"), "", art) { Width = Span, Height = D(164), AccessibleName = title });
+                    Line(FieldValue(listing, "status") == "development" ? "В разработке" : "Скоро", 14, 38, Lilac, true);
+                    Line(FieldValue(listing, "description"), 11, 78, Ink);
+                    Line(FieldValue(listing, "developer") + "   /   " + FieldValue(listing, "players"), 11, 37, Muted);
                 }
                 else
-                    Row(Cmd("Установить " + Value("gameTitle"), 192, "install", true, true));
-                if (email != "" && !acquired)
-                    Row(Button("Добавить в аккаунт", 179, async delegate
+                {
+                    Hero();
+                    Line("Об игре", 16, 34, Ink, true);
+                    Line(Value("summary"), 11, 70, Muted);
+                    if (Flag("installed"))
                     {
-                        try
+                        Line("Установлена версия " + Value("version"), 10, 30, Lime);
+                        Row(Button("В библиотеку", 135, delegate
                         {
-                            using (var response = await Post("/api/library", new { gameId = Value("gameId") }))
+                            Jump("library");
+                        }, true), Cmd("Проверить пакет", 146, "install", !Flag("running")), Button("Удалить модуль", 145, delegate
+                        {
+                            if (!Flag("running") && MessageBox.Show(this, "Удалить файлы модуля? Сохранённые комнаты останутся в хранилище.", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                                Send("remove");
+                        }));
+                    }
+                    else
+                        Row(Cmd("Установить " + Value("gameTitle"), 192, "install", true, true));
+                    if (accountId != "" && !acquired)
+                        Row(Button("Добавить в аккаунт", 179, async delegate
+                        {
+                            try
                             {
-                                response.EnsureSuccessStatusCode();
-                                await ReadSession(response);
+                                using (var response = await Post("/api/library", new { gameId = Value("gameId") }))
+                                {
+                                    response.EnsureSuccessStatusCode();
+                                    await ReadSession(response);
+                                }
+
+                                notice = "Добавлено в библиотеку аккаунта.";
+                            }
+                            catch
+                            {
+                                notice = "Платформа недоступна или сессия истекла.";
                             }
 
-                            notice = "Добавлено в библиотеку аккаунта.";
-                        }
-                        catch
-                        {
-                            notice = "Платформа недоступна или сессия истекла.";
-                        }
-
-                        Render();
-                    }));
+                            Render();
+                        }));
+                }
             }
             else if (tab == "lobby")
             {
@@ -515,29 +894,68 @@ namespace Showbase
                 else
                 {
                     Line(Flag("online") ? "●  На связи с relay" : "●  Локальное управление", 11, 27, Lime, true);
-                    Line(Value("code"), 28, 64, Ink, true);
-                    if (Flag("publicPilot")) {
-                        if (!Flag("online")) Line("Ожидаем привязки устройства или восстановления связи.", 10, 30, Muted);
+                    Line("КОД КОМНАТЫ", 10, 24, Muted, true);
+                    Line(showRoomCode ? Value("code") : "•••• ••••", 27, 48, Lilac, true);
+                    Row(Button(showRoomCode ? "Скрыть код" : "Показать код", 135, delegate
+                    {
+                        showRoomCode = !showRoomCode;
+                        Render();
+                    }));
+                    if (Flag("publicPilot"))
+                    {
+                        if (!Flag("online"))
+                            Line("Ожидаем привязки устройства или восстановления связи.", 10, 30, Muted);
                         bool revoke = Flag("online");
-                        Row(Button(revoke ? "Отозвать доступ" : "Разрешить устройство", 190, async delegate {
-                            if (email == "") { Jump("account"); return; }
-                            if (revoke && MessageBox.Show(this, "Отключить игроков и отозвать доступ этой комнаты?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                            try {
-                                using (var response = await Post("/api/device", new { code=Value("code"), device=Value("pairingId"), revoke=revoke })) {
+                        Row(Button(revoke ? "Отозвать доступ" : "Разрешить устройство", 190, async delegate
+                        {
+                            if (accountId == "")
+                            {
+                                Jump("account");
+                                return;
+                            }
+
+                            if (revoke && MessageBox.Show(this, "Отключить игроков и отозвать доступ этой комнаты?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                                return;
+                            try
+                            {
+                                using (var response = await Post("/api/device", new { code = Value("code"), device = Value("pairingId"), revoke = revoke }))
+                                {
+                                    if (!revoke && response.StatusCode == HttpStatusCode.Conflict)
+                                    {
+                                        notice = "Достигнут лимит устройств. Отзовите ненужное устройство в профиле сайта.";
+                                        Render();
+                                        return;
+                                    }
+
                                     response.EnsureSuccessStatusCode();
                                 }
+
                                 notice = revoke ? "Доступ отозван." : "Устройство привязано. Host подключается.";
-                            } catch { notice = "Не удалось изменить доступ. Проверьте аккаунт и соединение."; }
+                            }
+                            catch
+                            {
+                                notice = "Не удалось изменить доступ. Проверьте аккаунт и соединение.";
+                            }
+
                             Render();
                         }));
                     }
+
+                    if (Flag("publicPilot"))
+                        Row(Button("Устройства на сайте", 190, delegate
+                        {
+                            Open(new Uri(new Uri(PublicSite), "/#profile").AbsoluteUri);
+                        }));
                     Line(Mode + "   ·   Ревизия " + Value("revision"), 11, 32, Muted);
                     Row(Link("Управление игрой", "local_owner", true, 184, true), Link("Открыть как игрок", "player", true, 169));
                     Line(Flag("guestOpen") ? "Приглашения" : "Одноразовые приглашения · 5 минут", 15, 37, Ink, true);
                     Row(Link("Ссылка игрока", "player", false, 145), Link("Для зрителя", "spectator", false, 130), Link("Для оператора", "admin", false, 142));
                     Row(Link("OBS Browser Source", "local_overlay", false, 179), Link("Открыть overlay", "local_overlay", true, 145));
-                    Line("Ссылки этой локальной сборки открываются на том же компьютере.", 10, 34, Muted);
-                    Row(Button("Остановить лобби", 161, delegate
+                    Line(Flag("publicPilot") ? "Игроки входят через сайт. Управление и OBS доступны на этом компьютере." : "Локальная комната. Ссылки открываются на этом компьютере.", 10, 34, Muted);
+                    Row(Button("Участники", 140, delegate
+                    {
+                        Jump("participants");
+                    }), Button("Остановить лобби", 161, delegate
                     {
                         if (MessageBox.Show(this, "Остановить сервер и сохранить комнату?", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
                             Send("stop");
@@ -547,15 +965,28 @@ namespace Showbase
             else if (tab == "settings")
             {
                 Head("Настройки", "Подключение игроков и хранение комнат на компьютере.");
-                var publicPilot = new CheckBox { Text = "Публичный пилот Showbase", Checked = Flag("publicPilot"), Enabled = !Flag("running") && !busy, Width = Span, Height = 34 };
-                publicPilot.CheckedChanged += delegate { email = ""; entitlements.Clear(); Send(new { cmd = "public-pilot", value = publicPilot.Checked }); };
+                var publicPilot = new CheckBox
+                {
+                    Text = "Публичный пилот Showbase",
+                    Checked = Flag("publicPilot"),
+                    Enabled = !Flag("running") && !busy,
+                    Width = Span,
+                    Height = 34
+                };
+                publicPilot.CheckedChanged += delegate
+                {
+                    if (!publicPilot.Checked)
+                        Presence(false);
+                    CancelAttempt();
+                    Send(new { cmd = "public-pilot", value = publicPilot.Checked });
+                };
                 body.Controls.Add(publicPilot);
                 Line("Для первой публичной комнаты войдите в аккаунт Showbase, создайте лобби и нажмите «Разрешить устройство».", 10, 44, Muted);
                 Line("Транспорт комнаты", 15, 38, Ink, true);
                 var select = new ComboBox
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList,
-                    Width = 330,
+                    Width = D(330),
                     Margin = new Padding(0, 2, 0, 8),
                     Enabled = !Flag("running") && !busy
                 };
@@ -601,44 +1032,223 @@ namespace Showbase
                     Send(new { cmd = "listed", value = list.Checked });
                 };
                 body.Controls.Add(list);
-                var updateButton = Button("Проверить обновления", 185, async delegate {
-                    try {
-                        var manifest = await Updates.Check();
-                        if (new Version(manifest.version) <= Updates.Current) { notice = "Установлена актуальная версия."; Render(); return; }
-                        if (Flag("running") || busy) { notice = "Завершите игру перед обновлением."; Render(); return; }
-                        if (MessageBox.Show(this, "Установить подписанное обновление " + manifest.version + "?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                        var setup = await Updates.Download(manifest);
-                        if (Flag("running") || busy || closing) return;
-                        Process.Start(new ProcessStartInfo(setup) { UseShellExecute = true });
-                        Close();
-                    } catch { notice = "Не удалось проверить подписанный выпуск. Текущая установка сохранена."; Render(); }
-                });
-                updateButton.Enabled = !Flag("running") && !busy;
-                Row(updateButton);
-                Line("Локальное хранилище", 15, 45, Ink, true);
-                Line(Value("data"), 10, 38, Muted);
-                var change = Button("Выбрать папку", 153, delegate
+                Row(Button("Загрузки и обновления", 208, delegate
                 {
-                    using (var dlg = new FolderBrowserDialog())
+                    Jump("downloads");
+                }));
+                Storage();
+                DesktopOptions();
+            }
+            else if (tab == "downloads")
+            {
+                Head("Загрузки", "");
+                Line("Showbase Host", 18, 43, Ink, true);
+                Line("Установлена версия " + Updates.Current, 12, 33, Muted);
+                Line(updating ? updateStatus : "Активных загрузок нет", 14, 44, Lilac, true);
+                var updateButton = Button("Проверить обновления", 185, async delegate
+                {
+                    try
                     {
-                        dlg.Description = "Родительская папка для ShowbaseData. Старые данные остаются в прежней папке.";
-                        if (dlg.ShowDialog(this) == DialogResult.OK)
-                            Send(new { cmd = "storage", value = dlg.SelectedPath });
+                        if (updating)
+                            return;
+                        updating = true;
+                        updateStatus = "Проверяем выпуск…";
+                        Render();
+                        var manifest = await Updates.Check();
+                        if (new Version(manifest.version) <= Updates.Current)
+                        {
+                            notice = "Установлена актуальная версия.";
+                            Render();
+                            return;
+                        }
+
+                        if (Flag("running") || busy)
+                        {
+                            notice = "Завершите игру перед обновлением.";
+                            Render();
+                            return;
+                        }
+
+                        if (MessageBox.Show(this, "Установить подписанное обновление " + manifest.version + "?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                            return;
+                        updateStatus = "Загружаем подписанный выпуск…";
+                        Render();
+                        var setup = await Updates.Download(manifest);
+                        if (Flag("running") || busy || closing)
+                            return;
+                        Updates.LaunchVerified(setup, manifest);
+                        Close();
+                    }
+                    catch
+                    {
+                        notice = "Не удалось проверить подписанный выпуск. Текущая установка сохранена.";
+                    }
+                    finally
+                    {
+                        updating = false;
+                        Render();
                     }
                 });
-                change.Enabled = !Flag("running") && !busy;
-                Row(change);
+                updateButton.Enabled = !Flag("running") && !busy && !updating;
+                Row(updateButton);
+                if (Flag("running"))
+                    Line("Завершите лобби для установки обновлений.", 11, 38, Muted);
             }
+            else if (tab == "participants")
+                Participants();
+            else if (tab == "events")
+            {
+                Head("События Host", "Текущий запуск");
+                if (events.Count == 0)
+                    Line("Событий пока нет", 14, 50, Muted);
+                foreach (var entry in events)
+                    Line(entry, 11, 30, Ink);
+            }
+            else if (tab == "streams")
+                Streams();
             else if (tab == "account")
             {
                 Account();
             }
 
-            if (busy && tab != "account")
+            if (busy && tab != "account" && tab != "streams")
                 Line("Выполняется…", 10, 28, Muted);
             if (notice != "")
                 Line(notice, 10, 48, Lime);
-            body.ResumeLayout();
+            body.ResumeLayout(true);
+            ResizeContent();
+            body.AutoScrollPosition = new Point(0, oldScroll);
+            if (!String.IsNullOrEmpty(focused))
+                foreach (Control row in body.Controls)
+                    foreach (Control child in row.Controls)
+                        if (child.AccessibleName == focused && child.CanFocus)
+                        {
+                            child.Focus();
+                            break;
+                        }
+        }
+
+        void Participants()
+        {
+            Head("Участники", "Игроки и зрители текущей комнаты");
+            object value;
+            var choices = new List<KeyValuePair<string, string>>();
+            if (Flag("running") && state.TryGetValue("participants", out value))
+                foreach (var raw in (System.Collections.IEnumerable)value)
+                {
+                    var p = raw as Dictionary<string, object>;
+                    var role = FieldValue(p, "role");
+                    if (role == "player" || role == "spectator")
+                        choices.Add(new KeyValuePair<string, string>(FieldValue(p, "id"), FieldValue(p, "name") + "   /   " + (role == "player" ? "Игрок" : "Зритель")));
+                }
+
+            if (choices.Count == 0)
+                Line("Подключённых участников нет", 15, 50, Muted);
+            else
+            {
+                var roster = new ComboBox
+                {
+                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    AccessibleName = "Участник",
+                    Width = Math.Min(Span, D(420)),
+                    DisplayMember = "Value",
+                    ValueMember = "Key",
+                    DataSource = choices
+                };
+                if (choices.Exists(x => x.Key == selectedParticipant))
+                    roster.SelectedValue = selectedParticipant;
+                selectedParticipant = Convert.ToString(roster.SelectedValue);
+                roster.SelectionChangeCommitted += delegate
+                {
+                    selectedParticipant = Convert.ToString(roster.SelectedValue);
+                };
+                body.Controls.Add(roster);
+                var kick = Button("Отключить участника", 204, delegate
+                {
+                    var selected = (KeyValuePair<string, string>)roster.SelectedItem;
+                    if (MessageBox.Show(this, "Отключить от комнаты: " + selected.Value + "?", "Участники", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                        Send(new { cmd = "kick", value = selected.Key });
+                });
+                kick.Enabled = !busy;
+                Row(kick);
+            }
+
+            Row(Button("Вернуться в лобби", 180, delegate
+            {
+                Jump("lobby");
+            }));
+        }
+
+        void Event(string message)
+        {
+            if (events.Count == 8)
+                events.Dequeue();
+            events.Enqueue(DateTime.Now.ToString("HH:mm:ss") + "    " + message);
+        }
+
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        void DesktopOptions()
+        {
+            Line("Запуск и диагностика", 15, 40, Ink, true);
+            string launch = "\"" + Application.ExecutablePath + "\"";
+            var auto = new CheckBox
+            {
+                Text = "Открывать Host при входе в Windows",
+                Width = Span,
+                Height = D(36),
+                Enabled = String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE"))
+            };
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKey))
+                    auto.Checked = key != null && (string)key.GetValue("ShowbaseHost", "") == launch;
+            }
+            catch
+            {
+                auto.Enabled = false;
+            }
+
+            auto.CheckedChanged += delegate
+            {
+                try
+                {
+                    using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+                    {
+                        if (auto.Checked)
+                            key.SetValue("ShowbaseHost", launch, RegistryValueKind.String);
+                        else if ((string)key.GetValue("ShowbaseHost", "") == launch)
+                            key.DeleteValue("ShowbaseHost", false);
+                    }
+                }
+                catch
+                {
+                    notice = "Не удалось изменить автозапуск Windows.";
+                    Render();
+                }
+            };
+            body.Controls.Add(auto);
+            Line("При сворачивании Host остаётся в системном трее.", 10, 34, Muted);
+            Row(Button("События Host", 150, delegate
+            {
+                Jump("events");
+            }));
+        }
+
+        void Storage()
+        {
+            Line("Локальное хранилище", 15, 45, Ink, true);
+            Line("Комнаты и игровые пакеты хранятся на этом компьютере.", 10, 32, Muted);
+            var change = Button("Выбрать папку", 153, delegate
+            {
+                using (var dlg = new FolderBrowserDialog())
+                {
+                    dlg.Description = "Родительская папка для ShowbaseData. Старые данные остаются в прежней папке.";
+                    if (dlg.ShowDialog(this) == DialogResult.OK)
+                        Send(new { cmd = "storage", value = dlg.SelectedPath });
+                }
+            });
+            change.Enabled = !Flag("running") && !busy;
+            Row(change);
         }
 
         TextBox Field(string label, bool secret)
@@ -647,7 +1257,7 @@ namespace Showbase
             var t = new TextBox
             {
                 AccessibleName = label,
-                Width = 340,
+                Width = D(340),
                 UseSystemPasswordChar = secret,
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = Card,
@@ -659,14 +1269,572 @@ namespace Showbase
             return t;
         }
 
+        void RequirePlatform(Uri target)
+        {
+            if (target != new Uri(PublicSite) && (target != PlatformOrigin() || !Flag("platformReady")))
+                throw new InvalidOperationException("Платформа недоступна.");
+        }
+
+        string SessionFile
+        {
+            get
+            {
+                return Path.Combine(Profile.Root, "session-https-" + Profile.Hash(PublicSite).Substring(0, 12) + ".bin");
+            }
+        }
+
+        static readonly byte[] sessionEntropy = Encoding.UTF8.GetBytes("Showbase Host — " + PublicSite);
+        void ResetClient(Uri origin)
+        {
+            CancelAttempt();
+            if (http != null)
+                http.Dispose();
+            originGeneration++;
+            accountId = displayName = "";
+            entitlements.Clear();
+            discovery = twitchLinked = restoreStarted = false;
+            streamStatus = "";
+            streamLoading = false;
+            streams = new Dictionary<string, object>[0];
+            sessionOrigin = origin;
+            cookies = new CookieContainer();
+            http = NewClient(cookies);
+        }
+
+        static HttpClient NewClient(CookieContainer jar)
+        {
+            return new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false, CookieContainer = jar })
+            {
+                Timeout = TimeSpan.FromSeconds(8),
+                MaxResponseContentBufferSize = 256 * 1024
+            };
+        }
+
+        async void RefreshPresence()
+        {
+            if (accountId.Length == 0 || !Flag("publicPilot") || DateTime.UtcNow < lastPresenceRefresh.AddSeconds(25))
+                return;
+            lastPresenceRefresh = DateTime.UtcNow;
+            var epoch = originGeneration;
+            try
+            {
+                using (var response = await http.GetAsync(new Uri(web, "/api/session")))
+                {
+                    response.EnsureSuccessStatusCode();
+                    if (epoch != originGeneration || closing)
+                        return;
+                    await ReadSession(response);
+                }
+
+                Presence(true);
+                Render();
+            }
+            catch
+            {
+                if (epoch == originGeneration)
+                    Event("Сессию эфира пока не удалось подтвердить");
+            }
+        }
+
+        async void RestoreOnce()
+        {
+            if (restoreStarted || sessionOrigin.Scheme != Uri.UriSchemeHttps)
+                return;
+            restoreStarted = true;
+            int epoch = originGeneration;
+            try
+            {
+                if (!File.Exists(SessionFile))
+                    return;
+                var stored = new FileInfo(SessionFile);
+                if (stored.Length > 48 * 1024)
+                    throw new InvalidDataException();
+                var data = ProtectedData.Unprotect(File.ReadAllBytes(SessionFile), sessionEntropy, DataProtectionScope.CurrentUser);
+                var pairs = json.Deserialize<Dictionary<string, SavedCookie>>(Encoding.UTF8.GetString(data));
+                foreach (var item in pairs)
+                    if (SessionCookie(item.Key) && item.Value.ExpiresUtc > DateTime.UtcNow.Ticks)
+                        cookies.Add(sessionOrigin, new Cookie(item.Key, item.Value.Value, "/") { Secure = true, HttpOnly = true, Expires = new DateTime(item.Value.ExpiresUtc, DateTimeKind.Utc) });
+                using (var response = await http.GetAsync(new Uri(sessionOrigin, "/api/session")))
+                {
+                    response.EnsureSuccessStatusCode();
+                    if (epoch == originGeneration)
+                        await ReadSession(response);
+                }
+
+                if (epoch == originGeneration)
+                {
+                    Presence(true);
+                    Render();
+                }
+            }
+            catch
+            {
+                if (epoch == originGeneration && !closing)
+                {
+                    notice = "Сессию пока не удалось подтвердить. Локальные комнаты доступны.";
+                    Render();
+                }
+            }
+        }
+
+        sealed class SavedCookie
+        {
+            public string Value { get; set; }
+            public long ExpiresUtc { get; set; }
+        }
+
+        bool SessionCookie(string key)
+        {
+            var prefix = "__Host-showbase_" + Profile.Hash(PublicSite).Substring(0, 12);
+            return key == prefix || key == prefix + "_r";
+        }
+
+        void PersistSession()
+        {
+            if (sessionOrigin.Scheme != Uri.UriSchemeHttps)
+                return;
+            if (accountId.Length == 0)
+            {
+                if (File.Exists(SessionFile))
+                    File.Delete(SessionFile);
+                return;
+            }
+
+            var pairs = new Dictionary<string, SavedCookie>();
+            foreach (Cookie cookie in cookies.GetCookies(new Uri(sessionOrigin, "/api/session")))
+                if (cookie.HttpOnly && cookie.Secure && SessionCookie(cookie.Name) && !cookie.Expired)
+                {
+                    var expires = cookie.Expires == DateTime.MinValue ? DateTime.UtcNow.AddDays(7) : cookie.Expires.ToUniversalTime();
+                    pairs[cookie.Name] = new SavedCookie
+                    {
+                        Value = cookie.Value,
+                        ExpiresUtc = expires.Ticks
+                    };
+                }
+
+            if (pairs.Count == 0)
+                return;
+            var data = ProtectedData.Protect(Encoding.UTF8.GetBytes(json.Serialize(pairs)), sessionEntropy, DataProtectionScope.CurrentUser);
+            Directory.CreateDirectory(Profile.Root);
+            var temp = SessionFile + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllBytes(temp, data);
+                if (File.Exists(SessionFile))
+                    File.Replace(temp, SessionFile, null);
+                else
+                    File.Move(temp, SessionFile);
+            }
+            finally
+            {
+                if (File.Exists(temp))
+                    File.Delete(temp);
+            }
+        }
+
+        bool Presence(bool active)
+        {
+            if ((active && loggingOut) || !Flag("publicPilot") || !twitchLinked || !discovery || accountId.Length == 0 || Value("presenceDevice").Length != 64 || broker == null)
+                return false;
+            try
+            {
+                var cookie = cookies.GetCookieHeader(new Uri(web, "/api/host-presence"));
+                if (cookie.Length == 0 || broker.HasExited)
+                    return false;
+                broker.StandardInput.WriteLine(json.Serialize(new { cmd = "presence", value = new { active = active, cookie = cookie } }));
+                presenceIssued++;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+
+            return false;
+        }
+
+        async Task EndPresenceBeforeLogout()
+        {
+            if (!Presence(false))
+                return;
+            int expected = presenceIssued;
+            DateTime until = DateTime.UtcNow.AddSeconds(4);
+            while (presenceHandled < expected && !closing && DateTime.UtcNow < until)
+                await Task.Delay(80);
+        }
+
+        static string Base64Url(byte[] bytes)
+        {
+            return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        static string Nonce()
+        {
+            var bytes = new byte[32];
+            using (var rng = RandomNumberGenerator.Create())
+                rng.GetBytes(bytes);
+            return Base64Url(bytes);
+        }
+
+        void CancelAttempt()
+        {
+            if (attempt != null)
+            {
+                var pending = attempt;
+                attempt = null;
+                pending.Stop();
+            }
+        }
+
+        // Only a bounded GET to our exact loopback callback carries a handoff ticket.
+        internal static string Callback(string head, int port, string state)
+        {
+            string[] lines = head.Split(new[] { "\r\n" }, StringSplitOptions.None);
+            string[] parts = lines[0].Split(' ');
+            if (parts.Length != 3 || parts[0] != "GET" || parts[2] != "HTTP/1.1" || !parts[1].StartsWith("/callback?", StringComparison.Ordinal))
+                return null;
+            int hosts = 0;
+            foreach (var line in lines)
+                if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (line.Substring(5).Trim() != "127.0.0.1:" + port)
+                        return null;
+                    hosts++;
+                }
+
+            if (hosts != 1)
+                return null;
+            string result = null;
+            bool matched = false;
+            foreach (string pair in parts[1].Substring(10).Split('&'))
+            {
+                string[] kv = pair.Split(new[] { '=' }, 2);
+                if (kv.Length != 2)
+                    return null;
+                if (kv[0] == "state" && !matched && kv[1] == state)
+                    matched = true;
+                else if (kv[0] == "code" && result == null && Regex.IsMatch(kv[1], @"\A[A-Za-z0-9_.~-]{60,2048}\z"))
+                    result = kv[1];
+                else
+                    return null;
+            }
+
+            return matched ? result : null;
+        }
+
+        async Task<string> ReadCallback(TcpListener listener, int port, string state)
+        {
+            var deadline = Task.Delay(TimeSpan.FromMinutes(4));
+            while (listener == attempt)
+            {
+                var pending = listener.AcceptTcpClientAsync();
+                if (await Task.WhenAny(pending, deadline) != pending)
+                    throw new TimeoutException();
+                using (var client = await pending)
+                using (var stream = client.GetStream())
+                {
+                    var data = new byte[16384];
+                    int count = 0;
+                    string request = "";
+                    var requestLimit = Task.Delay(2500);
+                    while (count < data.Length && request.IndexOf("\r\n\r\n", StringComparison.Ordinal) < 0)
+                    {
+                        var read = stream.ReadAsync(data, count, data.Length - count);
+                        if (await Task.WhenAny(read, requestLimit, deadline) != read)
+                            break;
+                        int received = await read;
+                        if (received == 0)
+                            break;
+                        count += received;
+                        request = Encoding.ASCII.GetString(data, 0, count);
+                    }
+
+                    string code = request.EndsWith("\r\n\r\n", StringComparison.Ordinal) ? Callback(request, port, state) : null;
+                    string message = code == null ? "Invalid callback." : "Return to Showbase Host to finish signing in.";
+                    byte[] response = Encoding.ASCII.GetBytes("HTTP/1.1 " + (code == null ? "400 Bad Request" : "200 OK") + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: " + message.Length + "\r\n\r\n" + message);
+                    try
+                    {
+                        await stream.WriteAsync(response, 0, response.Length);
+                    }
+                    catch (IOException)
+                    {
+                    }
+
+                    if (code != null)
+                        return code;
+                }
+
+                if (deadline.IsCompleted)
+                    throw new TimeoutException();
+            }
+
+            throw new OperationCanceledException();
+        }
+
+        async Task TwitchLogin()
+        {
+            if (attempt != null)
+                return;
+            if (!LocalAuthFixture && !cloudAccount && !Flag("publicPilot"))
+            {
+                cloudAccount = true;
+                ResetClient(web);
+                restoreStarted = true;
+            }
+
+            var origin = web;
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            HttpClient exchangeClient = null;
+            try
+            {
+                RequirePlatform(origin);
+                attempt = listener;
+                notice = "Проверяем доступность Twitch…";
+                Render();
+                var config = json.Deserialize<Dictionary<string, object>>(await http.GetStringAsync(new Uri(origin, "/api/twitch/config")));
+                if (listener != attempt)
+                    return;
+                if (FieldValue(config, "enabled") != "True")
+                    throw new InvalidOperationException();
+                listener.ExclusiveAddressUse = true;
+                listener.Start(4);
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                string state = Nonce(), verifier = Nonce(), challenge;
+                using (var sha = SHA256.Create())
+                    challenge = Base64Url(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
+                Open(new Uri(origin, "/api/twitch/start?port=" + port + "&challenge=" + challenge + "&state=" + state).AbsoluteUri);
+                notice = "Подтвердите вход в системном браузере.";
+                Render();
+                string code = await ReadCallback(listener, port, state);
+                if (attempt != listener || origin != web)
+                    return;
+                var exchangeCookies = new CookieContainer();
+                exchangeClient = NewClient(exchangeCookies);
+                using (var response = await PostTo(exchangeClient, origin, "/api/twitch/exchange", new { code = code, verifier = verifier, state = state }))
+                {
+                    response.EnsureSuccessStatusCode();
+                    if (attempt != listener || origin != web)
+                        return;
+                    http.Dispose();
+                    http = exchangeClient;
+                    exchangeClient = null;
+                    cookies = exchangeCookies;
+                    originGeneration++;
+                    await ReadSession(response);
+                }
+
+                if (accountId.Length == 0)
+                    throw new InvalidDataException();
+                notice = "Вход через Twitch выполнен.";
+                Presence(true);
+            }
+            catch (TimeoutException)
+            {
+                if (listener == attempt)
+                    notice = "Время входа истекло. Попробуйте снова.";
+            }
+            catch
+            {
+                if (listener == attempt || attempt == null && origin == web && !Flag("platformReady") && !Flag("publicPilot"))
+                    notice = "Вход через Twitch недоступен. Проверьте подключение и настройку платформы.";
+            }
+            finally
+            {
+                if (exchangeClient != null)
+                    exchangeClient.Dispose();
+                if (listener == attempt)
+                    CancelAttempt();
+                Render();
+            }
+        }
+
+        async void LoadStreams()
+        {
+            if (streamLoading)
+                return;
+            int generation = originGeneration;
+            streamLoading = true;
+            lastStreamsCheck = DateTime.UtcNow;
+            Render();
+            try
+            {
+                var origin = discoveryOrigin;
+                RequirePlatform(origin);
+                var result = json.Deserialize<Dictionary<string, object>>(await images.GetStringAsync(new Uri(origin, "/api/streams")));
+                if (generation != originGeneration)
+                    return;
+                var rows = new List<Dictionary<string, object>>();
+                foreach (var entry in (System.Collections.IEnumerable)result["streams"])
+                {
+                    var row = entry as Dictionary<string, object>;
+                    if (rows.Count == 24)
+                        break;
+                    if (Regex.IsMatch(FieldValue(row, "login"), @"\A[a-z0-9_]{1,25}\z"))
+                        rows.Add(row);
+                }
+
+                streams = rows.ToArray();
+                streamStatus = FieldValue(result, "status");
+            }
+            catch
+            {
+                if (generation == originGeneration)
+                {
+                    streams = new Dictionary<string, object>[0];
+                    streamStatus = "unavailable";
+                }
+            }
+            finally
+            {
+                if (generation == originGeneration)
+                {
+                    streamLoading = false;
+                    if (tab == "streams")
+                        Render();
+                }
+            }
+        }
+
+        void Streams()
+        {
+            Head("Сейчас в эфире", "Twitch-каналы организаторов Showbase");
+            if (streamLoading)
+            {
+                Line("Проверяем эфиры…", 15, 50, Muted);
+                return;
+            }
+
+            if (streamStatus != "ok")
+                Line("Не удалось проверить эфиры", 17, 65, Lilac, true);
+            else if (streams.Length == 0)
+                Line("Сейчас никто не в эфире", 17, 65, Lilac, true);
+            else
+                foreach (var row in streams)
+                {
+                    var media = new FlowLayoutPanel
+                    {
+                        Width = Span,
+                        Height = D(132),
+                        WrapContents = false
+                    };
+                    body.Controls.Add(media);
+                    StreamImage(media, FieldValue(row, "thumbnail"), 212, 124);
+                    StreamImage(media, FieldValue(row, "avatar"), 64, 64);
+                    if (media.Controls.Count == 0)
+                        media.Dispose();
+                    Line(FieldValue(row, "name"), 14, 32, Lilac, true);
+                    Line(FieldValue(row, "title"), 17, 46, Ink, true);
+                    string game = FieldValue(row, "gameId");
+                    Line(FieldValue(row, "viewers") + " зрителей   /   " + FieldValue(row, "language").ToUpperInvariant() + "   /   " + (game.Length == 0 ? "Showbase открыт" : game == Value("gameId") ? Value("gameTitle") : game), 11, 32, Muted);
+                    string login = FieldValue(row, "login"), code = FieldValue(row, "roomCode");
+                    var watch = Button("Смотреть на Twitch", 195, delegate
+                    {
+                        Open("https://www.twitch.tv/" + login);
+                    }, true);
+                    if (Regex.IsMatch(code, @"\A[0-9A-F]{8}\z"))
+                        Row(watch, Button("Войти в лобби", 154, delegate
+                        {
+                            Open(new Uri(discoveryOrigin, "/play.html?room=" + code).AbsoluteUri);
+                        }));
+                    else
+                        Row(watch);
+                }
+
+            Row(Button("Обновить эфиры", 165, LoadStreams));
+        }
+
+        async void StreamImage(Control parent, string url, int width, int height)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Host != "static-cdn.jtvnw.net")
+                return;
+            var pic = new PictureBox
+            {
+                Width = D(width),
+                Height = D(height),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Card,
+                AccessibleName = "Кадр эфира"
+            };
+            parent.Controls.Add(pic);
+            pic.Disposed += delegate
+            {
+                if (pic.Image != null)
+                    pic.Image.Dispose();
+            };
+            try
+            {
+                var bytes = await images.GetByteArrayAsync(uri);
+                if (pic.IsDisposed)
+                    return;
+                using (var input = new MemoryStream(bytes))
+                using (var image = Image.FromStream(input, false, true))
+                    if (image.Width <= 2048 && image.Height <= 2048)
+                        pic.Image = new Bitmap(image);
+            }
+            catch
+            {
+                if (!pic.IsDisposed)
+                    pic.Dispose();
+            }
+        }
+
         void Account()
         {
             Head("Аккаунт", "Профиль платформы Showbase. Локальные комнаты доступны без входа.");
-            if (email != "")
+            if (loggingOut)
+            {
+                Line("Завершаем сессию…", 14, 45, Muted);
+                return;
+            }
+
+            if (accountId != "")
             {
                 Line(displayName, 16, 42, Ink, true);
-                Line(email, 11, 31, Muted);
+                if (web.Scheme == Uri.UriSchemeHttps)
+                    Row(Button("Устройства на сайте", 190, delegate
+                    {
+                        Open(new Uri(web, "/#profile").AbsoluteUri);
+                    }));
                 Line(acquired ? "В библиотеке аккаунта: " + Value("gameTitle") : "Библиотека аккаунта пока пуста", 11, 32, Muted);
+                if (twitchLinked)
+                {
+                    var toggle = new CheckBox
+                    {
+                        Text = "Показывать канал в эфирах Showbase",
+                        Width = Span,
+                        Height = D(40),
+                        Checked = discovery
+                    };
+                    toggle.CheckedChanged += async delegate
+                    {
+                        toggle.Enabled = false;
+                        try
+                        {
+                            bool enabled = toggle.Checked;
+                            if (!enabled)
+                                Presence(false);
+                            using (var response = await Post("/api/discovery", new { enabled = enabled }))
+                            {
+                                response.EnsureSuccessStatusCode();
+                                var result = json.Deserialize<Dictionary<string, object>>(await response.Content.ReadAsStringAsync());
+                                discovery = FieldValue(result, "enabled") == "True";
+                            }
+
+                            Presence(true);
+                        }
+                        catch
+                        {
+                            notice = "Не удалось сохранить видимость канала.";
+                        }
+
+                        Render();
+                    };
+                    body.Controls.Add(toggle);
+                }
+
                 Row(Button("Открыть магазин", 174, delegate
                 {
                     Jump("store");
@@ -674,30 +1842,65 @@ namespace Showbase
                 {
                     try
                     {
+                        if (loggingOut)
+                            return;
+                        loggingOut = true;
+                        Render();
+                        CancelAttempt();
+                        await EndPresenceBeforeLogout();
                         using (var response = await Post("/api/logout", new { }))
                         {
                             response.EnsureSuccessStatusCode();
                         }
 
-                        email = "";
+                        accountId = "";
+                        PersistSession();
+                        cloudAccount = false;
+                        ResetClient(web);
+                        restoreStarted = true;
                         entitlements.Clear();
                         displayName = "";
                         notice = "Вы вышли.";
-                        Render();
                     }
                     catch
                     {
                         notice = "Платформа недоступна.";
+                    }
+                    finally
+                    {
+                        loggingOut = false;
                         Render();
                     }
                 }));
                 return;
             }
 
+            if (attempt == null)
+                Row(Button("Войти через Twitch", 208, async delegate
+                {
+                    await TwitchLogin();
+                }, true));
+            else
+                Row(Button("Отменить вход", 175, delegate
+                {
+                    CancelAttempt();
+                    notice = "Вход отменён.";
+                    Render();
+                }));
+            if (cloudAccount && !Flag("publicPilot") && attempt == null)
+                Row(Button("Локальный аккаунт", 196, delegate
+                {
+                    cloudAccount = false;
+                    ResetClient(web);
+                    notice = "";
+                    Render();
+                }));
+            Line("Восстановление входа по почте", 12, 36, Muted, true);
             var login = Field("Почта", false);
             var password = Field("Пароль", true);
             var submit = Button("Войти", 114, async delegate
             {
+                CancelAttempt();
                 var address = login.Text.Trim();
                 var secret = password.Text;
                 password.Clear();
@@ -715,7 +1918,7 @@ namespace Showbase
                         await ReadSession(r);
                     }
 
-                    if (email == "")
+                    if (accountId == "")
                     {
                         notice = "Для входа требуется подтверждение аккаунта.";
                         Render();
@@ -730,7 +1933,7 @@ namespace Showbase
                     notice = "Локальная веб-платформа недоступна.";
                     Render();
                 }
-            }, true);
+            });
             Row(submit, Button("Регистрация на сайте", 191, delegate
             {
                 Open(web + "#register");
@@ -740,30 +1943,55 @@ namespace Showbase
         async Task ReadSession(HttpResponseMessage r)
         {
             var s = json.Deserialize<Dictionary<string, object>>(await r.Content.ReadAsStringAsync());
+            if (closing || r.RequestMessage.RequestUri.GetLeftPart(UriPartial.Authority) != sessionOrigin.GetLeftPart(UriPartial.Authority))
+                throw new OperationCanceledException();
             var user = s["user"] as Dictionary<string, object>;
-            email = user == null ? "" : Convert.ToString(user["email"]);
+            accountId = FieldValue(user, "id");
+            twitchLinked = FieldValue(user, "twitchLinked") == "True";
+            discovery = FieldValue(user, "discoveryEnabled") == "True";
             displayName = user == null ? "" : Convert.ToString(user["name"]);
             entitlements.Clear();
             var titles = s["library"] as System.Collections.IEnumerable;
             if (titles != null)
                 foreach (var id in titles)
                     entitlements.Add(Convert.ToString(id));
+            PersistSession();
         }
 
         async Task<HttpResponseMessage> Post(string path, object value)
         {
             var target = web;
-            using (var req = new HttpRequestMessage(HttpMethod.Post, new Uri(target, path))) {
+            int epoch = originGeneration;
+            if (target != sessionOrigin)
+                throw new OperationCanceledException();
+            var response = await PostTo(http, target, path, value);
+            if (epoch != originGeneration || closing)
+            {
+                response.Dispose();
+                throw new OperationCanceledException();
+            }
+
+            return response;
+        }
+
+        async Task<HttpResponseMessage> PostTo(HttpClient client, Uri target, string path, object value)
+        {
+            RequirePlatform(target);
+            using (var req = new HttpRequestMessage(HttpMethod.Post, new Uri(target, path)))
+            {
                 req.Headers.Add("Origin", target.GetLeftPart(UriPartial.Authority));
                 req.Content = new StringContent(json.Serialize(value), Encoding.UTF8, "application/json");
-                return await http.SendAsync(req);
+                return await client.SendAsync(req);
             }
         }
 
         void Open(string url)
         {
             var uri = new Uri(url);
-            if (!(uri.Scheme == "http" && uri.Host == "127.0.0.1") && uri.GetLeftPart(UriPartial.Authority) != PublicSite)
+            bool twitch = uri.Scheme == "https" && uri.IsDefaultPort && uri.Host == "www.twitch.tv" && Regex.IsMatch(uri.AbsolutePath, @"\A/[a-z0-9_]{1,25}\z") && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+            if (uri.IsLoopback && uri.Port == PlatformOrigin().Port)
+                RequirePlatform(PlatformOrigin());
+            if (!twitch && !(uri.Scheme == "http" && uri.Host == "127.0.0.1") && uri.GetLeftPart(UriPartial.Authority) != PublicSite)
                 throw new InvalidDataException();
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
@@ -815,6 +2043,8 @@ namespace Showbase
                             {
                                 busy = false;
                                 state.Clear();
+                                acknowledged = false;
+                                ResetClient(PlatformOrigin());
                                 notice = "Процесс Host остановлен. Откройте клиент заново.";
                                 Render();
                             }));
@@ -837,12 +2067,14 @@ namespace Showbase
 
         void Send(string command)
         {
+            if ((command == "start" || command == "recover") && tab != "lobby")
+                Jump("lobby");
             Send(new { cmd = command });
         }
 
         void Send(object command)
         {
-            if (broker == null || broker.HasExited)
+            if (broker == null || !acknowledged || broker.HasExited)
             {
                 notice = "Runtime недоступен.";
                 Render();
@@ -851,7 +2083,17 @@ namespace Showbase
 
             busy = true;
             notice = "";
-            broker.StandardInput.WriteLine(json.Serialize(command));
+            try
+            {
+                broker.StandardInput.WriteLine(json.Serialize(command));
+                Render();
+            }
+            catch (IOException)
+            {
+                busy = false;
+                notice = "Связь с Host прервана.";
+                Render();
+            }
         }
 
         void Message(string line)
@@ -864,7 +2106,18 @@ namespace Showbase
                 string type = (string)message["type"];
                 if (type == "state")
                 {
+                    var wasRunning = Flag("running");
+                    var wasOnline = Flag("online");
+                    bool lastPlatformReady = Flag("publicPilot") || Flag("platformReady");
                     state = message;
+                    if (!Flag("running"))
+                        showRoomCode = false;
+                    if (wasRunning != Flag("running"))
+                        Event(Flag("running") ? "Лобби запущено" : "Лобби остановлено");
+                    if (wasOnline != Flag("online"))
+                        Event(Flag("online") ? "Связь с relay установлена" : "Связь с relay прервана");
+                    if (lastPlatformReady && !(Flag("publicPilot") || Flag("platformReady")) && !cloudAccount)
+                        ResetClient(web);
                     if (lastState == line)
                         return;
                     lastState = line;
@@ -874,8 +2127,21 @@ namespace Showbase
                         busy = false;
                     }
 
-                    if (tab != "account")
+                    if (web != sessionOrigin)
+                        ResetClient(web);
+                    if (Flag("platformReady") || Flag("publicPilot") || cloudAccount)
+                        RestoreOnce();
+                    if (tab != "account" || accountId.Length != 0)
                         Render();
+                }
+
+                if (type == "presence")
+                    presenceHandled++;
+                if (!loggingOut && type == "presence" && FieldValue(message, "ok") == "False")
+                {
+                    Event("Не удалось обновить видимость эфира");
+                    if (FieldValue(message, "authExpired") == "True")
+                        RefreshPresence();
                 }
 
                 if (type == "error")
@@ -919,10 +2185,15 @@ namespace Showbase
                 return;
             }
 
+            Presence(false);
             closing = true;
+            CancelAttempt();
+            presenceTimer.Stop();
+            presenceTimer.Dispose();
             tray.Visible = false;
             tray.Dispose();
             http.Dispose();
+            images.Dispose();
             if (broker != null && !broker.HasExited)
             {
                 try

@@ -1,0 +1,56 @@
+﻿param([Parameter(Mandatory=$true)][string]$Executable)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Windows.Forms,System.Web.Extensions,System.Security
+$env:SHOWBASE_PROFILE=Join-Path (Resolve-Path dist).Path ('native-session-test-'+[guid]::NewGuid().ToString('N'))
+$assembly=[Reflection.Assembly]::LoadFrom((Resolve-Path $Executable).Path)
+$type=$assembly.GetType('Showbase.HostWindow',$true)
+$flags=[Reflection.BindingFlags]'NonPublic,Instance'
+$static=[Reflection.BindingFlags]'NonPublic,Static'
+$method=$type.GetMethod('Callback',$static)
+$state='S'*43
+$ticket='T'*110
+function Callback([string]$request,[int]$port=42111,[string]$expected=$state) {
+    return $method.Invoke($null,@($request,$port,$expected))
+}
+$valid="GET /callback?code=$ticket&state=$state HTTP/1.1`r`nHost: 127.0.0.1:42111`r`n`r`n"
+if((Callback $valid) -cne $ticket){throw 'Callback rejected a valid bound request'}
+foreach($request in @(
+    $valid.Replace('127.0.0.1','localhost'),
+    $valid.Replace(':42111',':42112'),
+    $valid.Replace('GET ','POST '),
+    $valid.Replace('/callback?','/other?'),
+    $valid.Replace('state=','state=X'),
+    $valid.Replace(' HTTP/1.1',"&state=$state HTTP/1.1"),
+    $valid.Replace('Host:','Host: 127.0.0.1:42111'+"`r`nHost:"),
+    $valid.Replace('code='+$ticket,'code=bad%2Fticket')
+)){if(Callback $request){throw 'Callback accepted an unexpected request'}}
+if(Callback $valid 42111 ('Z'*43)){throw 'Callback accepted another attempt'}
+$nonce=$type.GetMethod('Nonce',$static)
+$a=$nonce.Invoke($null,@());$b=$nonce.Invoke($null,@())
+if($a -ceq $b -or $a -cnotmatch '^[A-Za-z0-9_-]{43}$'){throw 'Invalid challenge material'}
+# Test the actual on-disk credential path with synthetic cookies. No web request or form is created.
+$window=[Runtime.Serialization.FormatterServices]::GetUninitializedObject($type)
+$uri=[Uri]$type.GetField('PublicSite',$static).GetValue($null)
+$hash=[Security.Cryptography.SHA256]::Create()
+try {$fingerprint=([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($uri.GetLeftPart([UriPartial]::Authority))))).Replace('-','').ToLowerInvariant().Substring(0,12)}
+finally {$hash.Dispose()}
+$cookie=[Net.Cookie]::new("__Host-showbase_$fingerprint",'test-cookie-never-a-real-session','/')
+$cookie.Secure=$true;$cookie.HttpOnly=$true;$cookie.Expires=[DateTime]::UtcNow.AddMinutes(7)
+$jar=[Net.CookieContainer]::new();$jar.Add($uri,$cookie)
+$type.GetField('cookies',$flags).SetValue($window,$jar)
+$type.GetField('accountId',$flags).SetValue($window,'fixture')
+$type.GetField('sessionOrigin',$flags).SetValue($window,$uri)
+$type.GetField('json',$flags).SetValue($window,[Web.Script.Serialization.JavaScriptSerializer]::new())
+$save=$type.GetMethod('PersistSession',$flags)
+[void]$save.Invoke($window,@())
+$file=Get-ChildItem -LiteralPath $env:SHOWBASE_PROFILE -Filter '*.bin'
+if(@($file).Count -ne 1){throw 'Encrypted session not written'}
+$data=[IO.File]::ReadAllBytes($file.FullName)
+if([Text.Encoding]::UTF8.GetString($data).Contains($cookie.Value)){throw 'Cookie written in clear'}
+$entropy=$type.GetField('sessionEntropy',$static).GetValue($null)
+$payload=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($data,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)) | ConvertFrom-Json
+if($payload.($cookie.Name).Value -cne $cookie.Value -or $payload.($cookie.Name).ExpiresUtc -ne $cookie.Expires.ToUniversalTime().Ticks){throw 'DPAPI round trip or cookie expiry mismatch'}
+$type.GetField('accountId',$flags).SetValue($window,'')
+[void]$save.Invoke($window,@())
+if(Test-Path -LiteralPath $file.FullName){throw 'Signed-out session persisted'}
+Write-Output 'PASS native handoff callback binding, nonce generation, DPAPI session persistence, expiry and logout cleanup (synthetic cookies)'
