@@ -54,6 +54,42 @@ function fixture() {
 	};
 }
 describe("room transactions and projections", () => {
+	it("protects staff slots and only recycles disconnected guests beyond their reconnect window", () => {
+		const room = new Room(":memory:", counter, 1);
+		try {
+			const join = (role: Role): Join => ({
+				v: 1,
+				type: "join",
+				name: role,
+				role,
+				room: room.code,
+				resume: false,
+				proof: secret(),
+			});
+			const request = join("player");
+			const actor = room.attach(request);
+			room.attach({ ...join("owner"), invite: room.invite("owner") });
+			expect(() => room.attach(join("player"))).toThrow("ROOM_FULL");
+			room.detach(actor.id);
+			expect(() => room.attach(join("player"))).toThrow("ROOM_FULL");
+			expect(room.attach({ ...request, resume: true })).toEqual(actor);
+			room.detach(actor.id);
+			room.db
+				.prepare("UPDATE departures SET since=0 WHERE session=?")
+				.run(actor.id);
+			const visitor = room.attach(join("spectator"));
+			expect(() => room.attach({ ...request, resume: true })).toThrow(
+				"ROOM_FULL",
+			);
+			room.detach(visitor.id);
+			room.db
+				.prepare("UPDATE departures SET since=0 WHERE session=?")
+				.run(visitor.id);
+			expect(room.attach({ ...request, resume: true })).toEqual(actor);
+		} finally {
+			room.close();
+		}
+	});
 	it("binds single-use expiring invites and proofs to role and room", () => {
 		const f = fixture(),
 			req = f.join("admin");

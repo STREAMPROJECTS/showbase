@@ -17,6 +17,7 @@ const hash = (value: string) =>
 	createHash("sha256").update(value).digest("hex");
 const sessionLimit = 256;
 const commandLimit = 100000;
+const reconnectGrace = 30 * 60 * 1000;
 const schema = `
 CREATE TABLE room (id INTEGER PRIMARY KEY CHECK(id=1), code TEXT UNIQUE NOT NULL,
   module TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL);
@@ -63,6 +64,16 @@ export class Room<S, P> {
 				if (row.module !== JSON.stringify(game.manifest))
 					reject("VERSION_MISMATCH");
 				game.state.parse(JSON.parse(String(row.state)));
+				// Additive for v1 databases. After a restart every saved participant may reconnect.
+				this.db.exec(
+					`CREATE TABLE IF NOT EXISTS departures (session TEXT PRIMARY KEY, since INTEGER NOT NULL);
+					CREATE TABLE IF NOT EXISTS archived_sessions (session TEXT PRIMARY KEY);`,
+				);
+				this.db
+					.prepare(
+						"INSERT OR IGNORE INTO departures SELECT id, ? FROM sessions WHERE id NOT IN (SELECT session FROM archived_sessions)",
+					)
+					.run(Date.now());
 				return String(row.code);
 			});
 		} catch (e) {
@@ -120,6 +131,15 @@ export class Room<S, P> {
 				.get(digest);
 			if (prior) {
 				if (prior.role !== req.role) reject("FORBIDDEN");
+				if (
+					this.db
+						.prepare("DELETE FROM archived_sessions WHERE session=?")
+						.run(String(prior.id)).changes
+				)
+					this.reserveSlot(req.role, false);
+				this.db
+					.prepare("DELETE FROM departures WHERE session=?")
+					.run(String(prior.id));
 				return {
 					id: String(prior.id),
 					role: roles.parse(prior.role),
@@ -143,12 +163,7 @@ export class Room<S, P> {
 					);
 				if (!used.changes) reject("FORBIDDEN");
 			}
-			if (
-				Number(
-					this.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()?.n,
-				) >= this.maxSessions
-			)
-				reject("ROOM_FULL");
+			this.reserveSlot(req.role, true);
 			const actor = {
 				id: randomUUID(),
 				role: req.role,
@@ -170,6 +185,47 @@ export class Room<S, P> {
 				);
 			return actor;
 		});
+	}
+	detach(id: string) {
+		this.db
+			.prepare(
+				"INSERT OR IGNORE INTO departures SELECT id,? FROM sessions WHERE id=?",
+			)
+			.run(Date.now(), id);
+	}
+	private reserveSlot(role: Role, creating: boolean) {
+		const guest = role === "player" || role === "spectator";
+		const group = guest ? "role IN ('player','spectator')" : "role = ?";
+		const args = guest ? [] : [role];
+		const capacity = guest ? this.maxSessions : 4;
+		// Bound durable identities separately from seats without discarding cards or receipts.
+		const historyLimit = guest ? Math.max(4096, capacity * 8) : 128;
+		if (
+			creating &&
+			Number(
+				this.db
+					.prepare(`SELECT count(*) AS n FROM sessions WHERE ${group}`)
+					.get(...args)?.n,
+			) >= historyLimit
+		)
+			reject("ROOM_LIMIT");
+		const seated = `${group} AND id NOT IN (SELECT session FROM archived_sessions)`;
+		const count = Number(
+			this.db
+				.prepare(`SELECT count(*) AS n FROM sessions WHERE ${seated}`)
+				.get(...args)?.n,
+		);
+		// Reactivating a row already removed its archive marker.
+		if (count < capacity || (!creating && count === capacity)) return;
+		const expired = this.db
+			.prepare(
+				`SELECT id FROM sessions JOIN departures ON session=id WHERE ${seated} AND since <= ? ORDER BY since, id LIMIT 1`,
+			)
+			.get(...args, Date.now() - reconnectGrace);
+		if (!expired) reject("ROOM_FULL");
+		const id = String(expired.id);
+		this.db.prepare("DELETE FROM departures WHERE session=?").run(id);
+		this.db.prepare("INSERT INTO archived_sessions VALUES(?)").run(id);
 	}
 	snapshot(actor: Actor<P>) {
 		const row = this.current();

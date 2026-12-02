@@ -29,8 +29,10 @@ export class Participants<S, P> {
 	}
 	detach(peer: string) {
 		const entry = this.peers.get(peer);
-		if (entry && this.sessions.get(entry.actor.id) === peer)
+		if (entry && this.sessions.get(entry.actor.id) === peer) {
 			this.sessions.delete(entry.actor.id);
+			this.room.detach(entry.actor.id);
+		}
 		this.peers.delete(peer);
 	}
 	attach(
@@ -44,8 +46,9 @@ export class Participants<S, P> {
 			const snapshot = this.room.snapshot(actor);
 			const old = this.sessions.get(actor.id);
 			if (old && old !== peer) {
-				this.peers.get(old)?.client.drop("REPLACED");
-				this.detach(old);
+				const replaced = this.peers.get(old);
+				this.peers.delete(old);
+				replaced?.client.drop("REPLACED");
 			}
 			this.sessions.set(actor.id, peer);
 			this.peers.set(peer, {
