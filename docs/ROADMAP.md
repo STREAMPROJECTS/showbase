@@ -18,6 +18,10 @@ Sequential gates, not calendar promises. Each stage ends with working artifacts,
 
 While work is local-only, complete the direct game transport and recovery checks without activating external services. Once authorized, prioritize an approved public HTTPS/WSS stand and the same-room test from a real home ISP and a separate mobile network. Collect RTT, reconnect evidence, privacy observations and relay traffic. The public connectivity result and stable local runtime are gates before the Lotomal port.
 
+## Alpha 0.3 — Community & Design Update
+
+В рабочей ветке собраны новая витрина и нативный Host, добавлены серверная привязка Twitch и каталог эфиров по действующей аренде устройства. Локальный тест с фикстурой провайдера завершает программную часть интеграции. Для продвижения на публичный стенд требуются отдельные origin сайта и relay, применённые на preview миграции, вход в браузере и Host с одним реальным Twitch-аккаунтом, эфир и его исчезновение после отзыва. После этого провести внешний гостевой раунд в реальной сети. Полный статус и измерения приведены в [STATUS.md](STATUS.md).
+
 ## Showbase Alpha 0.2 — публичный пилот
 
 Публичные витрина, репозиторий, управляемые аккаунты и отдельный WSS-транспорт проходят собственную приёмку. Для открытия массовой регистрации требуется проверенная доставка писем. До переноса Lotomal необходим подтверждённый полевой раунд с домашнего Host и телефона другого провайдера. [Архитектура и сценарий испытания](adr/0008-public-infrastructure.md)

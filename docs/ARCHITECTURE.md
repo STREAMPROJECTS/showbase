@@ -4,6 +4,8 @@
 
 Status: initial design; validate by spikes. Non-negotiable invariants in AGENTS.md override provisional choices here. Record meaningful deviations as ADRs. Do not confuse host-first architecture with serverless or fully peer-to-peer.
 
+Alpha 0.3 добавляет единую учётную запись организатора через Supabase Auth и Twitch. Для включённой пользователем публикации каталог сверяет идентичность Twitch, свежий heartbeat Host и ответ Helix. Участники остаются гостями, приватные комнаты не раскрывают код через каталог. Контракты профиля, веб-входа, нативного handoff, привязки preview и допуска к инфраструктуре описаны в [ADR 0010](adr/0010-twitch-identity-discovery.md), [ADR 0011](adr/0011-native-library.md) и [ADR 0012](adr/0012-public-admission-and-release.md).
+
 ## Обязательные границы реализации
 
 Showbase применяет модель Steam к распространению интерактивных игр. Организатор устанавливает единый Showbase Host, внутри которого устанавливаются и запускаются модули. Участники и зрители используют браузер без установки приложений. Основной сайт должен поддерживать размещение на Vercel. Центру запрещено исполнять основную игровую логику, генерировать карточки, рассчитывать результаты и хранить авторитетное состояние комнат.
