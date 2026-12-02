@@ -2,9 +2,11 @@
     [Parameter(Mandatory=$true)][string]$Executable,
     [Parameter(Mandatory=$true)][string]$VerifyRoot,
     [Parameter(Mandatory=$true)][string]$Screenshots,
+    [string]$Installer=(Join-Path (Get-Location) 'artifacts/Showbase-Alpha-Setup.exe'),
     [switch]$LiveDemo
 )
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
 Add-Type -TypeDefinition @"
 using System;
@@ -14,14 +16,41 @@ public class WindowApi {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,string text);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect bounds);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+ public delegate bool ChildCallback(IntPtr child,IntPtr state);
+ [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent,ChildCallback callback,IntPtr state);
+ [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
+ [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,System.Text.StringBuilder name,int capacity);
+ [DllImport("user32")] static extern int GetWindowLong(IntPtr window,int index);
+ public static bool SetLoginField(IntPtr window,bool password,string value) {
+     IntPtr match=IntPtr.Zero;
+     int count=0;
+     EnumChildWindows(window,delegate(IntPtr child,IntPtr state) {
+         var name=new System.Text.StringBuilder(100);
+         GetClassName(child,name,name.Capacity);
+         bool edit=name.ToString().StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase);
+         if(edit && IsWindowVisible(child) && ((GetWindowLong(child,-16)&32)!=0)==password) {match=child;count++;}
+         return true;
+     },IntPtr.Zero);
+     return count==1 && SendMessage(match,0x000c,IntPtr.Zero,value)!=IntPtr.Zero;
+ }
  public struct Rect { public int left,top,right,bottom; }
 }
 "@
 $VerifyRoot=[IO.Path]::GetFullPath($VerifyRoot)
 if((Test-Path -LiteralPath $VerifyRoot) -and (Get-ChildItem -LiteralPath $VerifyRoot -Force | Select-Object -First 1)){throw 'Use a fresh verification profile'}
+$Executable=(Resolve-Path -LiteralPath $Executable).Path
 $env:SHOWBASE_PROFILE=$VerifyRoot
 
 if(!$LiveDemo){
+    # Installing and removing modules changes runtime/dist/games. Isolate this copy along with profile data.
+    $env:SHOWBASE_LOCAL_AUTH_TEST='1'
+    $expectedInstaller=(Get-FileHash -LiteralPath $Installer).Hash
+    $app=[IO.Directory]::CreateDirectory((Join-Path $VerifyRoot 'application')).FullName
+    $source=Split-Path $Executable
+    foreach($part in @('runtime','art','ShowbaseHost.exe','Showbase-Alpha-Setup.exe')) {
+        Copy-Item -LiteralPath (Join-Path $source $part) -Destination $app -Recurse
+    }
+    $Executable=Join-Path $app 'ShowbaseHost.exe'
     $listener=New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback),0
     $listener.Start()
     $testPort=$listener.LocalEndpoint.Port
@@ -32,20 +61,6 @@ if(!$LiveDemo){
 [IO.Directory]::CreateDirectory($Screenshots) | Out-Null
 $process=Start-Process -FilePath $Executable -PassThru -WindowStyle Normal
 $root=[System.Windows.Automation.AutomationElement]::RootElement
-if(!$LiveDemo){
-    $testOrigin="http://127.0.0.1:$testPort"
-    $until=[DateTime]::UtcNow.AddSeconds(10)
-    while($true){try{Invoke-RestMethod "$testOrigin/api/session" -ErrorAction Stop | Out-Null;break}catch{if([DateTime]::UtcNow -gt $until){throw 'Test platform failed to start'};Start-Sleep -Milliseconds 150}}
-    $downloadFile=Join-Path $VerifyRoot 'download-check.exe'
-    Invoke-WebRequest "$testOrigin/download/Showbase-Alpha-Setup.exe" -UseBasicParsing -OutFile $downloadFile
-    if((Get-FileHash -LiteralPath $downloadFile).Hash -ne (Get-FileHash -LiteralPath 'artifacts/Showbase-Alpha-Setup.exe').Hash){throw 'The installed portal delivered different installer bytes'}
-    [IO.File]::Delete($downloadFile)
-    Write-Output 'PASS stand-alone portal downloads the original installer bytes'
-    $testMail=('host-'+[Guid]::NewGuid().ToString('N')+'@example.test')
-    $testPass=[Guid]::NewGuid().ToString('N')
-    $payload=@{email=$testMail;password=$testPass;name='Alpha Test'} | ConvertTo-Json -Compress
-    Invoke-RestMethod "$testOrigin/api/register" -Method Post -Headers @{Origin=$testOrigin} -ContentType 'application/json' -Body $payload | Out-Null
-}
 function Find-HostElement([string]$Name,[bool]$MustBeEnabled=$true) {
     $limit=[DateTime]::UtcNow.AddSeconds(20)
     $condition=New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty),$Name
@@ -95,6 +110,20 @@ function Respond-Yes {
     throw 'Missing confirmation dialog'
 }
 try{
+if(!$LiveDemo){
+    $testOrigin="http://127.0.0.1:$testPort"
+    $until=[DateTime]::UtcNow.AddSeconds(10)
+    while($true){try{Invoke-RestMethod "$testOrigin/api/session" -ErrorAction Stop | Out-Null;break}catch{if([DateTime]::UtcNow -gt $until){throw 'Test platform failed to start'};Start-Sleep -Milliseconds 150}}
+    $downloadFile=Join-Path $VerifyRoot 'download-check.exe'
+    Invoke-WebRequest "$testOrigin/download/Showbase-Alpha-Setup.exe" -UseBasicParsing -OutFile $downloadFile
+    if((Get-FileHash -LiteralPath $downloadFile).Hash -ne $expectedInstaller){throw 'The installed portal delivered different installer bytes'}
+    [IO.File]::Delete($downloadFile)
+    Write-Output 'PASS stand-alone portal downloads the original installer bytes'
+    $testMail=('host-'+[Guid]::NewGuid().ToString('N')+'@example.test')
+    $testPass=[Guid]::NewGuid().ToString('N')
+    $payload=@{email=$testMail;password=$testPass;name='Alpha Test'} | ConvertTo-Json -Compress
+    Invoke-RestMethod "$testOrigin/api/register" -Method Post -Headers @{Origin=$testOrigin} -ContentType 'application/json' -Body $payload | Out-Null
+}
     if(!$LiveDemo){
         $preferred=New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback),4317
         try{$preferred.Start()}catch [System.Net.Sockets.SocketException]{if($_.Exception.SocketErrorCode -ne 'AddressAlreadyInUse'){throw}}
@@ -105,7 +134,7 @@ try{
     Click-HostButton 'Установить Счётчик'
     [void](Find-HostElement 'В библиотеку')
     Click-HostButton 'Библиотека'
-    [void](Find-HostElement 'Открыть лобби')
+    [void](Find-HostElement 'Создать лобби')
     Capture-Host 'library'
     Click-HostButton 'Настройки'
     [void](Find-HostElement 'Выбрать папку')
@@ -114,18 +143,15 @@ try{
     [void](Find-HostElement 'Войти')
     Capture-Host 'account'
     if(!$LiveDemo){
-        foreach($field in @(@('Почта',$testMail),@('Пароль',$testPass))){
-            $filter=New-Object System.Windows.Automation.AndCondition (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty),$field[0]),(New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty),([System.Windows.Automation.ControlType]::Edit))
-            $win=[System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-            $edit=$win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$filter)
-            [void][WindowApi]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle,0x000c,[IntPtr]::Zero,[string]$field[1])
+        if(![WindowApi]::SetLoginField($process.MainWindowHandle,$false,$testMail) -or ![WindowApi]::SetLoginField($process.MainWindowHandle,$true,$testPass)){
+            throw 'Could not identify the visible native recovery login fields'
         }
         Click-HostButton 'Войти'
         [void](Find-HostElement 'Alpha Test')
         Click-HostButton 'Магазин'
         Click-HostButton 'Добавить в аккаунт'
         [void](Find-HostElement 'Добавлено в библиотеку аккаунта.')
-        Click-HostButton 'Аккаунт'
+        Click-HostButton 'Профиль'
         [void](Find-HostElement 'В библиотеке аккаунта: Счётчик')
         Click-HostButton 'Выйти'
         [void](Find-HostElement 'Войти')
@@ -142,13 +168,13 @@ try{
     [void](Find-HostElement 'Ссылка скопирована.')
     $player=[Windows.Forms.Clipboard]::GetText()
     if($player -notmatch '^http://127\.0\.0\.1:\d+/\?room=[0-9A-F]{8}$'){throw 'Invalid player link'}
-    $journal=Get-Content -Raw (Join-Path $VerifyRoot 'data\recent-room.json') | ConvertFrom-Json
+    $journal=Get-Content -Raw -Encoding UTF8 (Join-Path $VerifyRoot 'data\recent-room.json') | ConvertFrom-Json
     if(!$LiveDemo){
         $code=([Uri]$player).Query.Substring(6)
         $route=Invoke-RestMethod "$testOrigin/api/resolve" -Method Post -Headers @{Origin=$testOrigin} -ContentType 'application/json' -Body (@{code=$code} | ConvertTo-Json -Compress)
         if($journal.port -eq 4317 -or $route.lobby.code -ne $code -or $route.lobby.port -ne $journal.port){throw 'Exact-code lookup routed to the wrong relay'}
         if((Invoke-RestMethod "$testOrigin/api/lobbies").lobbies.code -contains $code){throw 'Unlisted room was exposed in public catalog'}
-        Write-Output "PASS unlisted guest room resolves by code on port $($journal.port)"
+        Write-Output 'PASS unlisted guest room resolves by exact code on a non-default port'
     }
     $game=Join-Path $VerifyRoot ('data\rooms\'+$journal.id)
     node scripts/desktop-game-test.mjs $game
@@ -174,7 +200,7 @@ try{
     Click-HostButton 'Лобби'
     Click-HostButton 'Создать новое'
     [void](Find-HostElement '●  На связи с relay')
-    $private=Get-Content -Raw (Join-Path $VerifyRoot 'data\recent-room.json') | ConvertFrom-Json
+    $private=Get-Content -Raw -Encoding UTF8 (Join-Path $VerifyRoot 'data\recent-room.json') | ConvertFrom-Json
     if($private.guests -ne $false){throw 'Guest setting did not persist'}
     node scripts/desktop-game-test.mjs (Join-Path $VerifyRoot ('data\rooms\'+$private.id)) '--check-private'
     if($LASTEXITCODE -ne 0){throw 'Private room admission failed'}
