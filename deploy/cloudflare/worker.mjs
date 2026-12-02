@@ -11,6 +11,8 @@ import {
 	errorCode,
 } from "../../packages/protocol/index.ts";
 
+import { canAdmitSocket } from "./capacity.ts";
+
 const send = (socket, value) => socket.send(JSON.stringify(value));
 const textSize = new TextEncoder();
 const digest = async (key) =>
@@ -56,15 +58,17 @@ export default {
 		const url = new URL(request.url);
 		if (request.method === "POST" && url.pathname === "/control/revoke") {
 			const code = url.searchParams.get("room");
+			const fingerprint = request.headers.get("X-Showbase-Device");
 			if (
 				!roomPattern.test(code || "") ||
+				!/^[a-f0-9]{64}$/.test(fingerprint || "") ||
 				!env.REVOCATION_KEY ||
 				request.headers.get("Authorization") !== "Bearer " + env.REVOCATION_KEY
 			)
 				return new Response(null, { status: 403 });
 			return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(
 				"https://internal/close",
-				{ method: "POST" },
+				{ method: "POST", headers: { "X-Showbase-Device": fingerprint } },
 			);
 		}
 		if (request.method !== "GET") return new Response(null, { status: 405 });
@@ -95,9 +99,13 @@ export default {
 		if (url.pathname === "/room" ? origin !== env.SITE_ORIGIN : origin !== null)
 			return new Response(null, { status: 403 });
 		const allowed = await env.UPGRADES.limit({
-			key: request.headers.get("CF-Connecting-IP") || "unknown",
+			key: `${url.pathname}:${request.headers.get("CF-Connecting-IP") || "unknown"}`,
 		});
-		if (!allowed.success) return new Response(null, { status: 429 });
+		if (!allowed.success)
+			return new Response(null, {
+				status: 429,
+				headers: { "Retry-After": "60" },
+			});
 		if (!(await gateway(env, code))) return new Response(null, { status: 404 });
 		return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
 	},
@@ -154,16 +162,30 @@ export class PilotRoom {
 	async fetch(request) {
 		const url = new URL(request.url);
 		if (request.method === "POST" && url.pathname === "/close") {
-			for (const socket of this.ctx.getWebSockets())
-				socket.close(4003, "DEVICE_REVOKED");
+			const fingerprint = request.headers.get("X-Showbase-Device");
+			for (const host of this.ctx.getWebSockets("host")) {
+				const route = host.deserializeAttachment();
+				if (!route?.ready || route.fingerprint !== fingerprint) continue;
+				for (const peer of this.ctx.getWebSockets("peer")) {
+					if (peer.deserializeAttachment()?.generation === route.peer)
+						peer.close(4003, "DEVICE_REVOKED");
+				}
+				host.close(4003, "DEVICE_REVOKED");
+			}
 			return new Response(null, { status: 204 });
 		}
 		const isHost = url.pathname === "/host";
 		if (
-			this.ctx.getWebSockets().length >= 48 ||
-			(isHost && this.ctx.getWebSockets("host").length >= 3)
+			!canAdmitSocket(
+				isHost,
+				this.ctx.getWebSockets().length,
+				this.ctx.getWebSockets("host").length,
+			)
 		)
-			return new Response(null, { status: 429 });
+			return new Response(null, {
+				status: 429,
+				headers: { "Retry-After": "5" },
+			});
 		const pair = new WebSocketPair(),
 			socket = pair[1],
 			peer = crypto.randomUUID();

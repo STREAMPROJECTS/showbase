@@ -15,7 +15,7 @@
     "alpha": "node --env-file-if-exists=.env scripts/alpha-server.mjs",
     "build:site": "pnpm build && node --env-file-if-exists=.env scripts/build-site.mjs",
     "device": "node --env-file-if-exists=.env scripts/manage-device.mjs",
-    "network": "node --test tests/network.mjs",
+    "network": "node --test tests/network.mjs tests/worker-rotation.mjs",
     "load:direct": "node scripts/direct-load.mjs",
     "load": "node --env-file-if-exists=.env scripts/load.mjs",
     "build": "tsc -p tsconfig.json",

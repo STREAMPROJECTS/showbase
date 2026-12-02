@@ -12,7 +12,7 @@ function docker(args, options = {}) {
 	return spawnSync("docker", args, {
 		encoding: "utf8",
 		windowsHide: true,
-		timeout: 30000,
+		timeout: 90000,
 		...options,
 	});
 }
@@ -154,6 +154,54 @@ try {
 		"update sb_devices set revoked=false; update sb_room_presence set expires_at=now()-interval '1 second'",
 	);
 	assert.equal(as("anon", "", "select count(*) from sb_lobbies"), "0");
+	for (const filename of [
+		"directory.sql",
+		"public-devices.sql",
+		"device-rotation.sql",
+	])
+		sql(await readFile("apps/platform/" + filename, "utf8"));
+	const oldDevice = "3".repeat(64),
+		newDevice = "4".repeat(64);
+	const enroll = (user, id, revoke) =>
+		as(
+			"authenticated",
+			user,
+			`select sb_manage_device('00AA00BB','${id}',${revoke})`,
+		);
+	assert.equal(enroll(alice, oldDevice, false), "t");
+	assert.throws(() => enroll(alice, newDevice, false), /reserved/);
+	assert.equal(enroll(alice, oldDevice, true), "t");
+	assert.throws(() => enroll(bob, newDevice, false), /reserved/);
+	assert.equal(enroll(alice, newDevice, false), "t");
+	assert.throws(() => enroll(alice, oldDevice, false), /unavailable/);
+	assert.equal(
+		sql(
+			`select revoked and room_code is null from sb_devices where id='${oldDevice}'`,
+		),
+		"t",
+	);
+	const quotaKey = randomUUID();
+	sql(`create table sb_twitch_cache(singleton boolean primary key,secret_digest text);
+		insert into sb_twitch_cache values(true,encode(sha256(convert_to('${quotaKey}','UTF8')),'hex'))`);
+	sql(await readFile("apps/platform/quota.sql", "utf8"));
+	const consume = (id) => `sb_consume_quota('${quotaKey}','auth',${id})`;
+	assert.equal(
+		as(
+			"anon",
+			"",
+			"select count(*) from generate_series(1,25) i where " + consume("i*0+7"),
+		),
+		"20",
+	);
+	assert.equal(as("anon", "", "select " + consume(7)), "f");
+	assert.equal(as("anon", "", "select " + consume(8)), "t");
+	sql("update sb_quota_windows set deadline=now()-interval '1 minute'");
+	assert.equal(as("anon", "", "select " + consume(7)), "t");
+	assert.throws(
+		() => as("anon", "", "select * from sb_quota_windows"),
+		/permission denied/,
+	);
+	console.log("PASS shared SQL rate limit, expiry and independent buckets");
 	console.log(
 		"PASS PostgreSQL 17 schema, grants, account isolation, free library claims, public lease expiry and revocation",
 	);

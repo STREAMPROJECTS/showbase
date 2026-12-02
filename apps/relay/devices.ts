@@ -40,6 +40,30 @@ export class Devices {
 		if (!row.changes) reject("ROOM_RESERVED");
 		return id;
 	}
+	rotate(revoked: string, replacement: string) {
+		proof.parse(revoked);
+		proof.parse(replacement);
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const source = this.db
+				.prepare("SELECT room FROM devices WHERE id=? AND revoked=1")
+				.get(revoked);
+			const fresh = this.db
+				.prepare(
+					"SELECT 1 FROM devices WHERE id=? AND room IS NULL AND revoked=0",
+				)
+				.get(replacement);
+			if (!source?.room || !fresh) reject("ROOM_RESERVED");
+			this.db.prepare("UPDATE devices SET room=NULL WHERE id=?").run(revoked);
+			this.db
+				.prepare("UPDATE devices SET room=? WHERE id=?")
+				.run(String(source.room), replacement);
+			this.db.exec("COMMIT");
+		} catch (error) {
+			this.db.exec("ROLLBACK");
+			throw error;
+		}
+	}
 	knownRoom(room: string) {
 		return Boolean(
 			this.db.prepare("SELECT 1 FROM devices WHERE room=?").get(room),

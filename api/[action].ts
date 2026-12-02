@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createPlatform } from "../apps/platform/http.js";
+import { publicQuota } from "../apps/platform/quota.js";
 import { catalog } from "../apps/platform/catalog.js";
 
 export const config = { api: { bodyParser: false } };
@@ -9,6 +10,25 @@ export default async function api(req: IncomingMessage, res: ServerResponse) {
 		url = process.env.SUPABASE_URL,
 		publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 	if (!origin || !origin.startsWith("https://") || !url || !publishableKey) {
+		const path = req.url?.split("?")[0];
+		if (
+			req.method === "GET" &&
+			(path === "/api/twitch/config" || path === "/api/streams")
+		) {
+			res
+				.writeHead(200, {
+					"Content-Type": "application/json; charset=utf-8",
+					"Cache-Control": "no-store",
+				})
+				.end(
+					JSON.stringify(
+						path === "/api/streams"
+							? { status: "unavailable", streams: [] }
+							: { enabled: false },
+					),
+				);
+			return;
+		}
 		if (req.method === "GET" && req.url?.split("?")[0] === "/api/catalog") {
 			res
 				.writeHead(200, {
@@ -65,6 +85,28 @@ export default async function api(req: IncomingMessage, res: ServerResponse) {
 				"Cache-Control": "no-store",
 			})
 			.end(JSON.stringify({ error: "Центральная платформа не настроена." }));
+		return;
+	}
+	const status = await publicQuota(
+		req,
+		url,
+		publishableKey,
+		process.env.SHOWBASE_TWITCH_BFF_KEY,
+	);
+	if (status !== 200) {
+		res.writeHead(status, {
+			"Content-Type": "application/json; charset=utf-8",
+			"Cache-Control": "no-store",
+			"Retry-After": status === 429 ? "60" : "5",
+		});
+		res.end(
+			JSON.stringify({
+				error:
+					status === 429
+						? "Слишком много запросов. Повторите через минуту."
+						: "Сервис временно недоступен.",
+			}),
+		);
 		return;
 	}
 	platform ??= createPlatform({ origin, supabase: { url, publishableKey } });
