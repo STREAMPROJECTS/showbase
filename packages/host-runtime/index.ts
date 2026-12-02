@@ -67,7 +67,8 @@ export class Room<S, P> {
 				// Additive for v1 databases. After a restart every saved participant may reconnect.
 				this.db.exec(
 					`CREATE TABLE IF NOT EXISTS departures (session TEXT PRIMARY KEY, since INTEGER NOT NULL);
-					CREATE TABLE IF NOT EXISTS archived_sessions (session TEXT PRIMARY KEY);`,
+					CREATE TABLE IF NOT EXISTS archived_sessions (session TEXT PRIMARY KEY);
+					CREATE TABLE IF NOT EXISTS removed_guests (session TEXT PRIMARY KEY);`,
 				);
 				this.db
 					.prepare(
@@ -130,7 +131,13 @@ export class Room<S, P> {
 				.prepare("SELECT * FROM sessions WHERE proof=?")
 				.get(digest);
 			if (prior) {
-				if (prior.role !== req.role) reject("FORBIDDEN");
+				if (
+					prior.role !== req.role ||
+					this.db
+						.prepare("SELECT 1 FROM removed_guests WHERE session=?")
+						.get(String(prior.id))
+				)
+					reject("FORBIDDEN");
 				if (
 					this.db
 						.prepare("DELETE FROM archived_sessions WHERE session=?")
@@ -184,6 +191,24 @@ export class Room<S, P> {
 					JSON.stringify(actor.privateData),
 				);
 			return actor;
+		});
+	}
+	removeGuest(id: string) {
+		return this.transaction(() => {
+			if (
+				!this.db
+					.prepare(
+						"SELECT 1 FROM sessions WHERE id=? AND role IN ('player','spectator')",
+					)
+					.get(id)
+			)
+				return false;
+			this.db.prepare("INSERT OR IGNORE INTO removed_guests VALUES(?)").run(id);
+			this.db
+				.prepare("INSERT OR IGNORE INTO archived_sessions VALUES(?)")
+				.run(id);
+			this.db.prepare("DELETE FROM departures WHERE session=?").run(id);
+			return true;
 		});
 	}
 	detach(id: string) {

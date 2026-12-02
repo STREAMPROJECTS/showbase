@@ -36,7 +36,16 @@ function run(command, args) {
 	if (p.error) throw p.error;
 	if (p.status !== 0) throw Error(`Build command failed: ${command}`);
 }
+const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+if (!/^\d+\.\d+\.\d+$/.test(version))
+	throw Error("Expected a numeric release version");
+const buildInfo = join(stage, "ReleaseInfo.cs");
+writeFileSync(
+	buildInfo,
+	`[assembly: System.Reflection.AssemblyVersion("${version}.0")]\nnamespace Showbase { internal static class ReleaseInfo { internal const string Version = "${version}"; } }\n`,
+);
 const base = [
+	"/r:System.Security.dll",
 	"/nologo",
 	`/win32icon:${resolve("apps/desktop/assets/showbase.ico")}`,
 	"/target:winexe",
@@ -53,6 +62,7 @@ run(csc, [
 	"/r:System.Web.Extensions.dll",
 	"/r:System.Net.Http.dll",
 	`/out:${join(payload, "ShowbaseHost.exe")}`,
+	buildInfo,
 	resolve("apps/desktop/Host.cs"),
 	resolve("apps/desktop/Updates.cs"),
 	`/resource:${resolve("apps/desktop/assets/release-public.xml")},release-public.xml`,
@@ -173,6 +183,9 @@ writeFileSync(
 	join(runtime, "packages", "manifest.json"),
 	JSON.stringify(modules),
 );
+for (const name of ["lotomal.jpg", "wheel.jpg"]) {
+	copy(join("apps/desktop/assets", name), join(payload, "art", name));
+}
 const zip = join(stage, "payload.zip");
 const compress =
 	"Add-Type -AssemblyName System.IO.Compression.FileSystem\n[IO.Compression.ZipFile]::CreateFromDirectory($env:SHOWBASE_BUILD_INPUT,$env:SHOWBASE_BUILD_OUTPUT)";
@@ -186,6 +199,7 @@ run(csc, [
 	"/r:Microsoft.CSharp.dll",
 	`/resource:${zip},payload.zip`,
 	`/out:${installer}`,
+	buildInfo,
 	resolve("apps/desktop/Setup.cs"),
 ]);
 console.log(

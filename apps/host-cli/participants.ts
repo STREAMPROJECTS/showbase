@@ -27,6 +27,22 @@ export class Participants<S, P> {
 	constructor(room: Room<S, P>) {
 		this.room = room;
 	}
+	guests() {
+		return [...this.peers.values()]
+			.filter(
+				({ actor }) => actor.role === "player" || actor.role === "spectator",
+			)
+			.map(({ actor: { id, name, role } }) => ({ id, name, role }));
+	}
+	kick(id: string) {
+		const peer = this.sessions.get(id);
+		const entry = peer && this.peers.get(peer);
+		if (!peer || !entry || !this.room.removeGuest(id)) return false;
+		this.peers.delete(peer);
+		this.sessions.delete(id);
+		entry.client.drop("FORBIDDEN");
+		return true;
+	}
 	detach(peer: string) {
 		const entry = this.peers.get(peer);
 		if (entry && this.sessions.get(entry.actor.id) === peer) {

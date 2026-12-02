@@ -1,4 +1,5 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
+import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -107,7 +108,8 @@ const publicSite = "https://showbase-swart.vercel.app";
 const publicRelay = "wss://showbase-relay.showbase-streamprojects.workers.dev";
 let publicRoom = false,
 	pairingId = "";
-let allowGuests = true;
+let allowGuests = true,
+	participants = [];
 let host,
 	relay,
 	active,
@@ -120,8 +122,22 @@ let host,
 	relayRetry;
 let queue = Promise.resolve();
 const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
+function presenceKey(saved) {
+	const id =
+		active && publicRoom
+			? active
+			: (config.lastPublicRoom ?? (saved?.publicPilot ? saved.id : undefined));
+	if (!id) return "";
+	try {
+		const key = readFileSync(join(roomDir(id), "device.key"), "utf8").trim();
+		return /^[a-f0-9]{64}$/.test(key) ? key : "";
+	} catch {
+		return "";
+	}
+}
 function readState() {
 	const saved = recent();
+	const key = presenceKey(saved);
 	let revision = null;
 	if (active && localReady) {
 		let db;
@@ -140,6 +156,9 @@ function readState() {
 		installed: installed(),
 		publicPilot: host ? publicRoom : config.publicPilot === true,
 		pairingId,
+		presenceDevice: key ? createHash("sha256").update(key).digest("hex") : "",
+		platformReady,
+		participants,
 		running: Boolean(host),
 		online,
 		localReady,
@@ -150,6 +169,7 @@ function readState() {
 		listed: config.listed,
 		data: config.data,
 		recover: Boolean(saved && (!saved.gameId || saved.gameId === game.id)),
+		catalog: publicCatalog,
 		games: catalog.map((m) => ({ id: m.id, title: m.title })),
 		gameId: game.id,
 		gameTitle: game.title,
@@ -179,18 +199,16 @@ function unpublish() {
 	if (existsSync(publicFile)) unlinkSync(publicFile);
 	if (existsSync(routeFile)) unlinkSync(routeFile);
 }
+function runtimeEnvironment() {
+	const system =
+		/^(SystemRoot|WINDIR|SystemDrive|ComSpec|TEMP|TMP|PATH|PATHEXT|LOCALAPPDATA|APPDATA|USERPROFILE|ProgramData|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|TZ|LANG)$/i;
+	return Object.fromEntries(
+		Object.entries(process.env).filter(([key]) => system.test(key)),
+	);
+}
 function envFor(dir) {
-	const clean = { ...process.env };
-	for (const field of [
-		"SHOWBASE_TURN_ONLY",
-		"SHOWBASE_TURN_HOST",
-		"SHOWBASE_STUN",
-		"SHOWBASE_LOCAL_PORT",
-		"NODE_OPTIONS",
-	])
-		delete clean[field];
 	return {
-		...clean,
+		...runtimeEnvironment(),
 		SHOWBASE_DATA: dir,
 		SHOWBASE_PORT: String(port),
 		SHOWBASE_WEB_ORIGIN: publicRoom ? publicSite : `http://127.0.0.1:${port}`,
@@ -210,7 +228,7 @@ function child(script, env, handler) {
 		cwd: bundle,
 		env,
 		windowsHide: true,
-		stdio: ["pipe", "pipe", "pipe"],
+		stdio: ["pipe", "pipe", "pipe", "ipc"],
 	});
 	const lines = createInterface({ input: cp.stdout });
 	lines.on("line", (line) => {
@@ -274,6 +292,7 @@ async function stop() {
 	online = localReady = false;
 	links = active = undefined;
 	pairingId = "";
+	participants = [];
 	publicRoom = false;
 	await Promise.all([stopChild(h, true), stopChild(r)]);
 	notify();
@@ -355,6 +374,10 @@ async function start(recover) {
 				notify();
 			}
 			if (m.event === "room_online") {
+				if (publicRoom && config.lastPublicRoom !== id) {
+					config.lastPublicRoom = id;
+					atomic(prefs, config);
+				}
 				online = true;
 				remember();
 				publish();
@@ -367,6 +390,14 @@ async function start(recover) {
 			}
 		});
 		host = cp;
+		cp.on("message", (m) => {
+			if (host !== cp) return;
+			if (m?.type === "roster" && Array.isArray(m.guests)) {
+				participants = m.guests;
+				notify();
+			}
+			if (m?.type === "kick") cp.emit(m.ok ? "app:kicked" : "app:kick_failed");
+		});
 		cp.once("exit", () => {
 			if (host === cp) {
 				stop().catch(() => {});
@@ -376,6 +407,7 @@ async function start(recover) {
 		heartbeat = setInterval(() => {
 			try {
 				publish();
+				if (cp.connected) cp.send("roster");
 				notify();
 			} catch {
 				emit({ type: "error", message: "Не удалось обновить состояние лобби" });
@@ -454,6 +486,33 @@ async function action(m) {
 			mkdirSync(config.data, { recursive: true });
 			atomic(prefs, config);
 			break;
+		case "kick": {
+			if (
+				!host?.connected ||
+				typeof m.value !== "string" ||
+				!participants.some((p) => p.id === m.value)
+			)
+				throw Error("Участник вышел из комнаты");
+			const childHost = host;
+			await new Promise((resolve, reject) => {
+				const finish = (error) => {
+					clearTimeout(timer);
+					childHost.off("app:kicked", success);
+					childHost.off("app:kick_failed", failure);
+					error ? reject(error) : resolve();
+				};
+				const success = () => finish();
+				const failure = () => finish(Error("Не удалось исключить участника"));
+				const timer = setTimeout(failure, 3000);
+				childHost.once("app:kicked", success);
+				childHost.once("app:kick_failed", failure);
+				childHost.send({ kick: m.value }, (err) => {
+					if (err) failure();
+				});
+			});
+			participants = participants.filter((p) => p.id !== m.value);
+			break;
+		}
 		case "link": {
 			if (
 				!host ||
@@ -484,28 +543,85 @@ async function action(m) {
 	}
 	notify();
 }
-let localSite;
+async function updatePresence(value) {
+	if (
+		typeof value?.active !== "boolean" ||
+		typeof value.cookie !== "string" ||
+		value.cookie.length > 8192 ||
+		/[\r\n]/.test(value.cookie)
+	)
+		return false;
+	const device = presenceKey(recent());
+	if (
+		!device ||
+		(value.active && !(host ? publicRoom : config.publicPilot === true))
+	)
+		return false;
+	const result = await fetch(new URL("/api/host-presence", publicSite), {
+		method: "POST",
+		redirect: "error",
+		signal: AbortSignal.timeout(3500),
+		headers: {
+			Origin: publicSite,
+			Cookie: value.cookie,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ device, active: value.active }),
+	});
+	return result.status;
+}
+let localSite,
+	platformReady = false;
 const sitePort = Number(process.env.SHOWBASE_PLATFORM_PORT || 4380);
 if ((await availablePort(sitePort)) === sitePort) {
-	localSite = child("scripts/alpha-server.mjs", {
-		...process.env,
-		NODE_OPTIONS: "",
-		SHOWBASE_PLATFORM_PORT: String(sitePort),
-		SHOWBASE_PLATFORM_DATA: join(profile, "platform"),
-		SHOWBASE_ALPHA_LOCAL_PLAYER: "http://127.0.0.1:4317/",
-		SHOWBASE_ALPHA_LOBBY_FILE: publicFile,
-		SHOWBASE_ALPHA_INSTALLER_FILE: join(
-			bundle,
-			"..",
-			"Showbase-Alpha-Setup.exe",
-		),
+	localSite = child(
+		"scripts/alpha-server.mjs",
+		{
+			...runtimeEnvironment(),
+			NODE_OPTIONS: "",
+			SHOWBASE_PLATFORM_PORT: String(sitePort),
+			SHOWBASE_PLATFORM_DATA: join(profile, "platform"),
+			SHOWBASE_ALPHA_LOCAL_PLAYER: "http://127.0.0.1:4317/",
+			SHOWBASE_ALPHA_LOBBY_FILE: publicFile,
+			SHOWBASE_ALPHA_INSTALLER_FILE: join(
+				bundle,
+				"..",
+				"Showbase-Alpha-Setup.exe",
+			),
+		},
+		(message) => {
+			if (
+				message.event === "alpha_ready" &&
+				message.origin === `http://127.0.0.1:${sitePort}`
+			) {
+				platformReady = true;
+				notify();
+			}
+		},
+	);
+	localSite.once("exit", () => {
+		platformReady = false;
+		notify();
 	});
 }
 const input = createInterface({ input: process.stdin });
 input.on("line", (line) => {
 	queue = queue.then(async () => {
+		let request;
 		try {
-			await action(JSON.parse(line));
+			request = JSON.parse(line);
+		} catch {
+			emit({ type: "error", message: "Некорректная команда" });
+			emit({ type: "done" });
+			return;
+		}
+		if (request?.cmd === "presence") {
+			const status = await updatePresence(request.value).catch(() => 0);
+			emit({ type: "presence", ok: status === 200, authExpired: status === 401 });
+			return;
+		}
+		try {
+			await action(request);
 		} catch (e) {
 			emit({ type: "error", message: e.message });
 		} finally {

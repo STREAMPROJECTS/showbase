@@ -30,7 +30,7 @@ namespace Showbase.Setup
             Controls.Add(new Label { Text = "▰   SHOWBASE", Left = 28, Top = 22, Width = 500, Height = 34, ForeColor = Color.FromArgb(194, 249, 114), Font = new Font("Segoe UI", 15, FontStyle.Bold) });
             Controls.Add(new Label { Text = "Showbase Host", Left = 26, Top = 68, Width = 500, Height = 48, Font = new Font("Segoe UI", 24, FontStyle.Bold) });
             status.SetBounds(29, 129, 504, 66);
-            status.Text = "Alpha 0.2 для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
+            status.Text = "Alpha " + Showbase.ReleaseInfo.Version + " для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
             Controls.Add(status);
             install.SetBounds(29, 209, 205, 42);
             install.Text = "Установить";
@@ -95,7 +95,7 @@ namespace Showbase.Setup
                 build = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").Substring(0, 16);
             }
 
-            var version = Path.Combine(root, "0.2.0-" + build);
+            var version = Path.Combine(root, Showbase.ReleaseInfo.Version + "-" + build);
             var executable = Path.Combine(version, "ShowbaseHost.exe");
             using (new FileStream(Path.Combine(root, ".install.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
             {
@@ -106,8 +106,11 @@ namespace Showbase.Setup
                     using (var resource = assembly.GetManifestResourceStream("payload.zip"))
                     using (var zip = new ZipArchive(resource, ZipArchiveMode.Read))
                     {
+                        long total = 0;
+                        if(zip.Entries.Count > 12000) throw new InvalidDataException("Слишком много файлов в пакете.");
                         foreach (var entry in zip.Entries)
                         {
+                            if(entry.Length > 256L * 1024 * 1024 || (total += entry.Length) > 512L * 1024 * 1024 || entry.FullName.IndexOf(':') >= 0) throw new InvalidDataException("Некорректный пакет.");
                             var file = Path.GetFullPath(Path.Combine(stage, entry.FullName));
                             if (!file.StartsWith(stage + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                                 throw new InvalidDataException("Недопустимое имя файла");

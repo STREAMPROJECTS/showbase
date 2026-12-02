@@ -282,6 +282,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	if (request) invites(request[1]);
 });
 process.on("message", (msg) => {
+	if (msg === "roster")
+		process.send?.({ type: "roster", guests: participants.guests() });
+	if (
+		msg &&
+		typeof msg === "object" &&
+		"kick" in msg &&
+		typeof msg.kick === "string"
+	) {
+		const ok = participants.kick(msg.kick);
+		process.send?.({ type: "kick", ok });
+	}
 	if (msg === "metrics")
 		process.send?.({
 			cpu: process.cpuUsage(),

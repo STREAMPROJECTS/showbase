@@ -90,6 +90,20 @@ describe("room transactions and projections", () => {
 			room.close();
 		}
 	});
+	it("revokes only the selected guest identity, retaining its saved record", () => {
+		const f = fixture(),
+			req = f.join("player"),
+			guest = f.room.attach(req),
+			owner = f.room.attach(f.join("owner"));
+		expect(f.room.removeGuest(owner.id)).toBe(false);
+		expect(f.room.removeGuest(guest.id)).toBe(true);
+		f.restart();
+		expect(() => f.room.attach({ ...req, resume: true })).toThrow("FORBIDDEN");
+		expect(
+			f.room.db.prepare("select private from sessions where id=?").get(guest.id)
+				?.private,
+		).toBe(JSON.stringify(guest.privateData));
+	});
 	it("binds single-use expiring invites and proofs to role and room", () => {
 		const f = fixture(),
 			req = f.join("admin");
