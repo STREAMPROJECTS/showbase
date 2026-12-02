@@ -1,0 +1,27 @@
+name: Public room field check
+on:
+  workflow_dispatch:
+    inputs:
+      room:
+        description: Public guest room code
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  spectator:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.1'
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - name: Join as spectator and reconnect in Chrome
+        env:
+          SHOWBASE_PUBLIC_ROOM: ${{ inputs.room }}
+        run: node tests/public-spectator.mjs

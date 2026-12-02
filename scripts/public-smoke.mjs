@@ -42,13 +42,15 @@ try {
 		);
 	}
 	await enter(guest, "Участник пилота");
-	const organizer = await browser.newPage();
-	await organizer.goto(links.local_owner);
-	await enter(organizer, "Ведущий пилота");
-	const start = organizer.getByRole("button", { name: "Начать раунд" });
-	if (await start.isEnabled()) await start.click();
+	const increment = guest.getByRole("button", { name: "Добавить очко" });
+	if (!(await increment.isEnabled())) {
+		const organizer = await browser.newPage();
+		await organizer.goto(links.local_owner);
+		await enter(organizer, "Ведущий пилота");
+		await organizer.getByRole("button", { name: "Начать раунд" }).click();
+	}
 	const score = Number(await guest.locator("#score").innerText());
-	await guest.getByRole("button", { name: "Добавить очко" }).click();
+	await increment.click();
 	await guest.waitForFunction(
 		(next) => Number(document.querySelector("#score")?.textContent) === next,
 		score + 1,
