@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import { createPlatform } from "../apps/platform/server.mjs";
 
@@ -53,6 +54,38 @@ async function launch(dir, supabase) {
 		},
 	};
 }
+test("hosted form validation works after the request socket is released", async () => {
+	const origin = "https://showbase.example";
+	const platform = createPlatform({
+		origin,
+		supabase: {
+			url: "https://provider.example",
+			publishableKey: "sb_publishable_test",
+		},
+	});
+	try {
+		for (const path of ["device", "resolve"]) {
+			const req = Object.assign(Readable.from([Buffer.from("{}")]), {
+				url: `/api/${path}`,
+				method: "POST",
+				headers: {
+					host: "showbase.example",
+					origin,
+					"content-type": "application/json",
+				},
+			});
+			Object.defineProperty(req, "socket", {
+				get: () => (req.readableEnded ? null : { remoteAddress: "127.0.0.1" }),
+			});
+			const res = { statusCode: 200, setHeader() {}, end() {} };
+			await platform.handle(req, res);
+			assert.equal(res.statusCode, 400);
+		}
+	} finally {
+		platform.close();
+	}
+});
+
 test("malformed confirmation explains the email code and hosted requests cannot resolve loopback routes", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "showbase-confirm-"));
 	const app = await launch(dir, {

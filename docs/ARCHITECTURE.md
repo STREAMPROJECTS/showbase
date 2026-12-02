@@ -1,4 +1,6 @@
-# Architecture — proposal v0.1
+# Architecture — Showbase
+
+Публичная Alpha 0.2 использует Vercel для витрины и API аккаунтов, Supabase для каталога, аккаунтов и разрешений устройств, Cloudflare Workers и Durable Objects для signaling и разрешённого WSS-резерва. Авторитетное состояние каждой игры хранится на компьютере организатора. Развёртывание, ограничения пилота, подпись обновлений и порядок полевого испытания описаны в [ADR 0008](adr/0008-public-infrastructure.md).
 
 Status: initial design; validate by spikes. Non-negotiable invariants in AGENTS.md override provisional choices here. Record meaningful deviations as ADRs. Do not confuse host-first architecture with serverless or fully peer-to-peer.
 
