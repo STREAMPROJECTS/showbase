@@ -307,6 +307,55 @@ async function loadLobbies(id: number, gameId?: string) {
 				'<div class="notice">Не удалось получить список лобби. <button data-retry>Повторить</button></div>';
 	}
 }
+type DeviceList = {
+	enabled: boolean;
+	devices: { device: string; code: string | null; active: boolean }[];
+};
+function deviceList(v: unknown): v is DeviceList {
+	return (
+		record(v) &&
+		typeof v.enabled === "boolean" &&
+		Array.isArray(v.devices) &&
+		v.devices.length <= 8 &&
+		v.devices.every(
+			(d) =>
+				record(d) &&
+				typeof d.device === "string" &&
+				/^[a-f0-9]{64}$/.test(d.device) &&
+				(d.code === null ||
+					(typeof d.code === "string" && /^[A-F0-9]{8}$/.test(d.code))) &&
+				typeof d.active === "boolean",
+		)
+	);
+}
+async function loadDevices(id: number) {
+	const target = byId("device-list");
+	try {
+		const list = await request(deviceList, "devices");
+		if (id !== epoch || !target.isConnected) return;
+		if (!list.enabled) {
+			target.textContent =
+				"Регистрации публичных комнат доступны в профиле на сайте Showbase.";
+			return;
+		}
+		if (!list.devices.length) {
+			target.textContent = "Подключённых устройств пока нет.";
+			return;
+		}
+		target.innerHTML = list.devices
+			.map((d) => {
+				const label = d.code
+					? `Комната ${d.code}`
+					: `Устройство ${d.device.slice(-8)}`;
+				return `<div class="device-row"><div><b>${label}</b><small>${d.active ? "Есть свежий сигнал Host" : "Нет свежего сигнала Host"}</small></div><button type="button" class="button secondary" data-revoke-device="${d.device}" data-device-label="${label}" aria-label="Отозвать доступ: ${label}">Отозвать доступ</button></div>`;
+			})
+			.join("");
+	} catch {
+		if (id === epoch && target.isConnected)
+			target.innerHTML =
+				'Не удалось получить устройства. <button class="textlink" data-device-retry>Повторить</button>';
+	}
+}
 let streamTimer: number | undefined;
 let streamRequestId = 0;
 async function loadStreams(id: number, gameId?: string) {
@@ -420,7 +469,7 @@ function render() {
 						: twitchAvailable
 							? '<button id="link-twitch" class="button twitch">Привязать Twitch</button>'
 							: "<p>Подключение Twitch на этом стенде недоступно.</p>") +
-					'</section><section class="privacy"><h2>Устройства</h2><p>В окне публичного лобби Showbase Host можно разрешить устройство или отозвать его доступ.</p><a class="textlink" href="#download">Скачать Host ↗</a></section><button id="logout" class="textlink">Выйти из аккаунта</button></section>'
+					'</section><section class="privacy"><h2>Устройства</h2><div id="device-list" aria-live="polite">Загружаем устройства…</div><p class="field-message" role="status"></p></section><button id="logout" class="textlink">Выйти из аккаунта</button></section>'
 				: empty(
 						"Вы ещё не вошли",
 						"Войдите, чтобы изменить имя и открыть библиотеку.",
@@ -452,6 +501,7 @@ function render() {
 	main.innerHTML = page;
 	document.title = `${main.querySelector("h1")?.textContent ?? "Обзор"} · Showbase`;
 	const gameId = path.startsWith("game/") ? path.slice(5) : undefined;
+	if (byId("device-list")) void loadDevices(id);
 	if (byId("live-list")) void loadLobbies(id, gameId);
 	if (byId("streams-list")) void loadStreams(id, gameId);
 	if (authMessage && path !== "login" && path !== "register") {
@@ -503,6 +553,37 @@ async function run(
 main.addEventListener("click", (e) => {
 	const b = (e.target as Element).closest<HTMLButtonElement>("button");
 	if (!b) return;
+	if (b.hasAttribute("data-device-retry")) {
+		void loadDevices(epoch);
+		return;
+	}
+	if (b.dataset.revokeDevice) {
+		const device = b.dataset.revokeDevice,
+			id = epoch;
+		if (
+			!window.confirm(
+				`Отозвать доступ для «${b.dataset.deviceLabel}»? Подключение этого Host к публичной комнате будет закрыто. Локальные данные комнаты сохранятся.`,
+			)
+		)
+			return;
+		void run(
+			async () => {
+				await request(
+					(v): v is { revoked: true } => record(v) && v.revoked === true,
+					"devices",
+					{ device },
+				);
+				if (id !== epoch) return;
+				await loadDevices(id);
+				const status =
+					byId("device-list")?.parentElement?.querySelector(".field-message");
+				if (status) status.textContent = "Доступ устройства отозван.";
+			},
+			b,
+			b.closest("section") ?? undefined,
+		);
+		return;
+	}
 	if (b.hasAttribute("data-stream-retry")) {
 		b.disabled = true;
 		void loadStreams(

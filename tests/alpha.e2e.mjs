@@ -161,6 +161,40 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("button", { name: "Сохранить имя" }).click();
 	await p.getByText("Имя сохранено.").waitFor();
 	await shot(p, "web-profile", { mask: [p.locator(".profile-head p")] });
+	// UI fixture. Backend ownership and real enrollment limits run against Postgres.
+	const registrations = [
+		{ device: "a".repeat(64), code: "DAAD0001", active: true },
+		{ device: "b".repeat(64), code: null, active: false },
+	];
+	let revoked = 0;
+	await p.route("**/api/devices", (route) => {
+		if (route.request().method() === "GET")
+			return route.fulfill({ json: { enabled: true, devices: registrations } });
+		assert.deepEqual(route.request().postDataJSON(), {
+			device: "b".repeat(64),
+		});
+		registrations.pop();
+		revoked++;
+		return route.fulfill({ json: { revoked: true } });
+	});
+	await p.reload();
+	const revoke = p.getByRole("button", {
+		name: "Отозвать доступ: Устройство bbbbbbbb",
+	});
+	await revoke.waitFor();
+	p.once("dialog", (d) => d.dismiss());
+	await revoke.click();
+	assert.equal(revoked, 0);
+	p.once("dialog", (d) => d.accept());
+	await revoke.click();
+	await p.getByText("Доступ устройства отозван.").waitFor();
+	assert.equal(revoked, 1);
+	assert.equal(await revoke.count(), 0);
+	await p
+		.getByRole("button", { name: "Отозвать доступ: Комната DAAD0001" })
+		.waitFor();
+	await p.unroute("**/api/devices");
+
 	await page("game/showbase.test-game", "Счётчик");
 	await p.getByRole("button", { name: "Добавить в библиотеку" }).click();
 	await p.getByRole("link", { name: "В библиотеке", exact: true }).click();

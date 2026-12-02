@@ -115,10 +115,55 @@ export async function twitchDatabaseScenario({
 		key,
 	);
 	assert.equal((await adapter.session(b)).user.discoveryEnabled, true);
-	// Return the shared directory fixture to its empty state.
+	// Two active owned registrations already exist. A pre-directory enrollment
+	// can also occupy a seat without a room code. Nothing is revoked automatically.
+	const legacy = digest(randomUUID());
 	sql(
-		"delete from public.sb_devices where room_code in ('AAAA1111','AAAA1112','BBBB1111')",
+		`insert into public.sb_devices(id,owner_id) values('${legacy}','${alice}')`,
 	);
+	const extras = Array.from({ length: 6 }, (_, n) => ({
+		code: "CAD0000" + n,
+		device: digest(randomUUID()),
+		revoke: false,
+	}));
+	for (const registration of extras.slice(0, 5))
+		await adapter.manageDevice(registration, a);
+	await adapter.hostPresence(keys[0], true, a);
+	const original = (await adapter.ownerDevices(a)).devices;
+	assert.equal(original.length, 8);
+	assert.ok(original.some((d) => d.code === null && d.device === legacy));
+	assert.ok(original.some((d) => d.code === "AAAA1111" && d.active));
+	assert.deepEqual((await adapter.ownerDevices(b)).devices, []);
+	await assert.rejects(() =>
+		adapter.ownerDevices({ tokens: { access: "" }, setTokens() {} }),
+	);
+	assert.throws(
+		() => sql("set role anon; select * from public.sb_owner_devices()"),
+		/permission denied/,
+	);
+	await assert.rejects(
+		() => adapter.manageDevice(extras[5], a),
+		(e) => e.status === 409,
+	);
+	await assert.rejects(() => adapter.revokeOwnDevice(legacy, b));
+	assert.deepEqual((await adapter.ownerDevices(a)).devices, original);
+	await adapter.revokeOwnDevice(legacy, a);
+	await adapter.revokeOwnDevice(legacy, a);
+	await adapter.manageDevice(extras[5], a);
+	const current = (await adapter.ownerDevices(a)).devices;
+	assert.equal(current.length, 8);
+	for (const d of original.filter((d) => d.device !== legacy))
+		assert.ok(current.some((c) => c.device === d.device && c.code === d.code));
+	assert.ok(current.some((d) => d.device === extras[5].device));
+	await adapter.hostPresence(keys[0], true, a);
+	await adapter.revokeOwnDevice(digest(keys[0]), a);
+	await assert.rejects(() => adapter.hostPresence(keys[0], true, a));
+	await adapter.hostPresence(keys[1], true, a);
+	console.log(
+		"PASS owner-only device list and explicit revoke, idle/active and legacy registrations, ninth enrollment after release without evicting recoverable rooms",
+	);
+	// Return the shared directory fixture to its empty state.
+	sql(`delete from public.sb_devices where owner_id in ('${alice}','${bob}')`);
 	console.log(
 		"PASS real GoTrue/PostgREST/PostgreSQL with fixture Twitch identities: device proof/ownership, consent, two accounts, duplicate hosts, private room, revocation, close, expiry, shared cache fencing",
 	);

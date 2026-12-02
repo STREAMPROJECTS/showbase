@@ -189,7 +189,12 @@ try {
 			"utf8",
 		),
 	);
-	for (const name of ["public-devices", "twitch"])
+	for (const name of [
+		"public-devices",
+		"device-rotation",
+		"twitch",
+		"owner-devices",
+	])
 		sql(
 			await readFile(
 				new URL(`../apps/platform/${name}.sql`, import.meta.url),

@@ -185,6 +185,16 @@ export function createPlatform(options: Options) {
 				let result: unknown;
 				if (req.method === "GET") {
 					switch (path) {
+						case "/api/devices":
+							limit(`devices:${peer}`);
+							if (store instanceof SupabasePlatform)
+								result = await store.ownerDevices(ctx);
+							else {
+								if (!(await store.session(ctx)).user)
+									throw new PlatformError(401, "Войдите в аккаунт.");
+								result = { enabled: false, devices: [] };
+							}
+							break;
 						case "/api/catalog":
 							result = { games: await store.games() };
 							break;
@@ -204,10 +214,24 @@ export function createPlatform(options: Options) {
 					const peer = req.socket?.remoteAddress ?? "unknown";
 					if (["/api/login", "/api/register", "/api/confirm"].includes(path))
 						limit(peer);
-					if (path === "/api/device" || path === "/api/resolve")
+					if (["/api/device", "/api/devices", "/api/resolve"].includes(path))
 						limit(`${path}:${peer}`);
 					const data = await body(req);
 					switch (path) {
+						case "/api/devices": {
+							if (!(store instanceof SupabasePlatform))
+								throw new PlatformError(
+									404,
+									"Для управления устройствами откройте публичный профиль.",
+								);
+							const { device } = validate(
+								z.strictObject({ device: z.string().regex(/^[a-f0-9]{64}$/) }),
+								data,
+								"Выберите зарегистрированное устройство.",
+							);
+							result = await store.revokeOwnDevice(device, ctx);
+							break;
+						}
 						case "/api/device": {
 							if (!(store instanceof SupabasePlatform))
 								throw new PlatformError(404, "Выберите публичный режим.");

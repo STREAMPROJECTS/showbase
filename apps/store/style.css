@@ -1057,3 +1057,6 @@ footer .brand {
 @media (prefers-reduced-motion: reduce) {
 	.game-card, .game-card:hover { transform: none; transition: none; }
 }
+
+.device-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+.device-row small { display: block; }

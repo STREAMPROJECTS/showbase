@@ -71,6 +71,26 @@ export class SupabasePlatform implements PlatformStore {
 			throw new PlatformError(503, "Сервис аккаунтов временно недоступен.");
 		}
 		if (!result.ok) {
+			if (
+				result.status === 400 &&
+				path === "/rest/v1/rpc/sb_manage_device" &&
+				typeof payload === "object" &&
+				payload &&
+				"p_revoke" in payload &&
+				payload.p_revoke === false
+			) {
+				const failure = z
+					.object({
+						code: z.literal("P0001"),
+						message: z.literal("device limit"),
+					})
+					.safeParse(await result.json().catch(() => null));
+				if (failure.success)
+					throw new PlatformError(
+						409,
+						"Достигнут лимит восьми устройств. В профиле Showbase откройте «Устройства», отзовите доступ старого Host и повторите подключение.",
+					);
+			}
 			if (result.status === 429)
 				throw new PlatformError(
 					429,
@@ -338,6 +358,50 @@ export class SupabasePlatform implements PlatformStore {
 			p_secret: secret,
 		});
 	}
+	async ownerDevices(ctx: Context) {
+		await this.requireUser(ctx);
+		const devices = z
+			.array(
+				z.object({
+					device: z.string().regex(/^[a-f0-9]{64}$/),
+					code: z
+						.string()
+						.regex(/^[A-F0-9]{8}$/)
+						.nullable(),
+					active: z.boolean(),
+				}),
+			)
+			.max(8)
+			.parse(
+				await this.call(
+					"/rest/v1/rpc/sb_owner_devices",
+					"POST",
+					{},
+					ctx.tokens.access,
+				),
+			);
+		return { enabled: true, devices };
+	}
+	async revokeOwnDevice(device: string, ctx: Context) {
+		await this.requireUser(ctx);
+		const { code } = z
+			.object({
+				code: z
+					.string()
+					.regex(/^[A-F0-9]{8}$/)
+					.nullable(),
+			})
+			.parse(
+				await this.call(
+					"/rest/v1/rpc/sb_revoke_own_device",
+					"POST",
+					{ p_device: device },
+					ctx.tokens.access,
+				),
+			);
+		if (code) await this.disconnectDevice(code, device);
+		return { revoked: true };
+	}
 	async manageDevice(
 		input: { code: string; device: string; revoke: boolean },
 		ctx: Context,
@@ -351,19 +415,23 @@ export class SupabasePlatform implements PlatformStore {
 		);
 		if (ok !== true)
 			throw new PlatformError(409, "Устройство не зарегистрировано.");
-		if (input.revoke && process.env.SHOWBASE_REVOCATION_KEY) {
+		if (input.revoke) await this.disconnectDevice(input.code, input.device);
+		return { revoked: input.revoke };
+	}
+	private async disconnectDevice(code: string, device: string) {
+		if (process.env.SHOWBASE_REVOCATION_KEY) {
 			const control = new URL(
 				"/control/revoke",
 				process.env.SHOWBASE_PILOT_DIRECTORY,
 			);
-			control.searchParams.set("room", input.code);
+			control.searchParams.set("room", code);
 			const closed = await this.request(control, {
 				method: "POST",
 				redirect: "error",
 				signal: AbortSignal.timeout(5000),
 				headers: {
 					Authorization: "Bearer " + process.env.SHOWBASE_REVOCATION_KEY,
-					"X-Showbase-Device": input.device,
+					"X-Showbase-Device": device,
 				},
 			});
 			if (!closed.ok)
@@ -372,7 +440,6 @@ export class SupabasePlatform implements PlatformStore {
 					"Доступ отозван. Подтверждение отключения ожидается.",
 				);
 		}
-		return { revoked: input.revoke };
 	}
 	async rename(name: string, ctx: Context) {
 		const user = await this.requireUser(ctx);

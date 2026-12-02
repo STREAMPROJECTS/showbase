@@ -415,3 +415,29 @@ test("expired host heartbeat returns 401 without rotating the native refresh coo
 	expect(JSON.stringify(request.mock.calls)).not.toContain(ctx.tokens.refresh);
 	expect(ctx.setTokens).not.toHaveBeenCalled();
 });
+
+test("device cap points the organizer to their own device list; other database errors remain generic", async () => {
+	const owner = randomUUID();
+	const ctx = { tokens: { access: "session-test" }, setTokens: vi.fn() };
+	let message = "device limit";
+	const store = new SupabasePlatform(
+		{ url: "https://auth.test", publishableKey: "sb_publishable_test" },
+		async (url) =>
+			new URL(String(url)).pathname === "/auth/v1/user"
+				? Response.json({ id: owner })
+				: Response.json({ code: "P0001", message }, { status: 400 }),
+	);
+	const registration = {
+		device: "a".repeat(64),
+		code: "ABCD1234",
+		revoke: false,
+	};
+	await expect(store.manageDevice(registration, ctx)).rejects.toMatchObject({
+		status: 409,
+		message: expect.stringContaining("Устройства"),
+	});
+	message = "room reserved";
+	await expect(store.manageDevice(registration, ctx)).rejects.toMatchObject({
+		status: 400,
+	});
+});
