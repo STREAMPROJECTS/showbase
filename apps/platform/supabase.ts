@@ -9,7 +9,23 @@ import {
 	type Registration,
 } from "./contracts.js";
 
-const authUser = z.object({ id: z.uuid(), email: z.email() });
+const authUser = z.object({
+	id: z.uuid(),
+	email: z.string().nullish(),
+	identities: z
+		.array(
+			z.object({
+				provider: z.string(),
+				identity_data: z.object({ sub: z.string().optional() }).nullish(),
+			}),
+		)
+		.optional(),
+});
+function twitchId(user: z.infer<typeof authUser>) {
+	const id = user.identities?.find((i) => i.provider === "twitch")
+		?.identity_data?.sub;
+	return id && /^[1-9][0-9]{0,21}$/.test(id) ? id : null;
+}
 const pair = z.object({
 	access_token: z.string().min(1),
 	refresh_token: z.string().min(1),
@@ -140,7 +156,7 @@ export class SupabasePlatform implements PlatformStore {
 		if (!user) return loggedOut();
 		const [profile, library] = await Promise.all([
 			this.call(
-				`/rest/v1/sb_profiles?select=name&id=eq.${user.id}`,
+				`/rest/v1/sb_profiles?select=*&id=eq.${user.id}`,
 				"GET",
 				undefined,
 				ctx.tokens.access,
@@ -153,10 +169,22 @@ export class SupabasePlatform implements PlatformStore {
 			),
 		]);
 		const [row] = z
-			.tuple([z.object({ name: z.string().max(40) })])
+			.tuple([
+				z.object({
+					name: z.string().max(40),
+					twitch_discovery_id: z.string().nullish(),
+				}),
+			])
 			.parse(profile);
+		const identity = twitchId(user);
 		return {
-			user: { ...user, name: row.name },
+			user: {
+				id: user.id,
+				name: row.name,
+				...(!identity && user.email ? { email: user.email } : {}),
+				twitchLinked: !!identity,
+				discoveryEnabled: !!identity && identity === row.twitch_discovery_id,
+			},
 			library: z
 				.array(z.object({ game_id: z.string() }))
 				.parse(library)
@@ -221,6 +249,93 @@ export class SupabasePlatform implements PlatformStore {
 		if (!user) throw new PlatformError(401, "Войдите в аккаунт.");
 		return user;
 	}
+	async authorizeTwitch(params: URLSearchParams, ctx?: Context) {
+		if (!ctx)
+			return new URL("/auth/v1/authorize?" + params.toString(), this.base).href;
+		await this.requireUser(ctx);
+		params.set("skip_http_redirect", "true");
+		const { url } = z
+			.object({ url: z.url() })
+			.parse(
+				await this.call(
+					"/auth/v1/user/identities/authorize?" + params.toString(),
+					"GET",
+					undefined,
+					ctx.tokens.access,
+				),
+			);
+		const redirect = new URL(url);
+		if (
+			redirect.origin !== "https://id.twitch.tv" ||
+			redirect.pathname !== "/oauth2/authorize" ||
+			redirect.username ||
+			redirect.password
+		)
+			throw new PlatformError(503, "Не удалось открыть Twitch.");
+		return redirect.href;
+	}
+	async exchangeTwitch(
+		code: string,
+		verifier: string,
+		ctx: Context,
+		expectedOwner?: string,
+	) {
+		const tokens = pair.parse(
+			await this.call("/auth/v1/token?grant_type=pkce", "POST", {
+				auth_code: code,
+				code_verifier: verifier,
+			}),
+		);
+		const pending: Context = {
+			tokens: { access: tokens.access_token, refresh: tokens.refresh_token },
+			setTokens(t) {
+				this.tokens = t;
+			},
+		};
+		const session = await this.session(pending);
+		if (
+			!session.user?.twitchLinked ||
+			(expectedOwner && session.user.id !== expectedOwner)
+		)
+			throw new PlatformError(
+				403,
+				"Не удалось подтвердить связь с аккаунтом Twitch.",
+			);
+		ctx.setTokens(pending.tokens);
+		return session;
+	}
+	async discovery(enabled: boolean, ctx: Context) {
+		await this.requireUser(ctx);
+		if (
+			(await this.call(
+				"/rest/v1/rpc/sb_discovery",
+				"POST",
+				{ p_enabled: enabled },
+				ctx.tokens.access,
+			)) !== enabled
+		)
+			throw new PlatformError(409, "Не удалось изменить публикацию.");
+		return { enabled };
+	}
+	async hostPresence(device: string, active: boolean, ctx: Context) {
+		await this.requireUser(ctx);
+		if (
+			(await this.call(
+				"/rest/v1/rpc/sb_host_presence",
+				"POST",
+				{ p_device: device, p_active: active },
+				ctx.tokens.access,
+			)) !== true
+		)
+			throw new PlatformError(403, "Устройство недоступно.");
+		return { ok: true };
+	}
+	directoryRpc(name: string, payload: Record<string, unknown>, secret: string) {
+		return this.call("/rest/v1/rpc/" + name, "POST", {
+			...payload,
+			p_secret: secret,
+		});
+	}
 	async manageDevice(
 		input: { code: string; device: string; revoke: boolean },
 		ctx: Context,
@@ -246,6 +361,7 @@ export class SupabasePlatform implements PlatformStore {
 				signal: AbortSignal.timeout(5000),
 				headers: {
 					Authorization: "Bearer " + process.env.SHOWBASE_REVOCATION_KEY,
+					"X-Showbase-Device": input.device,
 				},
 			});
 			if (!closed.ok)

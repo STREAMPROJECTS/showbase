@@ -11,6 +11,7 @@ import {
 	type PlatformStore,
 	registration,
 } from "./contracts.js";
+import { TwitchRoutes } from "./twitch-routes.js";
 import { LocalPlatform } from "./local.js";
 import { SupabasePlatform } from "./supabase.js";
 
@@ -84,8 +85,14 @@ export function createPlatform(options: Options) {
 	const store: PlatformStore = options.supabase
 		? new SupabasePlatform(options.supabase)
 		: new LocalPlatform(options.dataDir ?? ".showbase/platform", localFile);
+	const twitch = new TwitchRoutes(
+		endpoint.origin,
+		store instanceof SupabasePlatform ? store : undefined,
+	);
 	const attempts = new Map<string, { count: number; until: number }>();
 	function limit(ip: string) {
+		// The Vercel entry has already enforced the shared, per-client SQL quota.
+		if (process.env.VERCEL === "1") return;
 		const now = Date.now(),
 			prior = attempts.get(ip);
 		if (prior && prior.until > now) {
@@ -127,6 +134,20 @@ export function createPlatform(options: Options) {
 					return "";
 				}
 			}
+			const outgoing = new Map<string, string>();
+			function putCookie(
+				name: string,
+				value: string,
+				seconds: number,
+				sameSite: "Lax" | "Strict",
+			) {
+				outgoing.set(
+					name,
+					`${name}=${encodeURIComponent(value)}; Path=${secure ? "/" : "/api"}; HttpOnly; SameSite=${sameSite}; Max-Age=${value ? seconds : 0}${secure ? "; Secure" : ""}`,
+				);
+				res.setHeader("Set-Cookie", [...outgoing.values()]);
+			}
+			const attemptName = cookiePrefix + "_oauth";
 			const ctx: Context = {
 				tokens: {
 					access: cookie(cookiePrefix),
@@ -134,17 +155,33 @@ export function createPlatform(options: Options) {
 				},
 				setTokens(tokens) {
 					ctx.tokens = tokens;
-					const make = (name: string, token: string) =>
-						`${name}=${encodeURIComponent(token)}; Path=${secure ? "/" : "/api"}; HttpOnly; SameSite=Strict; Max-Age=${token ? 604800 : 0}${secure ? "; Secure" : ""}`;
-					res.setHeader("Set-Cookie", [
-						make(cookiePrefix, tokens.access),
-						make(`${cookiePrefix}_r`, tokens.refresh ?? ""),
-					]);
+					putCookie(cookiePrefix, tokens.access, 604800, "Strict");
+					putCookie(
+						cookiePrefix + "_r",
+						tokens.refresh ?? "",
+						604800,
+						"Strict",
+					);
 				},
 			};
 			try {
 				if (req.headers.host !== endpoint.host)
 					throw new PlatformError(403, "Недопустимый адрес.");
+				const peer = req.socket?.remoteAddress ?? "unknown";
+				if (
+					await twitch.handle(
+						req,
+						res,
+						ctx,
+						{
+							read: () => cookie(attemptName),
+							write: (value) => putCookie(attemptName, value, 300, "Lax"),
+						},
+						() => body(req),
+						(key) => limit(key + ":" + peer),
+					)
+				)
+					return true;
 				let result: unknown;
 				if (req.method === "GET") {
 					switch (path) {
@@ -238,6 +275,7 @@ export function createPlatform(options: Options) {
 							break;
 						}
 						case "/api/logout":
+							putCookie(attemptName, "", 0, "Lax");
 							validate(noBody, data, "Запрос выхода содержит лишние поля.");
 							result = await store.logout(ctx);
 							break;

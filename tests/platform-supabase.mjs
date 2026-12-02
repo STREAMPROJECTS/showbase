@@ -8,6 +8,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { SupabasePlatform } from "../dist/apps/platform/supabase.js";
 import { directoryScenario } from "./fixtures/platform-directory.mjs";
 
+import { twitchDatabaseScenario } from "./fixtures/twitch-directory.mjs";
+
+// The isolated adapter must never call an external revocation gateway.
+delete process.env.SHOWBASE_REVOCATION_KEY;
 const prefix = `showbase-supabase-${randomUUID()}`,
 	network = prefix,
 	pg = `${prefix}-db`,
@@ -20,14 +24,16 @@ function docker(args, input) {
 	const r = spawnSync("docker", args, {
 		encoding: "utf8",
 		windowsHide: true,
-		timeout: 45000,
+		timeout: 120000,
 		input,
 	});
-	if (r.status !== 0) throw Error(r.stderr.trim() || "Docker failed");
+	if (r.status !== 0)
+		throw Error(r.stderr.trim() || r.error?.message || "Docker failed");
 	return r.stdout.trim();
 }
 const client = `${prefix}-client`;
 function start(name, args, image, cmd = []) {
+	containers.push(name);
 	docker([
 		"run",
 		"--pull=never",
@@ -40,7 +46,6 @@ function start(name, args, image, cmd = []) {
 		image,
 		...cmd,
 	]);
-	containers.push(name);
 }
 function sql(stmt) {
 	return docker(
@@ -184,6 +189,13 @@ try {
 			"utf8",
 		),
 	);
+	for (const name of ["public-devices", "twitch"])
+		sql(
+			await readFile(
+				new URL(`../apps/platform/${name}.sql`, import.meta.url),
+				"utf8",
+			),
+		);
 	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs"], {
 		encoding: "utf8",
 	});
@@ -264,6 +276,14 @@ try {
 	console.log(
 		"PASS real GoTrue + PostgREST local signup, login, profile, account isolation, free module, token refresh and logout",
 	);
+	await twitchDatabaseScenario({
+		sql,
+		adapter,
+		alice: signup.user.id,
+		bob: bob.user.id,
+		a,
+		b,
+	});
 	await directoryScenario({
 		adapter,
 		sql,

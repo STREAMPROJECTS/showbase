@@ -20,8 +20,10 @@ export type Credentials = z.infer<typeof credentials>;
 export type Registration = z.infer<typeof registration>;
 export interface User {
 	id: string;
-	email: string;
+	email?: string;
 	name: string;
+	twitchLinked?: boolean;
+	discoveryEnabled?: boolean;
 }
 export interface Session {
 	user: User | null;

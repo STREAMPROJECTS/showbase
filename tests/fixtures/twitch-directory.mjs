@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
+
+export async function twitchDatabaseScenario({
+	sql,
+	adapter,
+	alice,
+	bob,
+	a,
+	b,
+}) {
+	const key = randomBytes(32).toString("hex");
+	const digest = (s) => createHash("sha256").update(s).digest("hex");
+	sql(`update public.sb_twitch_cache set secret_digest='${digest(key)}';
+	insert into auth.identities(id,user_id,provider,provider_id,identity_data,created_at,updated_at,last_sign_in_at)
+	values(gen_random_uuid(),'${alice}','twitch','12345','{"sub":"12345","picture":"https://static-cdn.jtvnw.net/avatar.jpg"}',now(),now(),now()),
+	(gen_random_uuid(),'${bob}','twitch','98765','{"sub":"98765"}',now(),now(),now())`);
+	const ownerDevices = [
+		[a, "AAAA1111"],
+		[a, "AAAA1112"],
+		[b, "BBBB1111"],
+	];
+	const keys = [];
+	for (const [ctx, code] of ownerDevices) {
+		const secret = randomBytes(32).toString("hex");
+		keys.push(secret);
+		await adapter.manageDevice(
+			{ code, device: digest(secret), revoke: false },
+			ctx,
+		);
+		await adapter.hostPresence(secret, true, ctx);
+	}
+	const read = (lease = randomUUID()) =>
+		adapter.directoryRpc("sb_twitch_read", { p_lease: lease }, key);
+	assert.deepEqual((await read()).channels, []);
+	await adapter.discovery(true, a);
+	await adapter.discovery(true, b);
+	const lease = randomUUID();
+	const result = await read(lease);
+	assert.equal(result.state, "refresh");
+	assert.equal((await read()).state, "busy");
+	assert.equal(result.channels.length, 2);
+	assert.ok(result.channels.every((c) => !c.roomCode && !c.gameId));
+	assert.equal(
+		await adapter.directoryRpc(
+			"sb_twitch_finish",
+			{ p_lease: randomUUID(), p_streams: [], p_delay: 0, p_app: null },
+			key,
+		),
+		false,
+	);
+	assert.equal(
+		await adapter.directoryRpc(
+			"sb_twitch_finish",
+			{ p_lease: lease, p_streams: [], p_delay: 0, p_app: null },
+			key,
+		),
+		true,
+	);
+	await assert.rejects(() => adapter.hostPresence(keys[0], true, b));
+	await assert.rejects(() => adapter.hostPresence(digest(keys[0]), true, a));
+	assert.throws(
+		() => sql("set role anon; select * from public.sb_twitch_cache"),
+		/permission denied/,
+	);
+	await assert.rejects(() =>
+		adapter.directoryRpc("sb_twitch_read", { p_lease: randomUUID() }, "wrong"),
+	);
+	sql(`insert into public.sb_room_presence(code,device_id,game_id,title,public_listing,expires_at,lease_id)
+	values('AAAA1111','${digest(keys[0])}','showbase.test-game','private',false,now()+interval '60 seconds',gen_random_uuid())`);
+	assert.equal(
+		(await read()).channels.find((c) => c.id === "12345").roomCode,
+		null,
+	);
+	sql(
+		"update public.sb_room_presence set public_listing=true where code='AAAA1111'",
+	);
+	assert.equal(
+		(await read()).channels.find((c) => c.id === "12345").roomCode,
+		"AAAA1111",
+	);
+	await adapter.discovery(false, a);
+	assert.deepEqual(
+		(await read()).channels.map((c) => c.id),
+		["98765"],
+	);
+	await adapter.hostPresence(keys[2], false, b);
+	assert.deepEqual((await read()).channels, []);
+	await adapter.hostPresence(keys[2], true, b);
+	sql(
+		`update public.sb_devices set host_seen_until=now()-interval '1 second' where id='${digest(keys[2])}'`,
+	);
+	assert.deepEqual((await read()).channels, []);
+	await adapter.hostPresence(keys[2], true, b);
+	await adapter.manageDevice(
+		{ code: "BBBB1111", device: digest(keys[2]), revoke: true },
+		b,
+	);
+	assert.deepEqual((await read()).channels, []);
+	await assert.rejects(() => adapter.hostPresence(keys[2], true, b));
+	const revokedAt = new Date().toISOString();
+	await adapter.directoryRpc(
+		"sb_twitch_revoke",
+		{ p_user: "98765", p_at: revokedAt },
+		key,
+	);
+	await assert.rejects(() => adapter.discovery(true, b));
+	sql(
+		"update auth.identities set last_sign_in_at=now()+interval '1 second' where provider='twitch' and provider_id='98765'",
+	);
+	await adapter.discovery(true, b);
+	await adapter.directoryRpc(
+		"sb_twitch_revoke",
+		{ p_user: "98765", p_at: revokedAt },
+		key,
+	);
+	assert.equal((await adapter.session(b)).user.discoveryEnabled, true);
+	// Return the shared directory fixture to its empty state.
+	sql(
+		"delete from public.sb_devices where room_code in ('AAAA1111','AAAA1112','BBBB1111')",
+	);
+	console.log(
+		"PASS real GoTrue/PostgREST/PostgreSQL with fixture Twitch identities: device proof/ownership, consent, two accounts, duplicate hosts, private room, revocation, close, expiry, shared cache fencing",
+	);
+}
