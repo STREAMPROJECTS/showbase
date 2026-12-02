@@ -11,6 +11,21 @@ export default async function api(req:IncomingMessage,res:ServerResponse){
    res.writeHead(200, {"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=60"}).end(JSON.stringify({games:catalog}));
    return;
   }
+  if (req.method === "GET" && req.url?.split("?")[0] === "/api/lobbies" && process.env.SHOWBASE_PILOT_DIRECTORY) {
+   try {
+    const endpoint = new URL(process.env.SHOWBASE_PILOT_DIRECTORY);
+    if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) throw Error();
+    const response = await fetch(endpoint,{redirect:"error",signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (!Array.isArray(data.lobbies)) throw Error();
+    const lobbies = data.lobbies.slice(0,8).flatMap((row: {code?: string,gameId?: string}) => {
+     const game = catalog.find(g=>g.id===row?.gameId && g.status==="available");
+     return game && /^[0-9A-F]{8}$/.test(row.code ?? "") ? [{code:row.code,gameId:game.id,title:game.title}] : [];
+    });
+    res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify({lobbies})); return;
+   } catch { /* The pilot directory is temporarily offline. */ }
+  }
   res.writeHead(503,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}).end(JSON.stringify({error:"Центральная платформа не настроена."}));
   return;
  }

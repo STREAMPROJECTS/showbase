@@ -120,7 +120,10 @@ function connect() {
 		document.querySelector<HTMLMetaElement>('meta[name="showbase-relay"]')
 			?.content ||
 		(location.protocol === "https:" ? "wss://" : "ws://") + location.host;
-	const ws = new WebSocket(`${endpoint}/room`);
+	const target = new URL("/room", endpoint);
+	if (target.hostname.endsWith(".workers.dev"))
+		target.searchParams.set("room", room);
+	const ws = new WebSocket(target);
 	socket = ws;
 	let first = true;
 	let probe: { id: string; at: number } | undefined;

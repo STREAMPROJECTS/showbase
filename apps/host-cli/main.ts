@@ -94,17 +94,22 @@ function invites(only?: string) {
 	);
 }
 function connect() {
-	const ws = new WebSocket(`${relayOrigin}/host`, {
-		maxPayload: 16384,
-		handshakeTimeout: 5000,
-		perMessageDeflate: false,
-		followRedirects: false,
-	});
+	const routed = new URL(relayOrigin).hostname.endsWith(".workers.dev");
+	const ws = new WebSocket(
+		`${relayOrigin}/host${routed ? "?room=" + room.code : ""}`,
+		{
+			maxPayload: 16384,
+			handshakeTimeout: 5000,
+			perMessageDeflate: false,
+			followRedirects: false,
+		},
+	);
 	let lastContact = Date.now(),
 		registered = false;
 	const remote = new Set<string>();
 	const watch = setInterval(() => {
 		if (Date.now() - lastContact > 15000) ws.terminate();
+		else if (routed && ws.readyState === WebSocket.OPEN) ws.ping();
 	}, 5000);
 	function send(frame: unknown) {
 		if (ws.readyState !== WebSocket.OPEN) return;
@@ -125,6 +130,9 @@ function connect() {
 			transport: policy,
 			...(listed ? { listing: listing() } : {}),
 		});
+	});
+	ws.on("pong", () => {
+		lastContact = Date.now();
 	});
 	ws.on("ping", () => {
 		lastContact = Date.now();
