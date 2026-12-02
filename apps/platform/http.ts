@@ -167,6 +167,22 @@ export function createPlatform(options: Options) {
 						limit(req.socket.remoteAddress ?? "local");
 					const data = await body(req);
 					switch (path) {
+						case "/api/device": {
+							if (!(store instanceof SupabasePlatform))
+								throw new PlatformError(404, "Выберите публичный режим.");
+							limit(`device:${req.socket.remoteAddress ?? "local"}`);
+							const args = validate(
+								z.strictObject({
+									code: z.string().regex(/^[A-F0-9]{8}$/),
+									device: z.string().regex(/^[a-f0-9]{64}$/),
+									revoke: z.boolean(),
+								}),
+								data,
+								"Проверьте параметры устройства.",
+							);
+							result = await store.manageDevice(args, ctx);
+							break;
+						}
 						case "/api/resolve": {
 							limit(`resolve:${req.socket.remoteAddress ?? "local"}`);
 							const { code } = validate(

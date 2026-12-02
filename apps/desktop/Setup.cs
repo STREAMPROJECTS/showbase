@@ -30,7 +30,7 @@ namespace Showbase.Setup
             Controls.Add(new Label { Text = "▰   SHOWBASE", Left = 28, Top = 22, Width = 500, Height = 34, ForeColor = Color.FromArgb(194, 249, 114), Font = new Font("Segoe UI", 15, FontStyle.Bold) });
             Controls.Add(new Label { Text = "Showbase Host", Left = 26, Top = 68, Width = 500, Height = 48, Font = new Font("Segoe UI", 24, FontStyle.Bold) });
             status.SetBounds(29, 129, 504, 66);
-            status.Text = "Alpha 0.1 для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
+            status.Text = "Alpha 0.2 для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
             Controls.Add(status);
             install.SetBounds(29, 209, 205, 42);
             install.Text = "Установить";
@@ -48,6 +48,12 @@ namespace Showbase.Setup
                     return;
                 }
 
+                System.Threading.Mutex openHost;
+                if (System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha", out openHost)) {
+                    openHost.Dispose();
+                    status.Text = "Завершите игру и закройте Showbase Host перед установкой.";
+                    return;
+                }
                 installing = true;
                 install.Enabled = false;
                 status.Text = "Устанавливаем файлы приложения…";
@@ -89,7 +95,7 @@ namespace Showbase.Setup
                 build = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").Substring(0, 16);
             }
 
-            var version = Path.Combine(root, "0.1.0-" + build);
+            var version = Path.Combine(root, "0.2.0-" + build);
             var executable = Path.Combine(version, "ShowbaseHost.exe");
             using (new FileStream(Path.Combine(root, ".install.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
             {

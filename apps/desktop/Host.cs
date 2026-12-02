@@ -96,7 +96,8 @@ namespace Showbase
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         readonly List<Button> navigation = new List<Button>();
         readonly HttpClient http;
-        readonly Uri web = PlatformOrigin();
+        const string PublicSite = "https://showbase-swart.vercel.app";
+        Uri web { get { return Flag("publicPilot") ? new Uri(PublicSite) : PlatformOrigin(); } }
         static Uri PlatformOrigin()
         {
             int port;
@@ -122,7 +123,7 @@ namespace Showbase
         string displayName = "";
         public HostWindow()
         {
-            Text = "Showbase Host · Alpha 0.1";
+            Text = "Showbase Host · Alpha 0.2";
             Name = "ShowbaseHost";
             AccessibleName = "Showbase Host";
             StartPosition = FormStartPosition.CenterScreen;
@@ -143,7 +144,7 @@ namespace Showbase
             {
                 Timeout = TimeSpan.FromSeconds(6)
             };
-            http.DefaultRequestHeaders.Add("Origin", web.GetLeftPart(UriPartial.Authority));
+
             var left = new Panel
             {
                 Dock = DockStyle.Left,
@@ -169,7 +170,7 @@ namespace Showbase
             Navigation("account", "Аккаунт");
             var site = Button("Сайт Showbase ↗", 169, delegate
             {
-                Open(web.AbsoluteUri);
+                Open(Flag("publicPilot") ? PublicSite : web.AbsoluteUri);
             });
             site.BackColor = Side;
             site.ForeColor = Muted;
@@ -179,7 +180,7 @@ namespace Showbase
             foot.Dock = DockStyle.Bottom;
             foot.Height = 68;
             foot.ForeColor = Muted;
-            foot.Text = "Showbase Host\nWindows   /   Alpha 0.1";
+            foot.Text = "Showbase Host\nWindows   /   Alpha 0.2";
             foot.TextAlign = ContentAlignment.BottomLeft;
             left.Controls.Add(nav);
             left.Controls.Add(logo);
@@ -515,6 +516,21 @@ namespace Showbase
                 {
                     Line(Flag("online") ? "●  На связи с relay" : "●  Локальное управление", 11, 27, Lime, true);
                     Line(Value("code"), 28, 64, Ink, true);
+                    if (Flag("publicPilot")) {
+                        if (!Flag("online")) Line("Ожидаем привязки устройства или восстановления связи.", 10, 30, Muted);
+                        bool revoke = Flag("online");
+                        Row(Button(revoke ? "Отозвать доступ" : "Разрешить устройство", 190, async delegate {
+                            if (email == "") { Jump("account"); return; }
+                            if (revoke && MessageBox.Show(this, "Отключить игроков и отозвать доступ этой комнаты?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                            try {
+                                using (var response = await Post("/api/device", new { code=Value("code"), device=Value("pairingId"), revoke=revoke })) {
+                                    response.EnsureSuccessStatusCode();
+                                }
+                                notice = revoke ? "Доступ отозван." : "Устройство привязано. Host подключается.";
+                            } catch { notice = "Не удалось изменить доступ. Проверьте аккаунт и соединение."; }
+                            Render();
+                        }));
+                    }
                     Line(Mode + "   ·   Ревизия " + Value("revision"), 11, 32, Muted);
                     Row(Link("Управление игрой", "local_owner", true, 184, true), Link("Открыть как игрок", "player", true, 169));
                     Line(Flag("guestOpen") ? "Приглашения" : "Одноразовые приглашения · 5 минут", 15, 37, Ink, true);
@@ -531,6 +547,10 @@ namespace Showbase
             else if (tab == "settings")
             {
                 Head("Настройки", "Подключение игроков и хранение комнат на компьютере.");
+                var publicPilot = new CheckBox { Text = "Публичный пилот Showbase", Checked = Flag("publicPilot"), Enabled = !Flag("running") && !busy, Width = Span, Height = 34 };
+                publicPilot.CheckedChanged += delegate { email = ""; entitlements.Clear(); Send(new { cmd = "public-pilot", value = publicPilot.Checked }); };
+                body.Controls.Add(publicPilot);
+                Line("Для первой публичной комнаты войдите в аккаунт Showbase, создайте лобби и нажмите «Разрешить устройство».", 10, 44, Muted);
                 Line("Транспорт комнаты", 15, 38, Ink, true);
                 var select = new ComboBox
                 {
@@ -581,6 +601,20 @@ namespace Showbase
                     Send(new { cmd = "listed", value = list.Checked });
                 };
                 body.Controls.Add(list);
+                var updateButton = Button("Проверить обновления", 185, async delegate {
+                    try {
+                        var manifest = await Updates.Check();
+                        if (new Version(manifest.version) <= Updates.Current) { notice = "Установлена актуальная версия."; Render(); return; }
+                        if (Flag("running") || busy) { notice = "Завершите игру перед обновлением."; Render(); return; }
+                        if (MessageBox.Show(this, "Установить подписанное обновление " + manifest.version + "?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                        var setup = await Updates.Download(manifest);
+                        if (Flag("running") || busy || closing) return;
+                        Process.Start(new ProcessStartInfo(setup) { UseShellExecute = true });
+                        Close();
+                    } catch { notice = "Не удалось проверить подписанный выпуск. Текущая установка сохранена."; Render(); }
+                });
+                updateButton.Enabled = !Flag("running") && !busy;
+                Row(updateButton);
                 Line("Локальное хранилище", 15, 45, Ink, true);
                 Line(Value("data"), 10, 38, Muted);
                 var change = Button("Выбрать папку", 153, delegate
@@ -716,15 +750,20 @@ namespace Showbase
                     entitlements.Add(Convert.ToString(id));
         }
 
-        Task<HttpResponseMessage> Post(string path, object value)
+        async Task<HttpResponseMessage> Post(string path, object value)
         {
-            return http.PostAsync(new Uri(web, path), new StringContent(json.Serialize(value), Encoding.UTF8, "application/json"));
+            var target = web;
+            using (var req = new HttpRequestMessage(HttpMethod.Post, new Uri(target, path))) {
+                req.Headers.Add("Origin", target.GetLeftPart(UriPartial.Authority));
+                req.Content = new StringContent(json.Serialize(value), Encoding.UTF8, "application/json");
+                return await http.SendAsync(req);
+            }
         }
 
         void Open(string url)
         {
             var uri = new Uri(url);
-            if (uri.Scheme != "http" || uri.Host != "127.0.0.1")
+            if (!(uri.Scheme == "http" && uri.Host == "127.0.0.1") && uri.GetLeftPart(UriPartial.Authority) != PublicSite)
                 throw new InvalidDataException();
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }

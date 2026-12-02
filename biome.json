@@ -1,1 +1,1 @@
-{"files":{"includes":["apps/**","games/**","packages/**","scripts/**","tests/**"]},"linter":{"enabled":true,"rules":{"recommended":true}}}
+{"files":{"includes":["apps/**","api/**","deploy/cloudflare/worker.mjs","games/**","packages/**","scripts/**","tests/**"]},"linter":{"enabled":true,"rules":{"recommended":true}}}

@@ -103,6 +103,10 @@ function remove() {
 		if (existsSync(file)) unlinkSync(file);
 	}
 }
+const publicSite = "https://showbase-swart.vercel.app";
+const publicRelay = "wss://showbase-relay.showbase-streamprojects.workers.dev";
+let publicRoom = false,
+	pairingId = "";
 let allowGuests = true;
 let host,
 	relay,
@@ -134,6 +138,8 @@ function readState() {
 	}
 	return {
 		installed: installed(),
+		publicPilot: host ? publicRoom : config.publicPilot === true,
+		pairingId,
 		running: Boolean(host),
 		online,
 		localReady,
@@ -158,7 +164,7 @@ function notify() {
 	if (!shutting) emit({ type: "state", ...readState() });
 }
 function publish() {
-	if (!online || !allowGuests || !links) return;
+	if (publicRoom || !online || !allowGuests || !links) return;
 	const entry = {
 		code: new URL(links.player).searchParams.get("room"),
 		port,
@@ -187,8 +193,8 @@ function envFor(dir) {
 		...clean,
 		SHOWBASE_DATA: dir,
 		SHOWBASE_PORT: String(port),
-		SHOWBASE_WEB_ORIGIN: `http://127.0.0.1:${port}`,
-		SHOWBASE_RELAY_ORIGIN: `ws://127.0.0.1:${port}`,
+		SHOWBASE_WEB_ORIGIN: publicRoom ? publicSite : `http://127.0.0.1:${port}`,
+		SHOWBASE_RELAY_ORIGIN: publicRoom ? publicRelay : `ws://127.0.0.1:${port}`,
 		SHOWBASE_REGISTRY_DIR: join(profile, "registry"),
 		SHOWBASE_RELAY_ONLY: "0",
 		SHOWBASE_SIGNALING: "wss",
@@ -267,6 +273,8 @@ async function stop() {
 	host = relay = undefined;
 	online = localReady = false;
 	links = active = undefined;
+	pairingId = "";
+	publicRoom = false;
 	await Promise.all([stopChild(h, true), stopChild(r)]);
 	notify();
 }
@@ -313,6 +321,9 @@ async function start(recover) {
 		dir = roomDir(id);
 	mkdirSync(dir, { recursive: true });
 	active = id;
+	publicRoom = recover
+		? saved.publicPilot === true
+		: config.publicPilot === true;
 	allowGuests = recover ? saved.guests !== false : config.guests !== false;
 	port = await availablePort(recover ? saved.port : 4317);
 	const env = envFor(dir);
@@ -322,22 +333,30 @@ async function start(recover) {
 		const init = child("scripts/setup.mjs", env);
 		const [exit] = await once(init, "exit");
 		if (exit !== 0) throw Error("Регистрация устройства отклонена");
-		await startRelay(env);
+		if (publicRoom) {
+			pairingId = createHash("sha256")
+				.update(readFileSync(join(dir, "device.key"), "utf8").trim())
+				.digest("hex");
+		} else await startRelay(env);
+		const remember = () =>
+			atomic(journal(), {
+				id,
+				port,
+				version: game.version,
+				gameId: game.id,
+				guests: allowGuests,
+				publicPilot: publicRoom,
+			});
 		const cp = child("dist/apps/host-cli/main.js", env, (m) => {
 			if (m.event === "invites_ready") {
 				links = json(join(dir, "invites.json"));
 				localReady = true;
+				if (publicRoom) remember();
 				notify();
 			}
 			if (m.event === "room_online") {
 				online = true;
-				atomic(journal(), {
-					id,
-					port,
-					version: game.version,
-					gameId: game.id,
-					guests: allowGuests,
-				});
+				remember();
 				publish();
 				notify();
 			}
@@ -353,7 +372,7 @@ async function start(recover) {
 				stop().catch(() => {});
 			}
 		});
-		await wait(cp, "room_online");
+		await wait(cp, publicRoom ? "invites_ready" : "room_online");
 		heartbeat = setInterval(() => {
 			try {
 				publish();
@@ -402,6 +421,12 @@ async function action(m) {
 			if (!["direct-only", "prefer-direct", "protected"].includes(m.value))
 				throw Error("Некорректный транспорт");
 			config.mode = m.value;
+			atomic(prefs, config);
+			break;
+		case "public-pilot":
+			mayChange();
+			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
+			config.publicPilot = m.value;
 			atomic(prefs, config);
 			break;
 		case "guests":
@@ -469,7 +494,11 @@ if ((await availablePort(sitePort)) === sitePort) {
 		SHOWBASE_PLATFORM_DATA: join(profile, "platform"),
 		SHOWBASE_ALPHA_LOCAL_PLAYER: "http://127.0.0.1:4317/",
 		SHOWBASE_ALPHA_LOBBY_FILE: publicFile,
-		SHOWBASE_ALPHA_INSTALLER_FILE: join(bundle, "..", "Showbase-Alpha-Setup.exe"),
+		SHOWBASE_ALPHA_INSTALLER_FILE: join(
+			bundle,
+			"..",
+			"Showbase-Alpha-Setup.exe",
+		),
 	});
 }
 const input = createInterface({ input: process.stdin });

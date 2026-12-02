@@ -565,6 +565,10 @@ window.addEventListener("hashchange", () => {
 	render();
 	window.scrollTo(0, 0);
 });
+const confirmationParams = new URLSearchParams(location.hash.slice(1));
+if (confirmationParams.has("access_token") || confirmationParams.has("refresh_token")) {
+	history.replaceState(null, "", location.pathname + "#login");
+}
 const invitation = new URLSearchParams(location.search);
 if (invitation.has("room")) {
 	const to = new URL(meta("alpha-player"), location.origin);

@@ -47,4 +47,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --repo "$REPO" --verify-tag --prerelease --title "Showbase $TAG" --notes "Windows x64, диагностический модуль Счётчик. Установщик без подписи Authenticode. Контрольные суммы и аттестации GitHub приложены к выпуску." release/*
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "A release already exists. Its assets will be preserved."
+          else
+            gh release create "$TAG" --repo "$REPO" --verify-tag --draft --prerelease --title "Showbase $TAG" --notes "Windows x64. Перед публикацией подпишите манифест проверенных файлов офлайн." release/*
+          fi

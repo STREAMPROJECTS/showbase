@@ -98,7 +98,7 @@ export function joinForm() {
 export function home(games: Game[]) {
 	const g = games.find((x) => x.status === "available");
 	return (
-		'<div class="page-title"><div><p class="kicker">ПЛАТФОРМА ИНТЕРАКТИВНЫХ ИГР</p><h1>Обзор</h1></div><span class="version"><i></i> Alpha 0.1</span></div>' +
+		'<div class="page-title"><div><p class="kicker">ПЛАТФОРМА ИНТЕРАКТИВНЫХ ИГР</p><h1>Обзор</h1></div><span class="version"><i></i> Alpha 0.2</span></div>' +
 		(g
 			? '<section class="hero"><img src="' +
 				cover(g) +
@@ -206,7 +206,7 @@ export function auth(register: boolean) {
 export function download(url: string) {
 	return (
 		heading("Скачать клиент") +
-		'<section class="download-panel"><div class="big-mark"><img src="/store-mark.svg" alt=""></div><div><p class="kicker">WINDOWS · ALPHA 0.1</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
+		'<section class="download-panel"><div class="big-mark"><img src="/store-mark.svg" alt=""></div><div><p class="kicker">WINDOWS · ALPHA 0.2</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
 		(url
 			? '<a class="button primary" href="' +
 				html(url) +

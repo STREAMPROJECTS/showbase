@@ -18,6 +18,10 @@ Sequential gates, not calendar promises. Each stage ends with working artifacts,
 
 While work is local-only, complete the direct game transport and recovery checks without activating external services. Once authorized, prioritize an approved public HTTPS/WSS stand and the same-room test from a real home ISP and a separate mobile network. Collect RTT, reconnect evidence, privacy observations and relay traffic. The public connectivity result and stable local runtime are gates before the Lotomal port.
 
+## Showbase Alpha 0.2 — публичный пилот
+
+Публичные витрина, репозиторий, управляемые аккаунты и отдельный WSS-транспорт проходят собственную приёмку. Для открытия массовой регистрации требуется проверенная доставка писем. До переноса Lotomal необходим подтверждённый полевой раунд с домашнего Host и телефона другого провайдера. [Архитектура и сценарий испытания](adr/0008-public-infrastructure.md)
+
 ## Showbase Alpha 0.1 — пользовательский срез этапа 3
 
 Этап 2b принят на локальном стенде. По запросу владельца витрина, аккаунты и библиотека из продуктового этапа развиваются параллельно с Windows-клиентом и сетевыми испытаниями. Готовность фиксируется для конкретного способа запуска.

@@ -25,7 +25,7 @@ const hash = (path) =>
 install();
 const version = join(
 	root,
-	readdirSync(root).find((file) => file.startsWith("0.1.0-")),
+	readdirSync(root).find((file) => file.startsWith("0.2.0-")),
 );
 const node = join(version, "runtime", "node.exe");
 const js = join(version, "runtime", "supervisor.mjs");

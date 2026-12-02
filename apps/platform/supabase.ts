@@ -221,6 +221,41 @@ export class SupabasePlatform implements PlatformStore {
 		if (!user) throw new PlatformError(401, "Войдите в аккаунт.");
 		return user;
 	}
+	async manageDevice(
+		input: { code: string; device: string; revoke: boolean },
+		ctx: Context,
+	) {
+		await this.requireUser(ctx);
+		const ok = await this.call(
+			"/rest/v1/rpc/sb_manage_device",
+			"POST",
+			{ p_code: input.code, p_device: input.device, p_revoke: input.revoke },
+			ctx.tokens.access,
+		);
+		if (ok !== true)
+			throw new PlatformError(409, "Устройство не зарегистрировано.");
+		if (input.revoke && process.env.SHOWBASE_REVOCATION_KEY) {
+			const control = new URL(
+				"/control/revoke",
+				process.env.SHOWBASE_PILOT_DIRECTORY,
+			);
+			control.searchParams.set("room", input.code);
+			const closed = await this.request(control, {
+				method: "POST",
+				redirect: "error",
+				signal: AbortSignal.timeout(5000),
+				headers: {
+					Authorization: "Bearer " + process.env.SHOWBASE_REVOCATION_KEY,
+				},
+			});
+			if (!closed.ok)
+				throw new PlatformError(
+					503,
+					"Доступ отозван. Подтверждение отключения ожидается.",
+				);
+		}
+		return { revoked: input.revoke };
+	}
 	async rename(name: string, ctx: Context) {
 		const user = await this.requireUser(ctx);
 		await this.call(

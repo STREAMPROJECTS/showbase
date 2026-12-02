@@ -54,6 +54,8 @@ run(csc, [
 	"/r:System.Net.Http.dll",
 	`/out:${join(payload, "ShowbaseHost.exe")}`,
 	resolve("apps/desktop/Host.cs"),
+	resolve("apps/desktop/Updates.cs"),
+	`/resource:${resolve("apps/desktop/assets/release-public.xml")},release-public.xml`,
 ]);
 const copy = (from, to) => {
 	mkdirSync(dirname(to), { recursive: true });
