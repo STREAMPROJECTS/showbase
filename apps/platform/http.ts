@@ -163,14 +163,17 @@ export function createPlatform(options: Options) {
 				} else if (req.method === "POST") {
 					if (req.headers.origin !== endpoint.origin)
 						throw new PlatformError(403, "Недопустимый источник запроса.");
+					// Vercel can release the request socket once the body has been read.
+					const peer = req.socket?.remoteAddress ?? "unknown";
 					if (["/api/login", "/api/register", "/api/confirm"].includes(path))
-						limit(req.socket.remoteAddress ?? "local");
+						limit(peer);
+					if (path === "/api/device" || path === "/api/resolve")
+						limit(`${path}:${peer}`);
 					const data = await body(req);
 					switch (path) {
 						case "/api/device": {
 							if (!(store instanceof SupabasePlatform))
 								throw new PlatformError(404, "Выберите публичный режим.");
-							limit(`device:${req.socket.remoteAddress ?? "local"}`);
 							const args = validate(
 								z.strictObject({
 									code: z.string().regex(/^[A-F0-9]{8}$/),
@@ -184,7 +187,6 @@ export function createPlatform(options: Options) {
 							break;
 						}
 						case "/api/resolve": {
-							limit(`resolve:${req.socket.remoteAddress ?? "local"}`);
 							const { code } = validate(
 								z.strictObject({ code: z.string().regex(/^[A-F0-9]{8}$/) }),
 								data,
