@@ -1,4 +1,5 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
+import deployment from "./deployment.json" with { type: "json" };
 import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -23,6 +24,7 @@ const bundle = process.cwd(),
 	profile = resolve(
 		process.env.SHOWBASE_PROFILE ||
 			join(process.env.LOCALAPPDATA, "Showbase", "Alpha"),
+		deployment.scope,
 	);
 const publicFile = join(profile, "public-lobby.json"),
 	routeFile = join(profile, "join-route.json"),
@@ -104,8 +106,7 @@ function remove() {
 		if (existsSync(file)) unlinkSync(file);
 	}
 }
-const publicSite = "https://showbase-swart.vercel.app";
-const publicRelay = "wss://showbase-relay.showbase-streamprojects.workers.dev";
+const { site: publicSite, relay: publicRelay } = deployment;
 let publicRoom = false,
 	pairingId = "";
 let allowGuests = true,

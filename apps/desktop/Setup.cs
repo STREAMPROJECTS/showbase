@@ -19,7 +19,7 @@ namespace Showbase.Setup
         string executable;
         public SetupForm()
         {
-            Text = "Установка Showbase Host";
+            Text = "Установка Showbase Host" + (Showbase.ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
             ClientSize = new Size(560, 278);
             MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -30,7 +30,7 @@ namespace Showbase.Setup
             Controls.Add(new Label { Text = "▰   SHOWBASE", Left = 28, Top = 22, Width = 500, Height = 34, ForeColor = Color.FromArgb(194, 249, 114), Font = new Font("Segoe UI", 15, FontStyle.Bold) });
             Controls.Add(new Label { Text = "Showbase Host", Left = 26, Top = 68, Width = 500, Height = 48, Font = new Font("Segoe UI", 24, FontStyle.Bold) });
             status.SetBounds(29, 129, 504, 66);
-            status.Text = "Alpha " + Showbase.ReleaseInfo.Version + " для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
+            status.Text = (Showbase.ReleaseInfo.Scope.Length == 0 ? "Alpha " : "Preview " + Showbase.ReleaseInfo.Site + " · ") + Showbase.ReleaseInfo.Version + " для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
             Controls.Add(status);
             install.SetBounds(29, 209, 205, 42);
             install.Text = "Установить";
@@ -49,7 +49,7 @@ namespace Showbase.Setup
                 }
 
                 System.Threading.Mutex openHost;
-                if (System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha", out openHost)) {
+                if (System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + Showbase.ReleaseInfo.Scope, out openHost)) {
                     openHost.Dispose();
                     status.Text = "Завершите игру и закройте Showbase Host перед установкой.";
                     return;
@@ -85,7 +85,7 @@ namespace Showbase.Setup
         {
             var test = Environment.GetEnvironmentVariable("SHOWBASE_INSTALL_TEST_ROOT");
             var root = test ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Showbase Alpha");
-            root = Path.GetFullPath(root);
+            root = Path.GetFullPath(Path.Combine(root, Showbase.ReleaseInfo.Scope));
             Directory.CreateDirectory(root);
             var assembly = Assembly.GetExecutingAssembly();
             string build;
@@ -147,7 +147,7 @@ namespace Showbase.Setup
             {
                 Type wsh = Type.GetTypeFromProgID("WScript.Shell");
                 dynamic shell = Activator.CreateInstance(wsh);
-                string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Showbase Host.lnk");
+                string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Showbase Host" + (Showbase.ReleaseInfo.Scope.Length == 0 ? "" : " " + Showbase.ReleaseInfo.Scope) + ".lnk");
                 dynamic link = shell.CreateShortcut(shortcut);
                 link.TargetPath = executable;
                 link.WorkingDirectory = version;

@@ -1,3 +1,4 @@
+import { desktopDeployment } from "../dist/apps/desktop/deployment.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -16,6 +17,7 @@ import { dirname, join, resolve } from "node:path";
 
 if (process.platform !== "win32" || process.arch !== "x64")
 	throw Error("Windows x64 build required");
+const deployment = desktopDeployment(process.argv.slice(2));
 const out = resolve("artifacts"),
 	work = resolve("dist", "desktop-build");
 mkdirSync(work, { recursive: true });
@@ -42,7 +44,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version))
 const buildInfo = join(stage, "ReleaseInfo.cs");
 writeFileSync(
 	buildInfo,
-	`[assembly: System.Reflection.AssemblyVersion("${version}.0")]\nnamespace Showbase { internal static class ReleaseInfo { internal const string Version = "${version}"; } }\n`,
+	`[assembly: System.Reflection.AssemblyVersion("${version}.0")]\nnamespace Showbase { internal static class ReleaseInfo { internal const string Version = "${version}"; internal const string Site = "${deployment.site}"; internal const string Scope = "${deployment.scope}"; } }\n`,
 );
 const base = [
 	"/r:System.Security.dll",
@@ -106,6 +108,7 @@ for (const path of [
 const { assets } = await import("../dist/apps/web/assets.js");
 for (const [file] of assets.values())
 	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
+writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);
 function dep(name, baseReq = req) {
@@ -192,7 +195,12 @@ const compress =
 process.env.SHOWBASE_BUILD_INPUT = payload;
 process.env.SHOWBASE_BUILD_OUTPUT = zip;
 run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", compress]);
-const installer = join(out, "Showbase-Alpha-Setup.exe");
+const installer = join(
+	out,
+	deployment.scope
+		? `Showbase-${deployment.scope}-Setup.exe`
+		: "Showbase-Alpha-Setup.exe",
+);
 run(csc, [
 	...base,
 	"/r:System.IO.Compression.dll",

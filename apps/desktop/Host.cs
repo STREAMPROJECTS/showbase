@@ -20,7 +20,7 @@ namespace Showbase
 {
     static class Profile
     {
-        public static readonly string Root = Path.GetFullPath(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Showbase", "Alpha"));
+        public static readonly string Root = Path.GetFullPath(Path.Combine(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Showbase", "Alpha"), ReleaseInfo.Scope));
         public static string Hash(string value)
         {
             using (var sha = SHA256.Create())
@@ -37,7 +37,7 @@ namespace Showbase
         {
             SetProcessDPIAware();
             bool first;
-            using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha" + (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) ? "" : "." + Profile.Hash(Profile.Root.ToUpperInvariant())), out first))
+            using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha" + ReleaseInfo.Scope + (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) ? "" : "." + Profile.Hash(Profile.Root.ToUpperInvariant())), out first))
             {
                 if (!first)
                 {
@@ -238,7 +238,7 @@ namespace Showbase
             Interval = 30000
         };
         Dictionary<string, object>[] streams = new Dictionary<string, object>[0];
-        const string PublicSite = "https://showbase-swart.vercel.app";
+        const string PublicSite = ReleaseInfo.Site;
         bool cloudAccount;
         static bool LocalAuthFixture
         {
@@ -292,7 +292,7 @@ namespace Showbase
         readonly Queue<string> events = new Queue<string>();
         public HostWindow()
         {
-            Text = "Showbase Host · " + Updates.Current;
+            Text = "Showbase Host · " + Updates.Current + (ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
             Name = "ShowbaseHost";
             AccessibleName = "Showbase Host";
             StartPosition = FormStartPosition.CenterScreen;
@@ -1042,6 +1042,12 @@ namespace Showbase
             else if (tab == "downloads")
             {
                 Head("Загрузки", "");
+                if (ReleaseInfo.Scope.Length != 0)
+                {
+                    Line("Preview · " + PublicSite, 15, 43, Ink, true);
+                    Line("Следующую тестовую сборку устанавливает организатор.", 11, 38, Muted);
+                    return;
+                }
                 Line("Showbase Host", 18, 43, Ink, true);
                 Line("Установлена версия " + Updates.Current, 12, 33, Muted);
                 Line(updating ? updateStatus : "Активных загрузок нет", 14, 44, Lilac, true);
@@ -1196,7 +1202,7 @@ namespace Showbase
                 Text = "Открывать Host при входе в Windows",
                 Width = Span,
                 Height = D(36),
-                Enabled = String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE"))
+                Enabled = ReleaseInfo.Scope.Length == 0 && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE"))
             };
             try
             {

@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Executable)
+param([Parameter(Mandatory=$true)][string]$Executable, [string]$ExpectedSite, [string]$ExpectedRelay)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Web.Extensions,System.Security
 $env:SHOWBASE_PROFILE=Join-Path (Resolve-Path dist).Path ('native-session-test-'+[guid]::NewGuid().ToString('N'))
@@ -30,7 +30,16 @@ $a=$nonce.Invoke($null,@());$b=$nonce.Invoke($null,@())
 if($a -ceq $b -or $a -cnotmatch '^[A-Za-z0-9_-]{43}$'){throw 'Invalid challenge material'}
 # Test the actual on-disk credential path with synthetic cookies. No web request or form is created.
 $window=[Runtime.Serialization.FormatterServices]::GetUninitializedObject($type)
-$uri=[Uri]$type.GetField('PublicSite',$static).GetValue($null)
+$uri=[Uri]$type.GetField('PublicSite',$static).GetRawConstantValue()
+$deployment=Get-Content -Raw -LiteralPath (Join-Path (Split-Path $Executable) 'runtime/deployment.json') | ConvertFrom-Json
+if($deployment.site -cne $uri.GetLeftPart([UriPartial]::Authority)){throw 'Native and supervisor origins differ'}
+if($ExpectedSite -and $deployment.site -cne $ExpectedSite){throw 'Unexpected compiled site'}
+if($ExpectedRelay -and $deployment.relay -cne $ExpectedRelay){throw 'Unexpected packaged relay'}
+$require=$type.GetMethod('RequirePlatform',$flags)
+[void]$require.Invoke($window,@($uri))
+$rejected=$false
+try { [void]$require.Invoke($window,@([Uri]'https://untrusted-fixture.invalid')) } catch [Management.Automation.MethodInvocationException] { $rejected=$true }
+if(!$rejected){throw 'Native Host accepts an origin outside the selected deployment'}
 $hash=[Security.Cryptography.SHA256]::Create()
 try {$fingerprint=([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($uri.GetLeftPart([UriPartial]::Authority))))).Replace('-','').ToLowerInvariant().Substring(0,12)}
 finally {$hash.Dispose()}
@@ -43,7 +52,9 @@ $type.GetField('sessionOrigin',$flags).SetValue($window,$uri)
 $type.GetField('json',$flags).SetValue($window,[Web.Script.Serialization.JavaScriptSerializer]::new())
 $save=$type.GetMethod('PersistSession',$flags)
 [void]$save.Invoke($window,@())
-$file=Get-ChildItem -LiteralPath $env:SHOWBASE_PROFILE -Filter '*.bin'
+$root=$assembly.GetType('Showbase.Profile',$true).GetField('Root').GetValue($null)
+if($deployment.scope -and (Split-Path -Leaf $root) -cne $deployment.scope){throw 'Preview profile shares production storage'}
+$file=Get-ChildItem -LiteralPath $root -Filter '*.bin'
 if(@($file).Count -ne 1){throw 'Encrypted session not written'}
 $data=[IO.File]::ReadAllBytes($file.FullName)
 if([Text.Encoding]::UTF8.GetString($data).Contains($cookie.Value)){throw 'Cookie written in clear'}
