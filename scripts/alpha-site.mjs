@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { catalog } from "../dist/apps/platform/catalog.js";
 export function releaseUrl(value) {
 	if (!value) return "";
 	const u = new URL(value);
@@ -11,7 +12,7 @@ export function releaseUrl(value) {
 		u.password ||
 		u.hash ||
 		u.search ||
-		!/^\/[\w.-]+\/[\w.-]+\/releases\/download\/[\w.-]+\/[\w.-]+\.exe$/i.test(
+		!/^\/STREAMPROJECTS\/showbase\/releases\/download\/v\d+\.\d+\.\d+\/Showbase-Alpha-Setup\.exe$/i.test(
 			u.pathname,
 		)
 	)
@@ -40,5 +41,24 @@ export async function writePortal(out) {
 		'name="alpha-installer" content=""',
 		`name="alpha-installer" content="${releaseUrl(process.env.SHOWBASE_RELEASE_URL)}"`,
 	);
-	await writeFile(join(out, "index.html"), page);
+	const escapeText = (value) =>
+		value
+			.replaceAll("&", "&amp;")
+			.replaceAll("<", "&lt;")
+			.replaceAll(">", "&gt;");
+	const status = {
+		available: "Доступна",
+		development: "В разработке",
+		soon: "Анонс",
+	};
+	const list = catalog
+		.map(
+			(game) =>
+				`<li><strong>${escapeText(game.title)}</strong> · ${status[game.status]}<p>${escapeText(game.tagline)}</p></li>`,
+		)
+		.join("");
+	await writeFile(
+		join(out, "index.html"),
+		page.replace("<!-- published-games -->", list),
+	);
 }

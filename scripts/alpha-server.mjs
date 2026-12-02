@@ -99,7 +99,7 @@ const server = createServer(
 			if (path === "/" || path === "/index.html") {
 				res.setHeader(
 					"Content-Security-Policy",
-					"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+					"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://static-cdn.jtvnw.net; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 				);
 				const page = template
 					.replace(
