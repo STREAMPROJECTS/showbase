@@ -109,7 +109,8 @@ function connect() {
 	const remote = new Set<string>();
 	const watch = setInterval(() => {
 		if (Date.now() - lastContact > 15000) ws.terminate();
-		else if (routed && ws.readyState === WebSocket.OPEN) ws.ping();
+		else if (routed && registered && ws.readyState === WebSocket.OPEN)
+			ws.send("showbase:keepalive");
 	}, 5000);
 	function send(frame: unknown) {
 		if (ws.readyState !== WebSocket.OPEN) return;
@@ -139,7 +140,12 @@ function connect() {
 	});
 	ws.on("message", (raw) => {
 		try {
-			const obj = JSON.parse(raw.toString());
+			const frame = raw.toString();
+			if (routed && registered && frame === "showbase:alive") {
+				lastContact = Date.now();
+				return;
+			}
+			const obj = JSON.parse(frame);
 			if (obj?.type === "reject" && !registered) {
 				const code = ["UNAUTHENTICATED", "ROOM_RESERVED", "HOST_BUSY"].includes(
 					obj.code,

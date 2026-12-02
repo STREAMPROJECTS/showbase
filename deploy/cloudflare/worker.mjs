@@ -107,6 +107,9 @@ export class PilotRoom {
 		this.ctx = ctx;
 		this.env = env;
 		this.pending = new Map();
+		ctx.setWebSocketAutoResponse(
+			new WebSocketRequestResponsePair("showbase:keepalive", "showbase:alive"),
+		);
 	}
 	currentHost() {
 		return this.ctx
@@ -133,6 +136,12 @@ export class PilotRoom {
 		const host = this.currentHost();
 		if (!host) return;
 		try {
+			const s = host.deserializeAttachment();
+			const last =
+				this.ctx.getWebSocketAutoResponseTimestamp(host)?.getTime() ??
+				s.connectedAt ??
+				0;
+			if (Date.now() - last > 20000) throw Error("Host heartbeat expired");
 			await this.refresh(
 				host,
 				host.deserializeAttachment().game ? "publish" : "check",
@@ -207,7 +216,27 @@ export class PilotRoom {
 						!(await gateway(this.env, s.room, s.fingerprint))
 					)
 						reject("UNAUTHENTICATED");
-					if (this.currentHost()) reject("HOST_BUSY");
+					const previous = this.currentHost();
+					if (previous) {
+						const prior = previous.deserializeAttachment();
+						const last =
+							this.ctx.getWebSocketAutoResponseTimestamp(previous)?.getTime() ??
+							prior.connectedAt ??
+							0;
+						if (Date.now() - last < 20000) reject("HOST_BUSY");
+						previous.close(4003, "HOST_OFFLINE");
+						this.webSocketClose(previous);
+						if (prior.game)
+							await gateway(
+								this.env,
+								prior.room,
+								prior.fingerprint,
+								prior.peer,
+								"close",
+								null,
+							);
+					}
+					s.connectedAt = Date.now();
 					s.mode = reg.transport || "protected";
 					s.game = reg.listing?.gameId;
 					s.validUntil = Date.now() + 20000;
