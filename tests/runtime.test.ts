@@ -202,6 +202,29 @@ describe("room transactions and projections", () => {
 		).toThrow("FORBIDDEN");
 		expect(f.room.apply(owner, f.cmd("finish", 1)).revision).toBe(2);
 	});
+	it("retains the last receipt and refuses fresh commands after the revision limit", () => {
+		const f = fixture();
+		const playerRequest = f.join("player");
+		const player = f.room.attach(playerRequest);
+		const owner = f.room.attach(f.join("owner"));
+		f.room.apply(owner, f.cmd("start", 0));
+		f.room.db.exec("UPDATE room SET revision=99999 WHERE id=1");
+		const last = f.cmd("increment", 99999);
+		expect(f.room.apply(player, last)).toEqual({
+			revision: 100000,
+			changed: true,
+		});
+		f.restart();
+		const restored = f.room.attach({ ...playerRequest, resume: true });
+		expect(f.room.apply(restored, last)).toEqual({
+			revision: 100000,
+			changed: false,
+		});
+		expect(() => f.room.apply(restored, f.cmd("increment", 100000))).toThrow(
+			"ROOM_LIMIT",
+		);
+		expect(f.room.snapshot(restored).view.score).toBe(1);
+	});
 	it("atomic rollback on storage failure leaves command retryable", () => {
 		const f = fixture(),
 			owner = f.room.attach(f.join("owner")),

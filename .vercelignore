@@ -15,5 +15,9 @@ test-results/
 .env.*
 .dev.vars*
 *.dpapi
+**/session-https-*.bin
+showbase-night/
+docs/AUDIT-0.3.md
+docs/NIGHT_SHIFT.md
 tests/
 docs/LOTOMAL_AUDIT.md

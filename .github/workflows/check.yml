@@ -6,8 +6,10 @@ jobs:
   local-slice:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24.13.1
       - run: npm install --global pnpm@11.15.1
@@ -21,5 +23,17 @@ jobs:
       - run: pnpm run e2e
       - run: pnpm run build:desktop
       - run: node scripts/desktop-repair-test.mjs
+      - name: Verify the installed native callback and DPAPI persistence
+        shell: powershell
+        run: |
+          $installTask = Get-ChildItem -LiteralPath dist -Filter 'desktop-repair-*' -Directory | Sort-Object CreationTime -Descending | Select-Object -First 1
+          if (!$installTask) { throw 'Repair validation directory missing' }
+          $hostTask = Get-ChildItem -LiteralPath $installTask.FullName -Filter ShowbaseHost.exe -Recurse -File | Select-Object -First 1
+          if (!$hostTask) { throw 'Installed client missing' }
+          & ./scripts/desktop-handoff-test.ps1 -Executable $hostTask.FullName -ExpectedSite https://showbase-swart.vercel.app -ExpectedRelay wss://showbase-relay.showbase-streamprojects.workers.dev
       - run: pnpm run alpha:test
       - run: pnpm run test:signaling
+      - run: New-Item -ItemType Directory -Force test-results/turn-tools
+      - run: go build -mod=readonly -o ../../../test-results/turn-tools/loopback-turn.exe .
+        working-directory: tests/fixtures/turn
+      - run: pnpm run test:turn

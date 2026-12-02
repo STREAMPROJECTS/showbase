@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 
+const releaseVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
 const installer = resolve("artifacts/Showbase-Alpha-Setup.exe");
 const root = mkdtempSync(resolve("dist", "desktop-repair-"));
 function install() {
@@ -25,7 +26,7 @@ const hash = (path) =>
 install();
 const version = join(
 	root,
-	readdirSync(root).find((file) => file.startsWith("0.2.0-")),
+	readdirSync(root).find((file) => file.startsWith(`${releaseVersion}-`)),
 );
 const node = join(version, "runtime", "node.exe");
 const js = join(version, "runtime", "supervisor.mjs");

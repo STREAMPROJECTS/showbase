@@ -8,10 +8,10 @@ jobs:
   package:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.13.1'
       - run: npm install --global pnpm@11.15.1
@@ -23,10 +23,10 @@ jobs:
       - run: pnpm run build:desktop
       - run: node scripts/desktop-repair-test.mjs
       - run: node scripts/release-files.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: showbase-windows
-          path: artifacts/releases/*
+          path: artifacts/releases/${{ github.ref_name }}/*
           if-no-files-found: error
   publish:
     needs: package
@@ -36,11 +36,11 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: showbase-windows
           path: release
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: release/*
       - env:

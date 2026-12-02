@@ -19,4 +19,6 @@ artifacts/*.msi
 !.env.example
 .dev.vars*
 *.dpapi
+session-https-*.bin
+showbase-night/
 artifacts/releases/

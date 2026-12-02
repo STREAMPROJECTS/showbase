@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-const out = "artifacts/releases";
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+const out = join("artifacts", "releases", `v${version}`);
 if (
 	process.env.GITHUB_REF_TYPE === "tag" &&
 	process.env.GITHUB_REF_NAME !== "v" + version

@@ -7,6 +7,9 @@ import { PeerConnection, cleanup } from "node-datachannel";
 import { stand, sleep } from "../tests/stand.mjs";
 import { readReply } from "../dist/apps/web/frames.js";
 
+const intervalMs = Number(process.env.SHOWBASE_LOAD_INTERVAL_MS ?? 500);
+if (!Number.isInteger(intervalMs) || intervalMs < 100 || intervalMs > 2000)
+	throw Error("Expected a local sample interval of 100–2000ms");
 async function run() {
 	const s = await stand({
 		SHOWBASE_TRANSPORT: "direct-only",
@@ -133,6 +136,8 @@ async function run() {
 		}
 		for (const n of [100, 500, 1000]) {
 			const setup = await relay.stats();
+			const previousCount = users.length;
+			const setupStart = performance.now();
 			while (users.length < n) {
 				if (freemem() < 2 * 1024 ** 3)
 					throw Error("Insufficient free memory for next batch");
@@ -141,9 +146,10 @@ async function run() {
 						Array.from({ length: Math.min(8, n - users.length) }, player),
 					)),
 				);
-				// Stay below the production upgrade limit, including host registration.
+				// Pace the loopback run so that negotiations can complete between batches.
 				await sleep(300);
 			}
+			const setupSeconds = (performance.now() - setupStart) / 1000;
 			const baseline = await h.stats(),
 				central = await relay.stats(),
 				start = performance.now(),
@@ -190,7 +196,9 @@ async function run() {
 						}),
 				);
 				rss = Math.max(rss, (await h.stats()).rss);
-				await sleep(Math.max(0, start + (t + 1) * 500 - performance.now()));
+				await sleep(
+					Math.max(0, start + (t + 1) * intervalMs - performance.now()),
+				);
 			}
 			const end = await h.stats(),
 				other = await relay.stats(),
@@ -204,6 +212,10 @@ async function run() {
 					cpu: cpus()[0].model,
 					n,
 					ms,
+					intervalMs,
+					admitted: n - previousCount,
+					admissionsPerSecond: (n - previousCount) / setupSeconds,
+					controlSockets: central.sockets,
 					deliveries: lag.length,
 					deltas: changes,
 					p50: percent(lag, 0.5),
