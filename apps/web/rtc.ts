@@ -1,0 +1,146 @@
+// Signaling uses the authenticated room WebSocket. Game frames use the ordered DC.
+export class BrowserChannel {
+	private pc?: RTCPeerConnection;
+	private dc?: RTCDataChannel;
+	private ended = false;
+	path = "relay";
+	constructor(
+		private ws: WebSocket,
+		private receive: (text: string) => void,
+	) {}
+	async answer(
+		sdp: string,
+		stun?: string,
+		rendezvous?: string,
+		turn?: unknown,
+	) {
+		try {
+			if (
+				this.pc ||
+				(rendezvous !== undefined &&
+					(typeof rendezvous !== "string" ||
+						!/^[a-f0-9]{64}$/.test(rendezvous))) ||
+				sdp.length > 12000 ||
+				(stun && !/^stun:[a-z0-9.-]+:\d+$/i.test(stun))
+			)
+				throw Error();
+			const servers: RTCIceServer[] = stun ? [{ urls: stun }] : [];
+			let relayOnly = false;
+			if (turn !== undefined) {
+				if (
+					typeof turn !== "object" ||
+					!turn ||
+					!("urls" in turn) ||
+					typeof turn.urls !== "string" ||
+					!/^turn:[a-z0-9.-]+:[0-9]{1,5}\?transport=udp$/i.test(turn.urls) ||
+					!("username" in turn) ||
+					typeof turn.username !== "string" ||
+					turn.username.length > 128 ||
+					!("credential" in turn) ||
+					typeof turn.credential !== "string" ||
+					turn.credential.length > 128 ||
+					!("only" in turn) ||
+					typeof turn.only !== "boolean"
+				)
+					throw Error();
+				servers.push({
+					urls: turn.urls,
+					username: turn.username,
+					credential: turn.credential,
+				});
+				relayOnly = turn.only;
+			}
+			const pc = new RTCPeerConnection({
+				iceServers: servers,
+				iceTransportPolicy: relayOnly ? "relay" : "all",
+			});
+			this.pc = pc;
+			pc.ondatachannel = (e) => {
+				const dc = e.channel;
+				if (
+					this.dc ||
+					dc.label !== "showbase-v1" ||
+					!dc.ordered ||
+					dc.maxPacketLifeTime !== null ||
+					dc.maxRetransmits !== null
+				) {
+					this.fail();
+					return;
+				}
+				this.dc = dc;
+				dc.onmessage = (m) => {
+					if (typeof m.data !== "string" || m.data.length > 16384) {
+						this.fail();
+						return;
+					}
+					this.receive(m.data);
+				};
+				dc.onclose = () => this.fail();
+				dc.onerror = () => this.fail();
+			};
+			pc.onconnectionstatechange = () => {
+				if (
+					pc.connectionState === "failed" ||
+					pc.connectionState === "disconnected"
+				)
+					this.fail();
+			};
+			await pc.setRemoteDescription({ type: "offer", sdp });
+			await pc.setLocalDescription(await pc.createAnswer());
+			const submit = () => {
+				if (this.ended || pc.iceGatheringState !== "complete") return;
+				pc.onicegatheringstatechange = null;
+				const body = JSON.stringify({
+					v: 1,
+					type: "signal",
+					answer: pc.localDescription?.sdp,
+				});
+				if (rendezvous) {
+					const url = new URL("/api/rendezvous/answer", this.ws.url);
+					url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+					void fetch(url, {
+						method: "POST",
+						redirect: "error",
+						credentials: "omit",
+						referrerPolicy: "no-referrer",
+						headers: {
+							"Content-Type": "application/json",
+							Authorization: `Bearer ${rendezvous}`,
+						},
+						body,
+						signal: AbortSignal.timeout(5000),
+					}).catch(() => {});
+					// The existing host negotiation deadline decides recovery. An HTTP reply
+					// can be lost after the host has already accepted the answer.
+				} else this.ws.send(body);
+			};
+			pc.onicegatheringstatechange = submit;
+			submit();
+		} catch {
+			this.fail();
+		}
+	}
+	send(text: string) {
+		if (this.dc?.readyState !== "open") return false;
+		if (this.dc.bufferedAmount > 262144) {
+			this.fail();
+			return true;
+		}
+		try {
+			this.dc.send(text);
+		} catch {
+			this.fail();
+		}
+		return true;
+	}
+	private fail() {
+		if (this.ended) return;
+		this.close();
+		if (this.ws.readyState === WebSocket.OPEN)
+			this.ws.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+	}
+	close() {
+		this.ended = true;
+		this.pc?.close();
+	}
+}

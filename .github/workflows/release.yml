@@ -1,0 +1,50 @@
+name: Windows release
+on:
+  push:
+    tags: ['v[0-9]*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.1'
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm run build:site
+      - run: pnpm run build:desktop
+      - run: node scripts/desktop-repair-test.mjs
+      - run: node scripts/release-files.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: showbase-windows
+          path: artifacts/releases/*
+          if-no-files-found: error
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: showbase-windows
+          path: release
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: release/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$REPO" --verify-tag --prerelease --title "Showbase $TAG" --notes "Windows x64, диагностический модуль Счётчик. Установщик без подписи Authenticode. Контрольные суммы и аттестации GitHub приложены к выпуску." release/*

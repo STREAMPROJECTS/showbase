@@ -1,0 +1,163 @@
+// No published ports or network. Verifies the migration and grants against real PostgreSQL.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+
+const name = `showbase-rls-${randomUUID()}`;
+const image = process.env.SHOWBASE_TEST_POSTGRES_IMAGE ?? "postgres:17";
+function docker(args, options = {}) {
+	return spawnSync("docker", args, {
+		encoding: "utf8",
+		windowsHide: true,
+		timeout: 30000,
+		...options,
+	});
+}
+function sql(statement) {
+	const r = docker(
+		[
+			"exec",
+			"-i",
+			name,
+			"psql",
+			"-X",
+			"-qAt",
+			"-v",
+			"ON_ERROR_STOP=1",
+			"-U",
+			"postgres",
+		],
+		{ input: statement },
+	);
+	if (r.status !== 0) throw Error(`psql: ${r.stderr}`);
+	return r.stdout.trim();
+}
+function as(role, user, statement) {
+	assert.ok(["anon", "authenticated"].includes(role));
+	return sql(
+		`set role ${role}; set request.jwt.claim.sub='${user}'; ${statement}`,
+	);
+}
+const boot = docker([
+	"run",
+	"--pull=never",
+	"--rm",
+	"-d",
+	"--network",
+	"none",
+	"--name",
+	name,
+	"-e",
+	"POSTGRES_HOST_AUTH_METHOD=trust",
+	image,
+]);
+assert.equal(boot.status, 0, boot.stderr);
+try {
+	for (let i = 0; ; i++) {
+		if (docker(["exec", name, "pg_isready", "-U", "postgres"]).status === 0)
+			break;
+		if (i >= 60) throw Error("PostgreSQL failed to start");
+		await delay(250);
+	}
+	sql(
+		"create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key, raw_user_meta_data jsonb); create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to anon,authenticated;",
+	);
+	sql(
+		await readFile(
+			new URL("../apps/platform/schema.sql", import.meta.url),
+			"utf8",
+		),
+	);
+	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs"], {
+		encoding: "utf8",
+	});
+	assert.equal(seed.status, 0);
+	sql(seed.stdout);
+	sql(seed.stdout);
+	const alice = randomUUID(),
+		bob = randomUUID(),
+		a = "1".repeat(64),
+		b = "2".repeat(64);
+	sql(`insert into auth.users values('${alice}','{"name":"Alice"}'),('${bob}','{"name":"Bob"}');
+ insert into sb_devices values('${a}','${alice}',false),('${b}','${bob}',false);
+ insert into sb_room_presence values ('ABAB1234','${a}','showbase.test-game','Открытая',true,now()+interval '30 seconds'),('BBBB1234','${b}','showbase.test-game','Закрытая',false,now()+interval '30 seconds');`);
+	assert.equal(as("anon", "", "select count(*) from sb_catalog"), "3");
+	assert.equal(as("anon", "", "select code from sb_lobbies"), "ABAB1234");
+	assert.throws(
+		() => as("anon", "", "select * from sb_devices"),
+		/permission denied/,
+	);
+	assert.throws(
+		() => as("authenticated", alice, "update sb_devices set revoked=false"),
+		/permission denied/,
+	);
+	assert.throws(
+		() => as("anon", "", "select * from sb_profiles"),
+		/permission denied/,
+	);
+	assert.equal(
+		as("authenticated", alice, "select name from sb_profiles"),
+		"Alice",
+	);
+	as(
+		"authenticated",
+		alice,
+		`insert into sb_library values('${alice}','showbase.test-game')`,
+	);
+	assert.throws(
+		() =>
+			as(
+				"authenticated",
+				alice,
+				`insert into sb_library values('${bob}','showbase.test-game')`,
+			),
+		/row-level security/,
+	);
+	assert.throws(
+		() =>
+			as(
+				"authenticated",
+				alice,
+				`insert into sb_library values('${alice}','lotomal')`,
+			),
+		/row-level security/,
+	);
+	sql("update sb_catalog set free=false where id='showbase.test-game'");
+	assert.throws(
+		() =>
+			as(
+				"authenticated",
+				bob,
+				`insert into sb_library values('${bob}','showbase.test-game')`,
+			),
+		/row-level security/,
+	);
+	assert.equal(
+		as("authenticated", bob, "select count(*) from sb_library"),
+		"0",
+	);
+	as(
+		"authenticated",
+		bob,
+		`update sb_profiles set name='changed' where id='${alice}'`,
+	);
+	assert.equal(
+		as("authenticated", alice, "select name from sb_profiles"),
+		"Alice",
+	);
+	sql("update sb_devices set revoked=true");
+	assert.equal(as("anon", "", "select count(*) from sb_lobbies"), "0");
+	sql(
+		"update sb_devices set revoked=false; update sb_room_presence set expires_at=now()-interval '1 second'",
+	);
+	assert.equal(as("anon", "", "select count(*) from sb_lobbies"), "0");
+	console.log(
+		"PASS PostgreSQL 17 schema, grants, account isolation, free library claims, public lease expiry and revocation",
+	);
+} finally {
+	const stopped = docker(["stop", "--time", "1", name]);
+	assert.equal(stopped.status, 0, stopped.stderr);
+}

@@ -1,0 +1,13 @@
+:root {
+	color-scheme: dark;
+	--bg: #101318;
+	--rail: #14191d;
+	--panel: #191f24;
+	--line: #30373b;
+	--ink: #eff1eb;
+	--dim: #a5adae;
+	--accent: #c2f972;
+	--mono: "Cascadia Mono", Consolas, monospace;
+	--font: "Inter", "Segoe UI", Arial, sans-serif;
+	--head: "Bahnschrift", "Inter", "Segoe UI", sans-serif;
+}

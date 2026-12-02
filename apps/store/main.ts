@@ -1,0 +1,574 @@
+import {
+	auth,
+	confirmation,
+	cards,
+	developers,
+	download,
+	empty,
+	gamePage,
+	heading,
+	home,
+	html,
+	icon,
+	joinForm,
+	statusNames,
+	type Game,
+	type Session,
+	type Lobby,
+} from "./view.js";
+const byId = <E extends HTMLElement = HTMLElement>(id: string) =>
+	document.getElementById(id) as E;
+const main = byId("content"),
+	search = byId<HTMLInputElement>("query"),
+	profile = byId<HTMLAnchorElement>("account-link");
+let pendingEmail = "";
+const menuItems = [
+	["home", "Обзор", "home"],
+	["catalog", "Каталог игр", "catalog"],
+	["lobbies", "Лобби", "lobbies"],
+	["library", "Библиотека", "library"],
+	["developers", "Разработчикам", "developers"],
+];
+let games: Game[] = [],
+	session: Session = { user: null, library: [] },
+	epoch = 0;
+let filters = { status: "all", category: "all" },
+	afterLogin = "",
+	initialized = false,
+	screen = "";
+const meta = (name: string) =>
+	document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ??
+	"";
+type JsonRecord = Record<string, unknown>;
+const record = (value: unknown): value is JsonRecord =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+const strings = (row: JsonRecord, keys: string[]) =>
+	keys.every((key) => typeof row[key] === "string");
+const validPort = (port: unknown) =>
+	typeof port === "number" &&
+	Number.isInteger(port) &&
+	port >= 1 &&
+	port <= 65535;
+function catalogData(value: unknown): value is { games: Game[] } {
+	return (
+		record(value) &&
+		Array.isArray(value.games) &&
+		value.games.every(
+			(g: unknown) =>
+				record(g) &&
+				strings(g, [
+					"id",
+					"title",
+					"tagline",
+					"description",
+					"category",
+					"version",
+					"cover",
+					"developer",
+					"players",
+				]) &&
+				typeof g.status === "string" &&
+				Object.hasOwn(statusNames, g.status) &&
+				typeof g.free === "boolean",
+		)
+	);
+}
+function sessionData(value: unknown): value is Session {
+	return (
+		record(value) &&
+		(value.user === null ||
+			(record(value.user) && strings(value.user, ["name", "email", "id"]))) &&
+		Array.isArray(value.library) &&
+		value.library.every((id: unknown) => typeof id === "string") &&
+		(value.message === undefined || typeof value.message === "string")
+	);
+}
+function lobbyList(value: unknown): value is { lobbies: Lobby[] } {
+	return (
+		record(value) &&
+		Array.isArray(value.lobbies) &&
+		value.lobbies.every(
+			(l: unknown) =>
+				record(l) &&
+				strings(l, ["code", "title", "gameId"]) &&
+				(l.port === undefined || validPort(l.port)),
+		)
+	);
+}
+function localRoute(
+	value: unknown,
+): value is { lobby: { code: string; port: number; gameId: string } } {
+	return (
+		record(value) &&
+		record(value.lobby) &&
+		strings(value.lobby, ["code", "gameId"]) &&
+		validPort(value.lobby.port)
+	);
+}
+let catalogError = false,
+	accountError = false;
+class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+	}
+}
+async function request<T>(
+	valid: (value: unknown) => value is T,
+	path: string,
+	payload?: Record<string, unknown>,
+): Promise<T> {
+	const response = await fetch(`/api/${path}`, {
+		method: payload ? "POST" : "GET",
+		...(payload
+			? {
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(payload),
+				}
+			: {}),
+		credentials: "same-origin",
+		cache: "no-store",
+		signal: AbortSignal.timeout(12000),
+	}).catch(() => {
+		throw Error("Связь с платформой прервана. Повторите попытку.");
+	});
+	const data = await response.json().catch(() => null);
+	if (!response.ok || !data)
+		throw new ApiError(
+			response.status,
+			typeof data?.error === "string"
+				? data.error
+				: "Сервис временно недоступен. Повторите попытку.",
+		);
+	if (!valid(data))
+		throw Error("Получен некорректный ответ платформы. Повторите попытку.");
+	return data;
+}
+function announce(text: string) {
+	byId("announcements").textContent = text;
+}
+function route() {
+	const [path, query = ""] = (location.hash.slice(1) || "home").split("?");
+	return { path: path || "home", query: new URLSearchParams(query) };
+}
+function header(path: string) {
+	screen = path;
+	byId("navigation").innerHTML =
+		'<span class="nav-caption">ПЛАТФОРМА</span>' +
+		menuItems
+			.map(
+				([id, label, symbol], i) =>
+					(i === 3 ? '<span class="nav-caption more">ЛИЧНОЕ</span>' : "") +
+					"<a " +
+					(path === id || (id === "catalog" && path.startsWith("game/"))
+						? 'aria-current="page" '
+						: "") +
+					'href="#' +
+					id +
+					'">' +
+					icon(symbol ?? "") +
+					"<span>" +
+					label +
+					"</span></a>",
+			)
+			.join("");
+	profile.href = accountError || session.user ? "#profile" : "#login";
+	profile.innerHTML = `${icon("user")}<span>${html(accountError ? "Аккаунт недоступен" : (session.user?.name ?? "Войти"))}</span>`;
+	byId("sidebar").classList.remove("open");
+	byId("menu").setAttribute("aria-expanded", "false");
+	announce("");
+}
+function catalogPage(term: string) {
+	return (
+		heading("Каталог игр") +
+		'<div class="tools"><div class="chips">' +
+		[["all", "Все игры"], ...Object.entries(statusNames)]
+			.map(
+				([key, label]) =>
+					'<button data-status="' +
+					key +
+					'" aria-pressed="' +
+					(filters.status === key) +
+					'">' +
+					label +
+					"</button>",
+			)
+			.join("") +
+		'</div><label class="genre">Жанр <select id="category"><option value="all">Все жанры</option>' +
+		[...new Set(games.map((g) => g.category))]
+			.map(
+				(c) =>
+					"<option " +
+					(filters.category === c ? "selected" : "") +
+					">" +
+					html(c) +
+					"</option>",
+			)
+			.join("") +
+		'</select></label></div><div id="results">' +
+		results(term) +
+		"</div>"
+	);
+}
+function results(term: string) {
+	const list = games.filter(
+		(g) =>
+			(filters.status === "all" || filters.status === g.status) &&
+			(filters.category === "all" || filters.category === g.category) &&
+			`${g.title} ${g.category}`
+				.toLocaleLowerCase("ru")
+				.includes(term.toLocaleLowerCase("ru")),
+	);
+	return list.length
+		? cards(list)
+		: '<div class="empty"><h2>Игры не найдены</h2><p>Измените запрос или выберите другой фильтр.</p><button id="reset-filter" class="button secondary">Сбросить фильтры</button></div>';
+}
+function player(code: string, port?: number) {
+	const url = new URL(meta("alpha-player") || "/play.html", location.origin);
+	if (
+		port &&
+		location.hostname === "127.0.0.1" &&
+		Number.isInteger(port) &&
+		port >= 1 &&
+		port <= 65535
+	) {
+		url.protocol = "http:";
+		url.host = `127.0.0.1:${port}`;
+		url.pathname = "/";
+	}
+	url.searchParams.set("room", code);
+	return url.href;
+}
+async function loadLobbies(id: number) {
+	try {
+		const { lobbies } = await request(lobbyList, "lobbies");
+		if (id !== epoch) return;
+		byId("live-list").innerHTML = lobbies.length
+			? '<div class="list">' +
+				lobbies
+					.map(
+						(l) =>
+							'<a class="lobby" href="' +
+							html(player(l.code, l.port)) +
+							'"><span class="tile-icon">' +
+							icon("lobbies") +
+							"</span><div><b>" +
+							html(l.title) +
+							"</b><small>" +
+							html(games.find((g) => g.id === l.gameId)?.title) +
+							"</small></div><code>" +
+							html(l.code) +
+							"</code>" +
+							icon("arrow") +
+							"</a>",
+					)
+					.join("") +
+				"</div>"
+			: '<div class="empty"><span>' +
+				icon("lobbies") +
+				"</span><h2>Публичных лобби пока нет</h2><p>Уже получили приглашение? Введите код комнаты выше.</p></div>";
+	} catch {
+		if (id === epoch)
+			byId("live-list").innerHTML =
+				'<div class="notice">Не удалось получить список лобби. <button data-retry>Повторить</button></div>';
+	}
+}
+function render() {
+	const { path, query } = route();
+	if (!initialized) return;
+	const id = ++epoch;
+	header(path);
+	main.setAttribute("aria-busy", "false");
+	if (path !== "catalog") search.value = "";
+	let page = "";
+	if (
+		catalogError &&
+		(["home", "catalog", "library"].includes(path) || path.startsWith("game/"))
+	) {
+		page =
+			'<div class="empty"><h1>Нет связи с платформой</h1><p>Не удалось получить каталог игр.</p><button class="button primary" data-retry>Повторить</button></div>';
+	} else if (accountError && ["profile", "library"].includes(path)) {
+		page =
+			'<div class="empty"><h1>Аккаунт временно недоступен</h1><p>Проверьте связь, чтобы открыть профиль и библиотеку.</p><button class="button primary" data-retry>Повторить</button></div>';
+	} else if (path === "home") page = home(games);
+	else if (path === "catalog") {
+		search.value = query.get("q") ?? "";
+		page = catalogPage(search.value);
+	} else if (path.startsWith("game/")) {
+		const game = games.find((g) => g.id === path.slice(5));
+		page = game
+			? gamePage(game, session)
+			: empty(
+					"Игра не найдена",
+					"Проверьте адрес страницы.",
+					"#catalog",
+					"Открыть каталог",
+				);
+	} else if (path === "lobbies") {
+		page =
+			heading(
+				"Лобби",
+				"Подключитесь по приглашению или выберите публичную комнату.",
+			) +
+			'<div class="panel join-panel">' +
+			joinForm() +
+			'</div><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить ↻</button></div><div id="live-list" aria-live="polite"><p class="notice">Ищем активные комнаты…</p></div>';
+	} else if (path === "library") {
+		const library = games.filter((g) => session.library.includes(g.id));
+		page =
+			heading("Библиотека") +
+			(!session.user
+				? empty(
+						"Войдите в свою библиотеку",
+						"Добавляйте доступные игры с их страниц.",
+						"#login",
+						"Войти",
+					)
+				: library.length
+					? '<div class="section-title"><p>Ваши игры · ' +
+						library.length +
+						'</p><a href="#download">Скачать Host ↗</a></div>' +
+						cards(library)
+					: empty(
+							"Здесь появятся ваши игры",
+							"Откройте страницу доступной игры и добавьте её в библиотеку.",
+							"#catalog",
+							"Открыть каталог",
+						));
+	} else if (path === "profile") {
+		page =
+			heading("Профиль") +
+			(session.user
+				? '<section class="panel narrow"><div class="profile-head"><span class="avatar">' +
+					html(Array.from(session.user.name)[0]) +
+					"</span><div><h2>" +
+					html(session.user.name) +
+					"</h2><p>" +
+					html(session.user.email) +
+					'</p></div></div><form id="profile-form" class="fields"><label>Отображаемое имя<input name="name" required maxlength="40" value="' +
+					html(session.user.name) +
+					'"></label><button class="button secondary">Сохранить имя</button><p class="field-message" role="status"></p></form><button id="logout" class="textlink">Выйти из аккаунта</button></section>'
+				: empty(
+						"Вы ещё не вошли",
+						"Войдите, чтобы изменить имя и открыть библиотеку.",
+						"#login",
+						"Войти",
+						"user",
+					));
+	} else if (path === "confirm") page = confirmation(pendingEmail);
+	else if (path === "login" || path === "register") {
+		if (session.user) {
+			location.replace("#profile");
+			return;
+		}
+		page = auth(path === "register");
+	} else if (path === "developers") page = developers();
+	else if (path === "download") page = download(meta("alpha-installer"));
+	else
+		page = empty(
+			"Страница не найдена",
+			"Проверьте адрес или вернитесь в обзор.",
+			"#home",
+			"Открыть обзор",
+		);
+	main.innerHTML = page;
+	document.title = `${main.querySelector("h1")?.textContent ?? "Обзор"} · Showbase`;
+	if (path === "lobbies") void loadLobbies(id);
+}
+async function start() {
+	const [catalog, account] = await Promise.allSettled([
+		request(catalogData, "catalog"),
+		request(sessionData, "session"),
+	]);
+	catalogError = catalog.status === "rejected";
+	accountError = account.status === "rejected";
+	if (catalog.status === "fulfilled") games = catalog.value.games;
+	if (account.status === "fulfilled") session = account.value;
+	initialized = true;
+	render();
+}
+async function run(
+	action: () => Promise<void>,
+	el?: HTMLButtonElement,
+	form?: HTMLElement,
+) {
+	const msg = form?.querySelector(".field-message");
+	if (el) el.disabled = true;
+	if (msg) msg.textContent = "Подождите…";
+	try {
+		await action();
+	} catch (e) {
+		const text = e instanceof Error ? e.message : "Действие не выполнено";
+		if (msg) msg.textContent = text;
+		else announce(text);
+	} finally {
+		if (el) el.disabled = false;
+	}
+}
+main.addEventListener("click", (e) => {
+	const b = (e.target as Element).closest<HTMLButtonElement>("button");
+	if (!b) return;
+	if (b.hasAttribute("data-retry")) {
+		if (catalogError || accountError || !initialized) void start();
+		else render();
+		return;
+	}
+	if (b.dataset.status) {
+		filters.status = b.dataset.status;
+		render();
+	}
+	if (b.id === "reset-filter") {
+		filters = { status: "all", category: "all" };
+		search.value = "";
+		location.hash = "catalog";
+		render();
+	}
+	if (b.id === "acquire") {
+		if (!session.user) {
+			afterLogin = location.hash;
+			location.hash = "login";
+			return;
+		}
+		void run(async () => {
+			session = await request(sessionData, "library", {
+				gameId: route().path.slice(5),
+			});
+			render();
+			announce("Игра добавлена в библиотеку.");
+		}, b);
+	}
+	if (b.id === "logout")
+		void run(async () => {
+			session = await request(sessionData, "logout", {});
+			location.hash = "home";
+		}, b);
+});
+main.addEventListener("change", (e) => {
+	if (e.target instanceof HTMLSelectElement && e.target.id === "category") {
+		filters.category = e.target.value;
+		render();
+	}
+});
+main.addEventListener("submit", (e) => {
+	e.preventDefault();
+	const form = e.target as HTMLFormElement;
+	const data = Object.fromEntries(new FormData(form));
+	const b = form.querySelector<HTMLButtonElement>("button") ?? undefined;
+	if (form.id === "join")
+		void run(
+			async () => {
+				const code = String(data.code).trim().toUpperCase();
+				if (!/^[0-9A-F]{8}$/.test(code))
+					throw Error("Код состоит из восьми символов 0–9 и A–F.");
+				let port: number | undefined;
+				if (location.hostname === "127.0.0.1") {
+					try {
+						const resolved = await request(localRoute, "resolve", { code });
+						if (resolved.lobby.code !== code)
+							throw Error("Проверьте код лобби.");
+						port = resolved.lobby.port;
+					} catch (error) {
+						// A standalone CLI room may use the configured local player without registration.
+						if (!(error instanceof ApiError) || error.status !== 404)
+							throw error;
+					}
+				}
+				location.assign(player(code, port));
+			},
+			b,
+			form,
+		);
+	if (form.id === "confirm")
+		void run(
+			async () => {
+				session = await request(sessionData, "confirm", data);
+				pendingEmail = "";
+				location.hash = afterLogin || "profile";
+				afterLogin = "";
+			},
+			b,
+			form,
+		);
+	if (form.id === "auth")
+		void run(
+			async () => {
+				session = await request(
+					sessionData,
+					screen === "register" ? "register" : "login",
+					data,
+				);
+				accountError = false;
+				if (!session.user) {
+					if (screen === "register") {
+						pendingEmail = String(data.email);
+						location.hash = "confirm";
+						return;
+					}
+					const status = form.querySelector(".field-message");
+					if (status)
+						status.textContent =
+							session.message ?? "Подтвердите электронную почту и войдите.";
+					return;
+				}
+				location.hash = afterLogin || "profile";
+				afterLogin = "";
+			},
+			b,
+			form,
+		);
+	if (form.id === "profile-form")
+		void run(
+			async () => {
+				session = await request(sessionData, "profile", data);
+				render();
+				announce("Имя сохранено.");
+			},
+			b,
+			form,
+		);
+});
+function searchCatalog() {
+	const q = search.value;
+	const hash = `#catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`;
+	history.replaceState(null, "", hash);
+	render();
+	search.focus();
+}
+byId("search").addEventListener("submit", (e) => {
+	e.preventDefault();
+	searchCatalog();
+});
+search.addEventListener("input", searchCatalog);
+document.addEventListener("keydown", (e) => {
+	if (e.key === "/" && !(e.target instanceof HTMLInputElement)) {
+		e.preventDefault();
+		search.focus();
+	}
+	if (e.key === "Escape") {
+		byId("sidebar").classList.remove("open");
+		byId("menu").setAttribute("aria-expanded", "false");
+	}
+});
+document.querySelector(".skip")?.addEventListener("click", (event) => {
+	event.preventDefault();
+	main.focus();
+});
+byId("menu").onclick = () =>
+	byId("menu").setAttribute(
+		"aria-expanded",
+		String(byId("sidebar").classList.toggle("open")),
+	);
+byId("search-icon").innerHTML = icon("search");
+window.addEventListener("hashchange", () => {
+	render();
+	window.scrollTo(0, 0);
+});
+const invitation = new URLSearchParams(location.search);
+if (invitation.has("room")) {
+	const to = new URL(meta("alpha-player"), location.origin);
+	to.search = location.search;
+	to.hash = location.hash;
+	location.replace(to.href);
+} else void start();

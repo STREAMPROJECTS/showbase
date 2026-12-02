@@ -1,0 +1,233 @@
+import { DatabaseSync } from "node:sqlite";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { GameModule, Actor } from "../sdk/index.js";
+import {
+	command,
+	join,
+	parse,
+	reject,
+	roles,
+	type Command,
+	type Join,
+	type Role,
+} from "../protocol/index.js";
+
+export const secret = () => randomBytes(32).toString("hex");
+const hash = (value: string) =>
+	createHash("sha256").update(value).digest("hex");
+const sessionLimit = 256;
+const commandLimit = 100000;
+const schema = `
+CREATE TABLE room (id INTEGER PRIMARY KEY CHECK(id=1), code TEXT UNIQUE NOT NULL,
+  module TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE sessions (id TEXT PRIMARY KEY, proof TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+  role TEXT NOT NULL, private TEXT NOT NULL);
+CREATE TABLE invites (proof TEXT PRIMARY KEY, role TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE receipts (session TEXT NOT NULL, id TEXT NOT NULL, request TEXT NOT NULL,
+  revision INTEGER NOT NULL, PRIMARY KEY(session,id));
+PRAGMA user_version=1;`;
+
+export class Room<S, P> {
+	readonly db: DatabaseSync;
+	readonly game: GameModule<S, P>;
+	readonly code: string;
+	constructor(
+		path: string,
+		game: GameModule<S, P>,
+		private readonly maxSessions = sessionLimit,
+		private readonly allowGuestCodes = true,
+	) {
+		if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 4096)
+			throw Error("Invalid session limit");
+		this.db = new DatabaseSync(path);
+		this.game = game;
+		try {
+			this.db.exec(
+				"PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL",
+			);
+			this.code = this.transaction(() => {
+				const dbVersion = this.db
+					.prepare("PRAGMA user_version")
+					.get()?.user_version;
+				if (dbVersion === 0) {
+					this.db.exec(schema);
+					this.db
+						.prepare("INSERT INTO room VALUES(1,?,?,?,0)")
+						.run(
+							randomBytes(4).toString("hex").toUpperCase(),
+							JSON.stringify(game.manifest),
+							JSON.stringify(game.state.parse(game.initial())),
+						);
+				} else if (dbVersion !== 1) reject("VERSION_MISMATCH");
+				const row = this.current();
+				if (row.module !== JSON.stringify(game.manifest))
+					reject("VERSION_MISMATCH");
+				game.state.parse(JSON.parse(String(row.state)));
+				return String(row.code);
+			});
+		} catch (e) {
+			this.db.close();
+			throw e;
+		}
+	}
+	private current() {
+		return (
+			this.db.prepare("SELECT * FROM room WHERE id=1").get() ??
+			reject("MISSING_ROOM")
+		);
+	}
+	private transaction<T>(fn: () => T): T {
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const value = fn();
+			this.db.exec("COMMIT");
+			return value;
+		} catch (e) {
+			this.db.exec("ROLLBACK");
+			throw e;
+		}
+	}
+	invite(role: Role, ttlMs = 300000, audience: "local" | "relay" = "relay") {
+		const scope = audience === "local" ? `local/${role}` : role;
+		const token = secret();
+		this.transaction(() => {
+			this.db.prepare("DELETE FROM invites WHERE expires<=?").run(Date.now());
+			if (role === "player" || role === "spectator") {
+				// Keep independently issued invitations bounded while preserving the latest ones.
+				this.db
+					.prepare(
+						"DELETE FROM invites WHERE rowid IN (SELECT rowid FROM invites WHERE role=? ORDER BY expires DESC,rowid DESC LIMIT -1 OFFSET 255)",
+					)
+					.run(scope);
+			} else {
+				this.db.prepare("DELETE FROM invites WHERE role=?").run(scope);
+			}
+			this.db
+				.prepare("INSERT INTO invites VALUES(?,?,?)")
+				.run(hash(token), scope, Date.now() + ttlMs);
+		});
+		return token;
+	}
+	attach(input: Join, audience: "local" | "relay" = "relay"): Actor<P> {
+		const req = parse(join, input);
+		if (req.room !== this.code) reject("ROOM_NOT_FOUND");
+		return this.transaction(() => {
+			const digest = hash(
+				audience === "local" ? `local/${req.proof}` : req.proof,
+			);
+			const prior = this.db
+				.prepare("SELECT * FROM sessions WHERE proof=?")
+				.get(digest);
+			if (prior) {
+				if (prior.role !== req.role) reject("FORBIDDEN");
+				return {
+					id: String(prior.id),
+					role: roles.parse(prior.role),
+					name: String(prior.name),
+					privateData: this.game.privateData.parse(
+						JSON.parse(String(prior.private)),
+					),
+				};
+			}
+			if (req.resume) reject("UNAUTHENTICATED");
+			if (
+				!this.allowGuestCodes ||
+				(req.role !== "player" && req.role !== "spectator")
+			) {
+				const used = this.db
+					.prepare("DELETE FROM invites WHERE proof=? AND role=? AND expires>?")
+					.run(
+						hash(req.invite ?? ""),
+						audience === "local" ? `local/${req.role}` : req.role,
+						Date.now(),
+					);
+				if (!used.changes) reject("FORBIDDEN");
+			}
+			if (
+				Number(
+					this.db.prepare("SELECT COUNT(*) AS n FROM sessions").get()?.n,
+				) >= this.maxSessions
+			)
+				reject("ROOM_FULL");
+			const actor = {
+				id: randomUUID(),
+				role: req.role,
+				name: req.name,
+				privateData: this.game.privateData.parse(
+					this.game.createPrivate(req.role, () =>
+						randomBytes(16).toString("hex"),
+					),
+				),
+			};
+			this.db
+				.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)")
+				.run(
+					actor.id,
+					digest,
+					actor.name,
+					actor.role,
+					JSON.stringify(actor.privateData),
+				);
+			return actor;
+		});
+	}
+	snapshot(actor: Actor<P>) {
+		const row = this.current();
+		const state = this.game.state.parse(JSON.parse(String(row.state)));
+		return {
+			v: 1,
+			type: "snapshot",
+			room: this.code,
+			revision: Number(row.revision),
+			game: this.game.manifest.id,
+			gameVersion: this.game.manifest.version,
+			role: actor.role,
+			name: actor.name,
+			view: this.game.view(state, actor),
+		};
+	}
+	apply(actor: Actor<P>, input: Command) {
+		const req = parse(command, input);
+		if (req.room !== this.code) reject("ROOM_NOT_FOUND");
+		return this.transaction(() => {
+			const request = JSON.stringify([
+				req.kind,
+				req.payload,
+				req.expectedRevision,
+			]);
+			const receipt = this.db
+				.prepare(
+					"SELECT revision,request FROM receipts WHERE session=? AND id=?",
+				)
+				.get(actor.id, req.id);
+			if (receipt) {
+				if (receipt.request !== request) reject("COMMAND_ID_CONFLICT");
+				return { revision: Number(receipt.revision), changed: false };
+			}
+			const action = Object.hasOwn(this.game.actions, req.kind)
+				? this.game.actions[req.kind]
+				: undefined;
+			if (!action) return reject("INVALID_PAYLOAD");
+			if (!action.roles.includes(actor.role)) reject("FORBIDDEN");
+			const payload = parse(action.payload, req.payload);
+			const row = this.current();
+			if (row.revision !== req.expectedRevision) reject("REVISION_CONFLICT");
+			if (req.expectedRevision >= commandLimit) reject("ROOM_LIMIT");
+			const state = this.game.state.parse(JSON.parse(String(row.state)));
+			const next = this.game.state.parse(
+				this.game.reduce(state, req.kind, payload, actor),
+			);
+			const revision = req.expectedRevision + 1;
+			this.db
+				.prepare("UPDATE room SET state=?, revision=? WHERE id=1")
+				.run(JSON.stringify(next), revision);
+			this.db
+				.prepare("INSERT INTO receipts VALUES(?,?,?,?)")
+				.run(actor.id, req.id, request, revision);
+			return { revision, changed: true };
+		});
+	}
+	close() {
+		this.db.close();
+	}
+}

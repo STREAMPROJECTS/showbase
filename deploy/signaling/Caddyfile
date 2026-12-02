@@ -1,0 +1,11 @@
+# Use an authorized existing hostname whose DNS resolves to this relay machine.
+# TLS termination is outside Node. Only the transport listener is exposed.
+{$SHOWBASE_RELAY_HOST} {
+	@routes path /host /room /api/rendezvous/answer
+	handle @routes {
+		reverse_proxy 127.0.0.1:{$SHOWBASE_PORT:4317}
+	}
+	handle {
+		respond 404
+	}
+}

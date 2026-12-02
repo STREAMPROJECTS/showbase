@@ -1,0 +1,16 @@
+:8080 {
+	@ws path /realtime/v1/websocket
+	handle @ws {
+		rewrite * /socket/websocket
+		reverse_proxy realtime:4000 {
+			header_up Host realtime-dev.localhost
+			header_up X-Forwarded-Host realtime-dev.localhost
+		}
+	}
+	handle_path /realtime/v1/* {
+		reverse_proxy realtime:4000 {
+			header_up Host realtime-dev.localhost
+			header_up X-Forwarded-Host realtime-dev.localhost
+		}
+	}
+}

@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:net";
+import { randomBytes } from "node:crypto";
+import { WebSocket } from "ws";
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function freePort() {
+	const s = createServer().listen(0, "127.0.0.1");
+	await once(s, "listening");
+	const port = s.address().port;
+	await new Promise((r) => s.close(r));
+	return port;
+}
+export function processFor(entry, env, args = []) {
+	const child = spawn(process.execPath, [entry, ...args], {
+		env,
+		stdio: ["ignore", "pipe", "pipe", "ipc"],
+		windowsHide: true,
+	});
+	const events = [];
+	const started = Date.now();
+	let tail = "";
+	child.stdout.on("data", (data) => {
+		tail += data;
+		const lines = tail.split("\n");
+		tail = lines.pop();
+		for (const line of lines) {
+			try {
+				events.push(JSON.parse(line));
+			} catch {
+				/* Non-event CLI output */
+			}
+		}
+	});
+	let errors = "";
+	child.stderr.on("data", (s) => {
+		errors = (errors + s).slice(-2000);
+	});
+	const done = once(child, "exit").then(([code]) => code);
+	return {
+		child,
+		done,
+		events,
+		async ready(event) {
+			const deadline = Date.now() + 10000;
+			while (!events.some((e) => e.event === event)) {
+				if (
+					child.exitCode !== null ||
+					child.signalCode ||
+					Date.now() > deadline
+				)
+					throw Error(`${entry} failed to reach ${event}: ${errors}`);
+				await sleep(20);
+			}
+			return events.find((e) => e.event === event);
+		},
+		async stats() {
+			const p = once(child, "message", { signal: AbortSignal.timeout(3000) });
+			child.send("metrics");
+			return (await p)[0];
+		},
+		async stop() {
+			if (child.exitCode === null && !child.signalCode) child.kill();
+			await done;
+		},
+		started,
+	};
+}
+export async function stand(options = {}) {
+	const dir = await mkdtemp(join(tmpdir(), "showbase-net-")),
+		port = await freePort();
+	const base = {
+		...process.env,
+		SHOWBASE_TRANSPORT: "protected",
+		SHOWBASE_PUBLIC_LISTING: "no",
+		SHOWBASE_DIRECTORY_JWT_FILE: "",
+		SHOWBASE_REGISTRY_DIR: dir,
+		SHOWBASE_DATA: dir,
+		SHOWBASE_PORT: String(port),
+		SHOWBASE_WEB_ORIGIN: `http://127.0.0.1:${port}`,
+		SHOWBASE_RELAY_ORIGIN: `ws://127.0.0.1:${port}`,
+		SHOWBASE_RELAY_ONLY: "0",
+		SHOWBASE_LOCAL_PORT: "0",
+		...options,
+	};
+	delete base.SHOWBASE_STUN;
+	delete base.SHOWBASE_TURN_HOST;
+	delete base.SHOWBASE_TURN_REST_SECRET;
+	delete base.SHOWBASE_TURN_ONLY;
+	const procs = [],
+		sockets = [];
+	function run(entry, env = base, args = []) {
+		const proc = processFor(entry, env, args);
+		procs.push(proc);
+		return proc;
+	}
+	async function setup(name) {
+		const env = { ...base, SHOWBASE_DATA: join(dir, name) };
+		const init = run("scripts/setup.mjs", env);
+		assert.equal(await init.done, 0);
+		return { env, id: (await init.ready("device_enrolled")).id };
+	}
+	async function host(device) {
+		const p = run("dist/apps/host-cli/main.js", device.env);
+		await p.ready("invites_ready");
+		const links = JSON.parse(
+			await readFile(join(device.env.SHOWBASE_DATA, "invites.json"), "utf8"),
+		);
+		return {
+			...p,
+			links,
+			code: new URL(links.player).searchParams.get("room"),
+		};
+	}
+	async function relay() {
+		const p = run("dist/apps/relay/main.js");
+		await p.ready("relay_ready");
+		return p;
+	}
+	async function wire(path = "/room", opts = {}) {
+		const ws = new WebSocket(base.SHOWBASE_RELAY_ORIGIN + path, {
+			...(path === "/room" ? { origin: base.SHOWBASE_WEB_ORIGIN } : {}),
+			...opts,
+		});
+		sockets.push(ws);
+		return await openWire(ws);
+	}
+	async function enter(h, role = "player", saved, name = "Player") {
+		const req = saved ?? {
+			v: 1,
+			type: "join",
+			room: h.code,
+			role,
+			name,
+			proof: randomBytes(32).toString("hex"),
+			resume: false,
+			...(["player", "spectator"].includes(role)
+				? {}
+				: { invite: new URL(h.links[role]).hash.slice(1) }),
+		};
+		const c = await wire();
+		c.send({ ...req, resume: Boolean(saved) });
+		const challenge = (await c.next()).m;
+		assert.equal(challenge.type, "grant");
+		c.send(challenge);
+		const snap = (await c.next()).m;
+		assert.equal(snap.type, "snapshot");
+		return { ...c, req, snap };
+	}
+	async function close() {
+		for (const ws of sockets) ws.terminate();
+		await Promise.all(procs.map((p) => p.stop()));
+		await rm(dir, { recursive: true, force: true });
+	}
+	return { dir, base, run, setup, host, relay, wire, enter, close };
+}
+async function openWire(ws) {
+	const queue = [];
+	let waiter;
+	ws.on("message", (raw) => {
+		const frame = { m: JSON.parse(raw), time: performance.now() };
+		if (waiter) {
+			const cb = waiter;
+			waiter = undefined;
+			cb(frame);
+		} else queue.push(frame);
+	});
+	await once(ws, "open");
+	return {
+		ws,
+		queue,
+		send: (m) => ws.send(JSON.stringify(m)),
+		async next() {
+			if (queue.length) return queue.shift();
+			assert.ok(!waiter);
+			return new Promise((resolve, reject) => {
+				const timer = setTimeout(() => {
+					waiter = undefined;
+					reject(Error("frame timeout"));
+				}, 5000);
+				waiter = (value) => {
+					clearTimeout(timer);
+					resolve(value);
+				};
+			});
+		},
+	};
+}

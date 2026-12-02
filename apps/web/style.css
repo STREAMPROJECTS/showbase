@@ -1,0 +1,141 @@
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font-family: var(--font);
+}
+main {
+	width: min(calc(100% - 32px), 540px);
+	margin: clamp(16px, 6vh, 70px) auto;
+	padding: clamp(20px, 4vw, 38px);
+	border: 1px solid var(--line);
+	border-radius: 9px;
+	background: var(--panel);
+}
+header {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	font: 750 20px var(--head);
+	border-bottom: 1px solid var(--line);
+	padding-bottom: 20px;
+	letter-spacing: -0.04em;
+}
+.signal {
+	display: inline-grid;
+	place-items: center;
+	width: 27px;
+	height: 27px;
+	line-height: 1;
+	background: var(--accent);
+	color: var(--bg);
+	border-radius: 5px;
+}
+h1 {
+	font: 640 clamp(31px, 5vw, 43px) / 1 var(--head);
+	letter-spacing: -0.045em;
+	margin: 22px 0 12px;
+}
+label {
+	display: grid;
+	gap: 6px;
+	margin: 15px 0;
+	font-size: 13px;
+	color: var(--dim);
+}
+input,
+select,
+button {
+	font: inherit;
+	min-height: 44px;
+	border-radius: 5px;
+	padding: 9px 12px;
+}
+input,
+select {
+	background: #101519;
+	color: var(--ink);
+	border: 1px solid #455053;
+	font-size: 15px;
+}
+button {
+	display: block;
+	background: var(--accent);
+	color: #162110;
+	font-weight: 650;
+	border: 0;
+	cursor: pointer;
+	margin: 18px 0;
+}
+button:disabled {
+	opacity: 0.55;
+	cursor: wait;
+}
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 3px;
+}
+output {
+	display: block;
+	margin: 6px 0 17px;
+	font: 650 clamp(62px, 11vw, 92px) / 1 var(--head);
+	letter-spacing: -0.06em;
+	font-variant-numeric: tabular-nums;
+}
+code {
+	display: block;
+	overflow-wrap: anywhere;
+	margin: 5px 0;
+	color: #cdd6cb;
+}
+small {
+	display: block;
+	line-height: 1.5;
+}
+small,
+#identity,
+#status {
+	color: var(--dim);
+	font: 12px / 1.55 var(--mono);
+}
+#identity {
+	overflow-wrap: anywhere;
+}
+#game > p {
+	color: var(--accent);
+	margin: 6px 0 24px;
+}
+#game > div {
+	color: var(--dim);
+	font-size: 13px;
+}
+#status {
+	border-top: 1px solid var(--line);
+	padding-top: 12px;
+}
+body.overlay,
+body.overlay main {
+	background: transparent;
+}
+body.overlay main {
+	margin: 0;
+	max-width: 100%;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	border: 0;
+	color: white;
+	text-shadow: 0 1px 4px #000;
+}
+body.overlay header,
+body.overlay #identity,
+body.overlay small,
+body.overlay.online #status {
+	display: none;
+}
+body.overlay #status {
+	border: 0;
+	color: inherit;
+}

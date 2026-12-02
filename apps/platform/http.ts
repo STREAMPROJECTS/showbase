@@ -1,0 +1,264 @@
+import { createHash } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
+import { z } from "zod";
+import {
+	acquisition,
+	type Context,
+	credentials,
+	editProfile,
+	PlatformError,
+	type PlatformStore,
+	registration,
+} from "./contracts.js";
+import { LocalPlatform } from "./local.js";
+import { SupabasePlatform } from "./supabase.js";
+
+type Options = {
+	origin: string;
+	dataDir?: string;
+	publicLobbyFile?: string;
+	supabase?: { url: string; publishableKey: string };
+};
+const maxBody = 8192;
+const noBody = z.strictObject({});
+async function body(req: IncomingMessage) {
+	if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")
+		throw new PlatformError(415, "Требуется JSON.");
+	const expected = Number(req.headers["content-length"] || 0);
+	if (expected > maxBody) throw new PlatformError(413, "Запрос слишком велик.");
+	// Some Node hosts buffer the request before invoking the function.
+	if (req.readableEnded && "body" in req) {
+		try {
+			const parsed: unknown = req.body;
+			const raw = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+			if (!raw) throw Error();
+			if (Buffer.byteLength(raw) > maxBody)
+				throw new PlatformError(413, "Запрос слишком велик.");
+			return typeof parsed === "string" ? (JSON.parse(raw) as unknown) : parsed;
+		} catch (error) {
+			if (error instanceof PlatformError) throw error;
+			throw new PlatformError(400, "Некорректный JSON.");
+		}
+	}
+	const chunks: Buffer[] = [];
+	let size = 0;
+	for await (const chunk of req) {
+		const bytes = Buffer.from(chunk);
+		size += bytes.length;
+		if (size > maxBody) throw new PlatformError(413, "Запрос слишком велик.");
+		chunks.push(bytes);
+	}
+	try {
+		return JSON.parse(Buffer.concat(chunks).toString()) as unknown;
+	} catch {
+		throw new PlatformError(400, "Некорректный JSON.");
+	}
+}
+function validate<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
+	const parsed = schema.safeParse(value);
+	if (!parsed.success) throw new PlatformError(400, message);
+	return parsed.data;
+}
+export function createPlatform(options: Options) {
+	const endpoint = new URL(options.origin),
+		secure = endpoint.protocol === "https:";
+	if (
+		endpoint.origin !== options.origin ||
+		!["http:", "https:"].includes(endpoint.protocol)
+	)
+		throw Error("Provide the exact site origin");
+	const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(
+		endpoint.hostname,
+	);
+	if (!secure && !loopback)
+		throw Error("Public platform accounts require HTTPS");
+	if (!options.supabase && (process.env.VERCEL || !loopback))
+		throw Error("Local accounts require a loopback site");
+	const cookiePrefix = `${secure ? "__Host-" : ""}showbase_${createHash("sha256").update(endpoint.origin).digest("hex").slice(0, 12)}`;
+	const localFile =
+		options.publicLobbyFile ??
+		(process.env.LOCALAPPDATA
+			? join(process.env.LOCALAPPDATA, "Showbase", "Alpha", "public-lobby.json")
+			: undefined);
+	const store: PlatformStore = options.supabase
+		? new SupabasePlatform(options.supabase)
+		: new LocalPlatform(options.dataDir ?? ".showbase/platform", localFile);
+	const attempts = new Map<string, { count: number; until: number }>();
+	function limit(ip: string) {
+		const now = Date.now(),
+			prior = attempts.get(ip);
+		if (prior && prior.until > now) {
+			if (++prior.count > 20)
+				throw new PlatformError(
+					429,
+					"Слишком много попыток. Повторите через минуту.",
+				);
+			return;
+		}
+		if (attempts.size >= 2048) {
+			for (const [key, row] of attempts) {
+				if (row.until <= now) attempts.delete(key);
+			}
+			if (attempts.size >= 2048)
+				throw new PlatformError(429, "Сервис занят. Повторите через минуту.");
+		}
+		attempts.set(ip, { count: 1, until: now + 60000 });
+	}
+	return {
+		close: () => store.close(),
+		async handle(req: IncomingMessage, res: ServerResponse) {
+			const path = (req.url ?? "").split("?")[0] ?? "";
+			if (!path.startsWith("/api/")) return false;
+			res.setHeader("Cache-Control", "private, no-store");
+			res.setHeader("Vary", "Cookie, Origin");
+			res.setHeader("Content-Type", "application/json; charset=utf-8");
+			res.setHeader("X-Content-Type-Options", "nosniff");
+			const cookies = new Map(
+				(req.headers.cookie ?? "").split(";").map((s) => {
+					const i = s.indexOf("=");
+					return [s.slice(0, i).trim(), s.slice(i + 1)] as const;
+				}),
+			);
+			function cookie(name: string) {
+				try {
+					return decodeURIComponent(cookies.get(name) ?? "");
+				} catch {
+					return "";
+				}
+			}
+			const ctx: Context = {
+				tokens: {
+					access: cookie(cookiePrefix),
+					refresh: cookie(`${cookiePrefix}_r`),
+				},
+				setTokens(tokens) {
+					ctx.tokens = tokens;
+					const make = (name: string, token: string) =>
+						`${name}=${encodeURIComponent(token)}; Path=${secure ? "/" : "/api"}; HttpOnly; SameSite=Strict; Max-Age=${token ? 604800 : 0}${secure ? "; Secure" : ""}`;
+					res.setHeader("Set-Cookie", [
+						make(cookiePrefix, tokens.access),
+						make(`${cookiePrefix}_r`, tokens.refresh ?? ""),
+					]);
+				},
+			};
+			try {
+				if (req.headers.host !== endpoint.host)
+					throw new PlatformError(403, "Недопустимый адрес.");
+				let result: unknown;
+				if (req.method === "GET") {
+					switch (path) {
+						case "/api/catalog":
+							result = { games: await store.games() };
+							break;
+						case "/api/lobbies":
+							result = { lobbies: await store.lobbies() };
+							break;
+						case "/api/session":
+							result = await store.session(ctx);
+							break;
+						default:
+							throw new PlatformError(404, "Страница не найдена.");
+					}
+				} else if (req.method === "POST") {
+					if (req.headers.origin !== endpoint.origin)
+						throw new PlatformError(403, "Недопустимый источник запроса.");
+					if (["/api/login", "/api/register", "/api/confirm"].includes(path))
+						limit(req.socket.remoteAddress ?? "local");
+					const data = await body(req);
+					switch (path) {
+						case "/api/resolve": {
+							limit(`resolve:${req.socket.remoteAddress ?? "local"}`);
+							const { code } = validate(
+								z.strictObject({ code: z.string().regex(/^[A-F0-9]{8}$/) }),
+								data,
+								"Введите код комнаты из восьми символов.",
+							);
+							const lobby =
+								store instanceof LocalPlatform
+									? await store.resolve(code)
+									: null;
+							if (!lobby)
+								throw new PlatformError(
+									404,
+									"Комната с таким кодом не найдена.",
+								);
+							result = { lobby };
+							break;
+						}
+						case "/api/register":
+							result = await store.register(
+								validate(
+									registration,
+									data,
+									"Проверьте почту, имя до 40 символов и пароль от 10 до 128 символов.",
+								),
+								ctx,
+							);
+							break;
+						case "/api/login":
+							result = await store.login(
+								validate(credentials, data, "Проверьте почту и пароль."),
+								ctx,
+							);
+							break;
+						case "/api/confirm": {
+							if (!(store instanceof SupabasePlatform))
+								throw new PlatformError(
+									404,
+									"Подтверждение почты не требуется.",
+								);
+							const input = validate(
+								z.strictObject({
+									email: z.email().max(254),
+									token: z.string().regex(/^\d{6,10}$/),
+								}),
+								data,
+								"Проверьте почту и введите код из письма полностью.",
+							);
+							result = await store.confirm(input.email, input.token, ctx);
+							break;
+						}
+						case "/api/logout":
+							validate(noBody, data, "Запрос выхода содержит лишние поля.");
+							result = await store.logout(ctx);
+							break;
+						case "/api/profile":
+							result = await store.rename(
+								validate(
+									editProfile,
+									data,
+									"Укажите имя длиной от 1 до 40 символов.",
+								).name,
+								ctx,
+							);
+							break;
+						case "/api/library":
+							result = await store.acquire(
+								validate(acquisition, data, "Некорректный идентификатор игры.")
+									.gameId,
+								ctx,
+							);
+							break;
+						default:
+							throw new PlatformError(404, "Страница не найдена.");
+					}
+				} else throw new PlatformError(405, "Метод не поддерживается.");
+				res.end(JSON.stringify(result));
+			} catch (e) {
+				const status = e instanceof PlatformError ? e.status : 503;
+				res.statusCode = status;
+				if (status === 429) res.setHeader("Retry-After", "60");
+				res.end(
+					JSON.stringify({
+						error:
+							e instanceof PlatformError
+								? e.message
+								: "Сервис временно недоступен.",
+					}),
+				);
+			}
+			return true;
+		},
+	};
+}

@@ -1,0 +1,195 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	copyFileSync,
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+
+if (process.platform !== "win32" || process.arch !== "x64")
+	throw Error("Windows x64 build required");
+const out = resolve("artifacts"),
+	work = resolve("dist", "desktop-build");
+mkdirSync(work, { recursive: true });
+mkdirSync(out, { recursive: true });
+const stage = mkdtempSync(join(work, "alpha-")),
+	payload = join(stage, "app"),
+	runtime = join(payload, "runtime");
+mkdirSync(runtime, { recursive: true });
+const csc = join(
+	process.env.WINDIR,
+	"Microsoft.NET",
+	"Framework64",
+	"v4.0.30319",
+	"csc.exe",
+);
+function run(command, args) {
+	const p = spawnSync(command, args, { stdio: "inherit", windowsHide: true });
+	if (p.error) throw p.error;
+	if (p.status !== 0) throw Error(`Build command failed: ${command}`);
+}
+const base = [
+	"/nologo",
+	`/win32icon:${resolve("apps/desktop/assets/showbase.ico")}`,
+	"/target:winexe",
+	"/platform:x64",
+	"/optimize+",
+	"/utf8output",
+	"/codepage:65001",
+	"/r:System.Windows.Forms.dll",
+	"/r:System.Drawing.dll",
+	"/r:System.Core.dll",
+];
+run(csc, [
+	...base,
+	"/r:System.Web.Extensions.dll",
+	"/r:System.Net.Http.dll",
+	`/out:${join(payload, "ShowbaseHost.exe")}`,
+	resolve("apps/desktop/Host.cs"),
+]);
+const copy = (from, to) => {
+	mkdirSync(dirname(to), { recursive: true });
+	cpSync(from, to, { recursive: true, dereference: true });
+};
+
+copyFileSync(process.execPath, join(runtime, "node.exe"));
+copyFileSync(
+	join(dirname(process.execPath), "LICENSE"),
+	join(runtime, "NODE-LICENSE.txt"),
+);
+writeFileSync(
+	join(runtime, "package.json"),
+	JSON.stringify({
+		name: "showbase-desktop-runtime",
+		private: true,
+		type: "module",
+	}),
+);
+for (const part of [
+	"apps/host-cli",
+	"apps/relay",
+	"apps/config.js",
+	"apps/web",
+	"apps/platform",
+	"site",
+	"packages",
+])
+	copy(join("dist", part), join(runtime, "dist", part));
+for (const path of [
+	"scripts/key.mjs",
+	"scripts/alpha-server.mjs",
+	"apps/platform/server.mjs",
+	"scripts/device.mjs",
+	"scripts/setup.mjs",
+])
+	copy(path, join(runtime, path));
+const { assets } = await import("../dist/apps/web/assets.js");
+for (const [file] of assets.values())
+	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
+copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
+const req = createRequire(import.meta.url);
+function dep(name, baseReq = req) {
+	const resolved = baseReq.resolve(name);
+	let d = dirname(resolved);
+	while (true) {
+		try {
+			if (JSON.parse(readFileSync(join(d, "package.json"))).name === name)
+				break;
+		} catch {}
+		const parent = dirname(d);
+		if (parent === d) throw Error(name);
+		d = parent;
+	}
+	return realpathSync(d);
+}
+const nd = dep("node-datachannel");
+const local = createRequire(join(nd, "package.json"));
+for (const [name, source] of [
+	["ws", dep("ws")],
+	["zod", dep("zod")],
+	["node-datachannel", nd],
+	["detect-libc", dep("detect-libc", local)],
+	[
+		"@node-datachannel/win32-x64-msvc",
+		realpathSync(join(nd, "..", "@node-datachannel", "win32-x64-msvc")),
+	],
+]) {
+	const target = join(runtime, "node_modules", name);
+	mkdirSync(target, { recursive: true });
+	for (const file of readdirSync(source)) {
+		if (
+			[
+				"node_modules",
+				".git",
+				"test",
+				"tests",
+				"src",
+				"docs",
+				"examples",
+				"scripts",
+			].includes(file)
+		)
+			continue;
+		copy(join(source, file), join(target, file));
+	}
+}
+const { catalog } = await import("../dist/apps/platform/catalog.js");
+const modules = JSON.parse(
+	readFileSync("apps/desktop/first-party.json", "utf8"),
+);
+for (const m of modules) {
+	const listing = catalog.find(
+		(row) => row.id === m.id && row.status === "available",
+	);
+	if (!listing)
+		throw Error("Playable module is missing from the available catalog");
+	Object.assign(m, {
+		version: listing.version,
+		title: listing.title,
+		summary: listing.description,
+		category: listing.category,
+	});
+	copy(join("apps/desktop/assets", m.art), join(payload, "art", m.art));
+	m.files = m.files.map((name) => {
+		const src = join("dist", "games", m.directory, name);
+		copy(src, join(runtime, "packages", m.directory, name));
+		return {
+			name,
+			sha256: createHash("sha256").update(readFileSync(src)).digest("hex"),
+		};
+	});
+}
+writeFileSync(
+	join(runtime, "packages", "manifest.json"),
+	JSON.stringify(modules),
+);
+const zip = join(stage, "payload.zip");
+const compress =
+	"Add-Type -AssemblyName System.IO.Compression.FileSystem\n[IO.Compression.ZipFile]::CreateFromDirectory($env:SHOWBASE_BUILD_INPUT,$env:SHOWBASE_BUILD_OUTPUT)";
+process.env.SHOWBASE_BUILD_INPUT = payload;
+process.env.SHOWBASE_BUILD_OUTPUT = zip;
+run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", compress]);
+const installer = join(out, "Showbase-Alpha-Setup.exe");
+run(csc, [
+	...base,
+	"/r:System.IO.Compression.dll",
+	"/r:Microsoft.CSharp.dll",
+	`/resource:${zip},payload.zip`,
+	`/out:${installer}`,
+	resolve("apps/desktop/Setup.cs"),
+]);
+console.log(
+	JSON.stringify({
+		installer,
+		bytes: statSync(installer).size,
+		sha256: createHash("sha256").update(readFileSync(installer)).digest("hex"),
+	}),
+);

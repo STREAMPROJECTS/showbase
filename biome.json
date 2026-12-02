@@ -1,0 +1,1 @@
+{"files":{"includes":["apps/**","games/**","packages/**","scripts/**","tests/**"]},"linter":{"enabled":true,"rules":{"recommended":true}}}

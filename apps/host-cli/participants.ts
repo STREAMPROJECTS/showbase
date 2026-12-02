@@ -1,0 +1,102 @@
+import { update } from "./updates.js";
+import type { Room } from "../../packages/host-runtime/index.js";
+import type { Actor } from "../../packages/sdk/index.js";
+import {
+	errorCode,
+	reject,
+	type Command,
+	type Join,
+} from "../../packages/protocol/index.js";
+export interface Client {
+	deliver: (body: unknown) => void;
+	drop: (code: string) => void;
+}
+export class Participants<S, P> {
+	private room: Room<S, P>;
+	private peers = new Map<
+		string,
+		{
+			actor: Actor<P>;
+			client: Client;
+			start: number;
+			count: number;
+			previous: ReturnType<Room<S, P>["snapshot"]> | undefined;
+		}
+	>();
+	private sessions = new Map<string, string>();
+	constructor(room: Room<S, P>) {
+		this.room = room;
+	}
+	detach(peer: string) {
+		const entry = this.peers.get(peer);
+		if (entry && this.sessions.get(entry.actor.id) === peer)
+			this.sessions.delete(entry.actor.id);
+		this.peers.delete(peer);
+	}
+	attach(
+		peer: string,
+		req: Join,
+		client: Client,
+		audience: "local" | "relay" = "relay",
+	) {
+		try {
+			const actor = this.room.attach(req, audience);
+			const snapshot = this.room.snapshot(actor);
+			const old = this.sessions.get(actor.id);
+			if (old && old !== peer) {
+				this.peers.get(old)?.client.drop("REPLACED");
+				this.detach(old);
+			}
+			this.sessions.set(actor.id, peer);
+			this.peers.set(peer, {
+				actor,
+				client,
+				start: Date.now(),
+				count: 0,
+				previous: req.delta ? snapshot : undefined,
+			});
+			client.deliver(snapshot);
+		} catch (e) {
+			client.drop(errorCode(e));
+		}
+	}
+	dispatch(
+		peer: string,
+		action: Command | { type: "ping"; id: string },
+		client: Client,
+	) {
+		try {
+			const entry = this.peers.get(peer);
+			if (!entry) return reject("UNAUTHENTICATED");
+			if (Date.now() - entry.start >= 1000) {
+				entry.start = Date.now();
+				entry.count = 0;
+			}
+			if (++entry.count > 12) reject("RATE_LIMITED");
+			if (action.type === "ping") {
+				client.deliver({ v: 1, type: "pong", id: action.id });
+				return;
+			}
+			const result = this.room.apply(entry.actor, action);
+			client.deliver({
+				v: 1,
+				type: "ack",
+				id: action.id,
+				revision: result.revision,
+			});
+			if (result.changed)
+				for (const p of this.peers.values()) {
+					const next = this.room.snapshot(p.actor);
+					p.client.deliver(p.previous ? update(p.previous, next) : next);
+					if (p.previous) p.previous = next;
+				}
+		} catch (e) {
+			client.deliver({
+				v: 1,
+				type: "reject",
+				id: action.id,
+				code: errorCode(e),
+			});
+		}
+	}
+}

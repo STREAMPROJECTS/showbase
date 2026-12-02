@@ -1,0 +1,289 @@
+import { writeFileSync, renameSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { createInterface } from "node:readline";
+import { WebSocket } from "ws";
+import { loadGame } from "./first-party.js";
+import { Room } from "../../packages/host-runtime/index.js";
+import {
+	inbound,
+	errorCode,
+	parse,
+	proof,
+	reject,
+} from "../../packages/protocol/index.js";
+import { data, relayOrigin, origin } from "../config.js";
+import { Participants } from "./participants.js";
+import { policy, peerLimit } from "./rtc-config.js";
+import { localScreen } from "./local.js";
+
+const device = proof.parse(
+	readFileSync(join(data, "device.key"), "utf8").trim(),
+);
+// The OS releases this SQLite lock even after a forced process exit.
+const lock = new DatabaseSync(join(data, "host-lock.sqlite"));
+lock.exec("BEGIN EXCLUSIVE");
+process.on("exit", () => lock.close());
+const rtc =
+	policy === "protected"
+		? undefined
+		: await import("./rtc.js").catch(() => {
+				console.error(JSON.stringify({ event: "rtc_adapter_unavailable" }));
+				return undefined;
+			});
+const channels = new Map<
+	string,
+	ReturnType<NonNullable<typeof rtc>["offer"]>
+>();
+const allowGuestCodes = process.env.SHOWBASE_ALLOW_GUEST_CODES !== "no";
+const room = new Room(
+	join(data, "room.sqlite"),
+	await loadGame(process.env.SHOWBASE_GAME_ID),
+	Math.max(256, peerLimit + 16),
+	allowGuestCodes,
+);
+let listed = allowGuestCodes && process.env.SHOWBASE_PUBLIC_LISTING === "yes";
+let syncListing: (() => void) | undefined;
+const listing = () => (listed ? { gameId: room.game.manifest.id } : null);
+const participants = new Participants(room);
+const player = `${origin}/?room=${room.code}`;
+const portFile = join(data, "local-port");
+const localPort = Number(
+	process.env.SHOWBASE_LOCAL_PORT ??
+		(existsSync(portFile) ? readFileSync(portFile, "utf8") : 0),
+);
+if (!Number.isInteger(localPort) || localPort < 0 || localPort > 65535)
+	throw Error("Invalid local port");
+const local = await localScreen(participants, localPort, room.code);
+writeFileSync(`${portFile}.tmp`, new URL(local).port);
+renameSync(`${portFile}.tmp`, portFile);
+let attempt = 0;
+const links: Record<string, string> = {};
+function invites(only?: string) {
+	for (const role of [
+		"player",
+		"spectator",
+		"owner",
+		"admin",
+		"overlay",
+	] as const) {
+		if (!only || only === role) {
+			const base = role === "player" ? player : `${player}&role=${role}`;
+			links[role] =
+				allowGuestCodes && (role === "player" || role === "spectator")
+					? base
+					: `${base}#${room.invite(role)}`;
+		}
+		if (
+			(role === "owner" || role === "overlay") &&
+			(!only || only === `local_${role}`)
+		) {
+			links[`local_${role}`] =
+				`${local}/?room=${room.code}&role=${role}#${room.invite(role, 300000, "local")}`;
+		}
+	}
+	const path = join(data, "invites.json");
+	writeFileSync(`${path}.tmp`, JSON.stringify(links, null, 2), { mode: 0o600 });
+	renameSync(`${path}.tmp`, path);
+	console.log(
+		JSON.stringify({
+			event: "invites_ready",
+			file: path,
+			expiresInSeconds: 300,
+		}),
+	);
+}
+function connect() {
+	const ws = new WebSocket(`${relayOrigin}/host`, {
+		maxPayload: 16384,
+		handshakeTimeout: 5000,
+		perMessageDeflate: false,
+		followRedirects: false,
+	});
+	let lastContact = Date.now(),
+		registered = false;
+	const remote = new Set<string>();
+	const watch = setInterval(() => {
+		if (Date.now() - lastContact > 15000) ws.terminate();
+	}, 5000);
+	function send(frame: unknown) {
+		if (ws.readyState !== WebSocket.OPEN) return;
+		if (ws.bufferedAmount > 262144) {
+			ws.terminate();
+			return;
+		}
+		ws.send(JSON.stringify(frame));
+	}
+	let advertised = listed;
+	ws.on("open", () => {
+		advertised = listed;
+		send({
+			v: 1,
+			type: "register",
+			device,
+			room: room.code,
+			transport: policy,
+			...(listed ? { listing: listing() } : {}),
+		});
+	});
+	ws.on("ping", () => {
+		lastContact = Date.now();
+	});
+	ws.on("message", (raw) => {
+		try {
+			const obj = JSON.parse(raw.toString());
+			if (obj?.type === "reject" && !registered) {
+				const code = ["UNAUTHENTICATED", "ROOM_RESERVED", "HOST_BUSY"].includes(
+					obj.code,
+				)
+					? obj.code
+					: "REGISTRATION_FAILED";
+				console.log(JSON.stringify({ event: "registration_rejected", code }));
+				ws.close();
+				return;
+			}
+			const msg = parse(inbound, obj);
+			lastContact = Date.now();
+			if (msg.type === "registered") {
+				if (msg.room !== room.code) reject("ROOM_NOT_FOUND");
+				registered = true;
+				syncListing = () => {
+					if (listed !== advertised) {
+						send({ v: 1, type: "visibility", listing: listing() });
+						advertised = listed;
+					}
+				};
+				syncListing();
+				attempt = 0;
+				console.log(
+					JSON.stringify({ event: "room_online", room: room.code, player }),
+				);
+				return;
+			}
+			if (!registered) reject("UNAUTHENTICATED");
+			const key = `relay/${msg.peer}`;
+			const client = {
+				deliver: (body: unknown) =>
+					send({ v: 1, type: "deliver", peer: msg.peer, body }),
+				drop: (code: string) =>
+					send({ v: 1, type: "drop", peer: msg.peer, code }),
+			};
+			if (msg.type === "attach") {
+				remote.add(key);
+				const req = msg.join;
+				if (policy !== "protected" && req.rtc && !req.fallback) {
+					if (channels.size >= peerLimit) {
+						client.drop("ROOM_FULL");
+						return;
+					}
+					try {
+						room.attach(req);
+					} catch (e) {
+						client.drop(errorCode(e));
+						return;
+					}
+					let direct: typeof client | undefined;
+					const unavailable = () => {
+						participants.detach(key);
+						client.drop(
+							policy === "prefer-direct"
+								? "RTC_FALLBACK"
+								: direct
+									? "RTC_RECONNECT"
+									: "DIRECT_UNAVAILABLE",
+						);
+					};
+					if (!rtc) {
+						unavailable();
+						return;
+					}
+					try {
+						const connection = rtc.offer(
+							msg.peer,
+							client,
+							(c) => {
+								direct = c;
+								participants.attach(key, req, c);
+							},
+							(action) => {
+								if (direct) participants.dispatch(key, action, direct);
+							},
+							unavailable,
+						);
+						channels.set(key, connection);
+					} catch {
+						unavailable();
+					}
+				} else if (policy === "direct-only") {
+					client.drop("DIRECT_UNAVAILABLE");
+				} else participants.attach(key, req, client);
+			} else if (msg.type === "detach") {
+				channels.get(key)?.close();
+				channels.delete(key);
+				remote.delete(key);
+				participants.detach(key);
+			} else if (msg.type === "signal")
+				channels.get(key)?.respond(msg.signal.answer);
+			else if (!channels.has(key) && policy !== "direct-only")
+				participants.dispatch(
+					key,
+					msg.type === "ping" ? msg : msg.command,
+					client,
+				);
+		} catch {
+			ws.close(1008, "INVALID_PAYLOAD");
+		}
+	});
+	ws.on("error", () => ws.terminate());
+	ws.on("close", () => {
+		syncListing = undefined;
+		clearInterval(watch);
+		for (const key of remote) {
+			channels.get(key)?.close();
+			channels.delete(key);
+			participants.detach(key);
+		}
+		const delay =
+			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200;
+		console.log(
+			JSON.stringify({ event: "room_offline", retryMs: Math.ceil(delay) }),
+		);
+		setTimeout(connect, delay);
+	});
+}
+createInterface({ input: process.stdin }).on("line", (line) => {
+	if (line.trim() === "listing on" || line.trim() === "listing off") {
+		listed = allowGuestCodes && line.trim() === "listing on";
+		syncListing?.();
+		return;
+	}
+	if (line.trim() === "shutdown") {
+		room.close();
+		process.exit(0);
+	}
+	const request =
+		/^invite(?: (player|spectator|owner|admin|overlay|local_owner|local_overlay))?$/.exec(
+			line.trim(),
+		);
+	if (request) invites(request[1]);
+});
+process.on("message", (msg) => {
+	if (msg === "metrics")
+		process.send?.({
+			cpu: process.cpuUsage(),
+			rss: process.memoryUsage().rss,
+			rtc: [...channels.values()].reduce(
+				(sum, c) => {
+					const s = c.stats();
+					return {
+						ready: sum.ready + Number(s.ready),
+						tx: sum.tx + s.tx,
+						rx: sum.rx + s.rx,
+					};
+				},
+				{ ready: 0, tx: 0, rx: 0 },
+			),
+		});
+});
+invites();
+connect();

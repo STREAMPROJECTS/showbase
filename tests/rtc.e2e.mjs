@@ -1,0 +1,237 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { stand } from "./stand.mjs";
+
+async function session(t, policy) {
+	const s = await stand({
+		SHOWBASE_TRANSPORT: policy,
+		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
+	});
+	t.after(() => s.close());
+	const dev = await s.setup("rtc"),
+		relay = await s.relay(),
+		h = await s.host(dev);
+	await h.ready("room_online");
+	const b = await chromium.launch({
+		channel: process.env.SHOWBASE_BROWSER ?? "chrome",
+	});
+	t.after(() => b.close());
+	async function page(role, block = false, roomHost = h) {
+		const ctx = await b.newContext();
+		if (block === true)
+			await ctx.addInitScript(() => {
+				window.RTCPeerConnection = class {
+					constructor() {
+						throw Error("ICE unavailable");
+					}
+				};
+			});
+		if (block === "lose-ack")
+			await ctx.addInitScript(() => {
+				const Native = window.RTCPeerConnection;
+				window.RTCPeerConnection = class extends Native {
+					constructor(...args) {
+						super(...args);
+						this.addEventListener("datachannel", ({ channel }) => {
+							channel.addEventListener("message", (event) => {
+								const frame = JSON.parse(event.data);
+								if (
+									frame.type === "ack" &&
+									frame.id === sessionStorage.getItem("lost-ack")
+								)
+									sessionStorage.setItem("replayed-ack", frame.id);
+								if (
+									frame.type === "ack" &&
+									!sessionStorage.getItem("lost-ack")
+								) {
+									event.stopImmediatePropagation();
+									sessionStorage.setItem("lost-ack", frame.id);
+									channel.close();
+								}
+							});
+						});
+					}
+				};
+			});
+		const p = await ctx.newPage(),
+			types = [],
+			frames = [];
+		p.on("websocket", (ws) => {
+			for (const ev of ["framesent", "framereceived"])
+				ws.on(ev, (f) => {
+					const frame = JSON.parse(f.payload);
+					types.push(frame.type);
+					frames.push({ type: frame.type, id: frame.id, direction: ev });
+				});
+		});
+		await p.goto(roomHost.links[role]);
+		await p.getByLabel("Имя", { exact: true }).fill(role);
+		await p.getByRole("button", { name: "Войти" }).click();
+		return { p, types, frames };
+	}
+	return { page, h, relay, s, dev };
+}
+test("browser and native host play over RTC, delta delivery and session recovery", {
+	timeout: 50000,
+}, async (t) => {
+	const { page, h, relay } = await session(t, "direct-only");
+	const owner = await page("local_owner"),
+		{ p, types } = await page("player");
+	await p.waitForFunction(
+		() =>
+			document
+				.querySelector("#transport")
+				.textContent.includes("Прямой WebRTC"),
+		null,
+		{ timeout: 16000 },
+	);
+	const privateValue = await p.locator("#personal").innerText();
+	await owner.p.getByRole("button", { name: "Начать раунд" }).click();
+	const before = await relay.stats();
+	await p.getByRole("button", { name: "Добавить очко" }).click();
+	await p.waitForFunction(
+		() => document.querySelector("#score").textContent === "1",
+	);
+	const after = await relay.stats();
+	assert.equal(after.outFrames, before.outFrames);
+	assert.equal(after.inFrames, before.inFrames);
+	assert.ok(
+		!types.includes("command") &&
+			!types.includes("ack") &&
+			!types.includes("snapshot") &&
+			!types.includes("delta"),
+	);
+	assert.equal((await h.stats()).rtc.ready, 1);
+	await p.reload();
+	await p.waitForFunction(
+		() => document.querySelector("#score")?.textContent === "1",
+	);
+	assert.equal(await p.locator("#personal").innerText(), privateValue);
+	const blocked = await page("player", true);
+	await blocked.p.getByText(/Резервный транспорт выключен/).waitFor();
+	assert.ok(!blocked.types.includes("snapshot"));
+});
+test("direct rooms stay isolated when one host is revoked; invalid owner gets no SDP", {
+	timeout: 40000,
+}, async (t) => {
+	const { page, h, s, dev } = await session(t, "direct-only");
+	const impostor = await s.wire();
+	impostor.send({
+		v: 1,
+		type: "join",
+		room: h.code,
+		role: "owner",
+		proof: "1".repeat(64),
+		resume: false,
+		name: "Invalid",
+		rtc: true,
+	});
+	const grant = (await impostor.next()).m;
+	assert.equal(grant.type, "grant");
+	impostor.send(grant);
+	assert.equal((await impostor.next()).m.code, "FORBIDDEN");
+	const other = await s.host(await s.setup("other-host"));
+	await other.ready("room_online");
+	const a = await page("player"),
+		b = await page("player", false, other),
+		owner = await page("local_owner", false, other);
+	for (const { p } of [a, b])
+		await p.waitForFunction(() =>
+			document
+				.querySelector("#transport")
+				.textContent.includes("Прямой WebRTC"),
+		);
+	assert.notEqual(
+		await a.p.locator("#personal").innerText(),
+		await b.p.locator("#personal").innerText(),
+	);
+	await owner.p.getByRole("button", { name: "Начать раунд" }).click();
+	await b.p.getByRole("button", { name: "Добавить очко" }).click();
+	await b.p.waitForFunction(
+		() => document.querySelector("#score").textContent === "1",
+	);
+	assert.equal(await a.p.locator("#score").innerText(), "0");
+	assert.equal(
+		await s.run("scripts/manage-device.mjs", s.base, ["revoke", dev.id]).done,
+		0,
+	);
+	await h.ready("registration_rejected");
+	assert.equal((await h.stats()).rtc.ready, 0);
+	await b.p.getByRole("button", { name: "Добавить очко" }).click();
+	await b.p.waitForFunction(
+		() => document.querySelector("#score").textContent === "2",
+	);
+});
+for (const mode of ["direct-only", "prefer-direct"])
+	test(`committed RTC command with missing ACK recovers in ${mode}`, {
+		timeout: 40000,
+	}, async (t) => {
+		const { page } = await session(t, mode);
+		const owner = await page("local_owner"),
+			{ p, frames } = await page("player", "lose-ack");
+		await p.waitForFunction(() =>
+			document
+				.querySelector("#transport")
+				.textContent.includes("Прямой WebRTC"),
+		);
+		const secret = await p.locator("#personal").innerText();
+		await owner.p.getByRole("button", { name: "Начать раунд" }).click();
+		await p.getByRole("button", { name: "Добавить очко" }).click();
+		await p.waitForFunction(
+			(mode) =>
+				sessionStorage.getItem("lost-ack") &&
+				(mode === "direct-only"
+					? sessionStorage.getItem("replayed-ack") &&
+						document
+							.querySelector("#transport")
+							.textContent.includes("Прямой WebRTC")
+					: document
+							.querySelector("#transport")
+							.textContent.includes("WebSocket")) &&
+				document.querySelector("#status").textContent === "На связи" &&
+				document.querySelector("#score").textContent === "1",
+			mode,
+		);
+		const lost = await p.evaluate(() => sessionStorage.getItem("lost-ack"));
+		if (mode === "direct-only")
+			assert.ok(
+				!frames.some(
+					(f) =>
+						f.type === "command" || f.type === "snapshot" || f.type === "ack",
+				),
+			);
+		else {
+			assert.ok(
+				frames.some(
+					(f) =>
+						f.direction === "framesent" &&
+						f.type === "command" &&
+						f.id === lost,
+				),
+			);
+			assert.ok(
+				frames.some(
+					(f) =>
+						f.direction === "framereceived" &&
+						f.type === "ack" &&
+						f.id === lost,
+				),
+			);
+		}
+		assert.equal(await p.locator("#personal").innerText(), secret);
+		await p.getByRole("button", { name: "Добавить очко" }).click();
+		await owner.p.waitForFunction(
+			() => document.querySelector("#score").textContent === "2",
+		);
+	});
+test("negotiation failure falls back only in prefer-direct", {
+	timeout: 30000,
+}, async (t) => {
+	const { page } = await session(t, "prefer-direct");
+	const { p, types } = await page("player", true);
+	await p.waitForFunction(
+		() => document.querySelector("#status").textContent === "На связи",
+	);
+	assert.ok(types.includes("rtc-offer") && types.includes("snapshot"));
+});

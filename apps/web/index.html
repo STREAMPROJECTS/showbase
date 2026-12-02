@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="showbase-relay" content=""><title>Showbase</title><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"></head>
+<body><main><header><span class="signal" aria-hidden="true">≋</span> SHOWBASE</header>
+<form id="entry"><h1 id="title"></h1><label><span id="codeLabel"></span><input id="code" pattern="[a-fA-F0-9]{8}" maxlength="8" required autocapitalize="characters" spellcheck="false"></label>
+<label><span id="nickLabel"></span><input id="nick" maxlength="40" autocomplete="nickname" required></label>
+<label><span id="roleLabel"></span><select id="role"></select></label><button type="submit" id="enter"></button></form>
+<section id="room" hidden><p id="identity"></p><div id="game"></div><small id="revision"></small><small id="transport"></small></section>
+<p id="status" role="status" aria-live="polite"></p></main><script type="module" src="/app.js"></script></body></html>

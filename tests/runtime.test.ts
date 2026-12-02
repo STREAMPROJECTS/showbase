@@ -1,0 +1,206 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as pathJoin } from "node:path";
+import { randomUUID } from "node:crypto";
+import { Room, secret } from "../packages/host-runtime/index.js";
+import { counter } from "../games/test-game/index.js";
+import type { Role, Command, Join } from "../packages/protocol/index.js";
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+	while (cleanup.length) cleanup.pop()?.();
+});
+function fixture() {
+	const dir = mkdtempSync(pathJoin(tmpdir(), "showbase-unit-"));
+	const path = pathJoin(dir, "room.sqlite");
+	let room = new Room(path, counter);
+	cleanup.push(() => {
+		room.close();
+		rmSync(dir, { recursive: true });
+	});
+	const join = (role: Role): Join => ({
+		v: 1,
+		type: "join",
+		name: role,
+		room: room.code,
+		role,
+		proof: secret(),
+		resume: false,
+		...(["player", "spectator"].includes(role)
+			? {}
+			: { invite: room.invite(role as "owner" | "admin" | "overlay") }),
+	});
+	const cmd = (kind: string, expectedRevision: number): Command => ({
+		v: 1,
+		type: "command",
+		room: room.code,
+		id: randomUUID(),
+		kind,
+		expectedRevision,
+		payload: {},
+	});
+	return {
+		get room() {
+			return room;
+		},
+		join,
+		cmd,
+		path,
+		restart() {
+			room.close();
+			room = new Room(path, counter);
+		},
+	};
+}
+describe("room transactions and projections", () => {
+	it("binds single-use expiring invites and proofs to role and room", () => {
+		const f = fixture(),
+			req = f.join("admin");
+		const original = f.room.attach(req);
+		expect(f.room.attach({ ...req, resume: true })).toEqual(original);
+		expect(() => f.room.attach({ ...req, proof: secret() })).toThrow(
+			"FORBIDDEN",
+		);
+		expect(() => f.room.attach({ ...req, role: "owner" })).toThrow("FORBIDDEN");
+		expect(() =>
+			f.room.attach({
+				...req,
+				room: "00000001" === f.room.code ? "00000002" : "00000001",
+			}),
+		).toThrow("ROOM_NOT_FOUND");
+		expect(() => f.room.attach({ ...f.join("player"), resume: true })).toThrow(
+			"UNAUTHENTICATED",
+		);
+		expect(() =>
+			f.room.attach({
+				...req,
+				proof: secret(),
+				invite: f.room.invite("admin", -1000),
+			}),
+		).toThrow("FORBIDDEN");
+	});
+	it("keeps local invites and resume proofs separate from relay credentials", () => {
+		const f = fixture(),
+			remote = f.join("owner");
+		const local = {
+			...remote,
+			invite: f.room.invite("owner", 300000, "local"),
+			proof: secret(),
+		};
+		expect(() => f.room.attach(local)).toThrow("FORBIDDEN");
+		expect(() => f.room.attach(remote, "local")).toThrow("FORBIDDEN");
+		const localActor = f.room.attach(local, "local");
+		const remoteActor = f.room.attach(remote);
+		expect(localActor.id).not.toBe(remoteActor.id);
+		f.restart();
+		expect(f.room.attach({ ...local, resume: true }, "local").id).toBe(
+			localActor.id,
+		);
+		expect(() => f.room.attach({ ...local, resume: true })).toThrow(
+			"UNAUTHENTICATED",
+		);
+		expect(() => f.room.attach({ ...remote, resume: true }, "local")).toThrow(
+			"UNAUTHENTICATED",
+		);
+	});
+	it("keeps private values out of all other serialized projections", () => {
+		const f = fixture(),
+			a = f.room.attach(f.join("player"));
+		expect(f.room.snapshot(a).view.personal).toBe(a.privateData);
+		for (const role of [
+			"owner",
+			"admin",
+			"player",
+			"spectator",
+			"overlay",
+		] as const) {
+			const b = f.room.attach(f.join(role));
+			expect(JSON.stringify(f.room.snapshot(b))).not.toContain(a.privateData);
+		}
+	});
+	it("denies actions by role, phase, schema, room, version and revision", () => {
+		const f = fixture(),
+			owner = f.room.attach(f.join("owner")),
+			player = f.room.attach(f.join("player"));
+		for (const role of ["spectator", "overlay", "player"] as const)
+			expect(() =>
+				f.room.apply(f.room.attach(f.join(role)), f.cmd("start", 0)),
+			).toThrow("FORBIDDEN");
+		const inc = f.cmd("increment", 0);
+		expect(() => f.room.apply(player, inc)).toThrow("INVALID_PHASE");
+		expect(() => f.room.apply(player, { ...inc, payload: { by: 5 } })).toThrow(
+			"INVALID_PAYLOAD",
+		);
+		expect(() =>
+			f.room.apply(player, { ...inc, role: "owner" } as Command),
+		).toThrow("INVALID_PAYLOAD");
+		expect(() =>
+			f.room.apply(player, { ...inc, v: 2 } as unknown as Command),
+		).toThrow("VERSION_MISMATCH");
+		expect(() =>
+			f.room.apply(player, {
+				...inc,
+				room: f.room.code === "DEADBEEF" ? "FEEDBEEF" : "DEADBEEF",
+			}),
+		).toThrow("ROOM_NOT_FOUND");
+		expect(f.room.snapshot(owner).revision).toBe(0);
+		f.room.apply(owner, f.cmd("start", 0));
+		expect(() => f.room.apply(player, inc)).toThrow("REVISION_CONFLICT");
+		expect(() =>
+			f.room.apply(f.room.attach(f.join("admin")), f.cmd("finish", 1)),
+		).toThrow("FORBIDDEN");
+		expect(f.room.apply(owner, f.cmd("finish", 1)).revision).toBe(2);
+	});
+	it("atomic rollback on storage failure leaves command retryable", () => {
+		const f = fixture(),
+			owner = f.room.attach(f.join("owner")),
+			start = f.cmd("start", 0);
+		f.room.db.exec(
+			"CREATE TRIGGER fail BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'injected write failure'); END",
+		);
+		expect(() => f.room.apply(owner, start)).toThrow("injected write failure");
+		expect(f.room.snapshot(owner).revision).toBe(0);
+		f.room.db.exec("DROP TRIGGER fail");
+		expect(f.room.apply(owner, start)).toEqual({ revision: 1, changed: true });
+	});
+	it("restores command receipts, code and private session after reopening the database", () => {
+		const f = fixture(),
+			req = f.join("player"),
+			p = f.room.attach(req),
+			owner = f.room.attach(f.join("owner"));
+		f.room.apply(owner, f.cmd("start", 0));
+		const inc = f.cmd("increment", 1),
+			conflict = f.cmd("increment", 1);
+		expect(f.room.apply(p, inc).changed).toBe(true);
+		expect(f.room.apply(p, inc).changed).toBe(false);
+		expect(() => f.room.apply(p, conflict)).toThrow("REVISION_CONFLICT");
+		f.restart();
+		const restored = f.room.attach({ ...req, resume: true });
+		expect(restored).toEqual(p);
+		expect(f.room.code).toBe(req.room);
+		expect(f.room.apply(restored, inc)).toEqual({
+			revision: 2,
+			changed: false,
+		});
+		expect(() =>
+			f.room.apply(restored, { ...inc, expectedRevision: 2 }),
+		).toThrow("COMMAND_ID_CONFLICT");
+		expect(f.room.snapshot(restored).view.score).toBe(1);
+	});
+	it("refuses an incompatible game version or database schema without resetting the room", () => {
+		const f = fixture(),
+			owner = f.room.attach(f.join("owner"));
+		f.room.apply(owner, f.cmd("start", 0));
+		expect(
+			() =>
+				new Room(f.path, {
+					...counter,
+					manifest: { ...counter.manifest, version: "9.0.0" },
+				}),
+		).toThrow("VERSION_MISMATCH");
+		f.room.db.exec("PRAGMA user_version=9");
+		expect(() => new Room(f.path, counter)).toThrow("VERSION_MISMATCH");
+		expect(f.room.snapshot(owner).revision).toBe(1);
+	});
+});

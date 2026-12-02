@@ -1,0 +1,53 @@
+# Disposable developer-only network. Credentials are supplied by the test process.
+services:
+  db:
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_USER: supabase_admin
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${SHOWBASE_FIXTURE_PG:?required}
+    tmpfs: [/var/lib/postgresql/data]
+    volumes:
+      - ./bootstrap.sql:/docker-entrypoint-initdb.d/01-realtime.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U supabase_admin -d postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  realtime:
+    image: supabase/realtime:v2.177.1
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: "4000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${SHOWBASE_FIXTURE_PG:?required}
+      DB_NAME: postgres
+      DB_ENC_KEY: ${SHOWBASE_FIXTURE_ENC:?required}
+      DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
+      API_JWT_SECRET: ${SHOWBASE_FIXTURE_JWT:?required}
+      METRICS_JWT_SECRET: ${SHOWBASE_FIXTURE_JWT:?required}
+      SECRET_KEY_BASE: ${SHOWBASE_FIXTURE_BASE:?required}
+      RELEASE_COOKIE: ${SHOWBASE_FIXTURE_COOKIE:?required}
+      ERL_AFLAGS: "+S 2:2 -proto_dist inet_tcp"
+      GEN_RPC_SOCKET_IP: 127.0.0.1
+      CLUSTER_STRATEGIES: ""
+      RLIMIT_NOFILE: "10000"
+      APP_NAME: realtime
+      SEED_SELF_HOST: "true"
+      RUN_JANITOR: "true"
+  gateway:
+    networks: [default, entry]
+    image: caddy:2.10-alpine
+    ports:
+      - "127.0.0.1:${SHOWBASE_FIXTURE_PORT:?required}:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+networks:
+  entry: {}
+  default:
+    internal: true

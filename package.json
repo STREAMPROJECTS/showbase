@@ -1,0 +1,43 @@
+{
+  "name": "showbase",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=24.13.1 <25"
+  },
+  "scripts": {
+    "alpha:test": "node --test tests/alpha.e2e.mjs tests/platform-api.mjs",
+    "build:desktop": "node scripts/desktop-build.mjs",
+    "test:signaling": "node --test tests/rendezvous.e2e.mjs",
+    "test:turn": "node --test tests/turn.e2e.mjs",
+    "alpha": "node --env-file-if-exists=.env scripts/alpha-server.mjs",
+    "build:site": "pnpm build && node --env-file-if-exists=.env scripts/build-site.mjs",
+    "device": "node --env-file-if-exists=.env scripts/manage-device.mjs",
+    "network": "node --test tests/network.mjs",
+    "load:direct": "node scripts/direct-load.mjs",
+    "load": "node --env-file-if-exists=.env scripts/load.mjs",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint --error-on-warnings .",
+    "test": "vitest run",
+    "e2e": "node --test tests/browser.e2e.mjs tests/tls.e2e.mjs tests/rtc.e2e.mjs",
+    "relay": "node --env-file-if-exists=.env dist/apps/relay/main.js",
+    "host": "node --env-file-if-exists=.env dist/apps/host-cli/main.js",
+    "dev": "node --env-file-if-exists=.env scripts/dev.mjs"
+  },
+  "dependencies": {
+    "node-datachannel": "0.33.7",
+    "ws": "8.23.1",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.1",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.9",
+    "playwright-core": "1.58.2",
+    "@biomejs/biome": "2.4.8"
+  }
+}

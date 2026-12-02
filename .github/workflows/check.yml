@@ -1,0 +1,25 @@
+name: Showbase
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local-slice:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.1
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm run network
+      - run: pnpm run build:site
+      - run: pnpm run e2e
+      - run: pnpm run build:desktop
+      - run: node scripts/desktop-repair-test.mjs
+      - run: pnpm run alpha:test
+      - run: pnpm run test:signaling

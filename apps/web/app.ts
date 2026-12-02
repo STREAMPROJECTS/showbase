@@ -1,0 +1,326 @@
+import { BrowserChannel } from "./rtc.js";
+import { ru } from "./strings.js";
+import { decodeReply, type Snapshot } from "./frames.js";
+import { views } from "./registry.js";
+import type { Command, Role } from "../../packages/protocol/index.js";
+
+function el<T extends HTMLElement = HTMLElement>(id: string) {
+	return document.getElementById(id) as T;
+}
+const code = el<HTMLInputElement>("code"),
+	nick = el<HTMLInputElement>("nick"),
+	role = el<HTMLSelectElement>("role");
+const form = el<HTMLFormElement>("entry"),
+	status = el("status");
+const params = new URLSearchParams(location.search);
+const initialRole = params.get("role") ?? "player";
+const privileged = ["owner", "admin", "overlay"].includes(initialRole);
+const invitationKey = `showbase/invite/${params.get("room")}/${initialRole}`;
+const fragment = location.hash.slice(1);
+if (Object.hasOwn(ru.roles, initialRole) && /^[a-f0-9]{64}$/.test(fragment))
+	sessionStorage.setItem(invitationKey, fragment);
+const invited = sessionStorage.getItem(invitationKey);
+if (fragment)
+	history.replaceState(null, "", location.pathname + location.search);
+for (const [key, label] of Object.entries(ru.roles)) {
+	if (privileged ? key === initialRole : ["player", "spectator"].includes(key))
+		role.add(new Option(label, key));
+}
+role.value = Object.hasOwn(ru.roles, initialRole) ? initialRole : "player";
+code.value = params.get("room") ?? "";
+el("title").textContent = ru.title;
+el("codeLabel").textContent = ru.code;
+el("nickLabel").textContent = ru.nick;
+el("roleLabel").textContent = ru.role;
+el("enter").textContent = ru.enter;
+type Saved = {
+	proof: string;
+	name: string;
+	joined: boolean;
+	invite?: string;
+	pending?: Command;
+};
+
+let saved: Saved,
+	room = "",
+	as: Role,
+	key = "",
+	socket: WebSocket | undefined,
+	attempt = 0,
+	online = false,
+	stopped = false;
+let last: Snapshot | undefined;
+let reconnects = 0;
+let fallback = false;
+let rtc: BrowserChannel | undefined;
+function diagnostics(rtt?: number) {
+	el("transport").textContent = [
+		document.querySelector('meta[name="showbase-local"]')
+			? ru.localTransport
+			: rtc?.path === "direct"
+				? ru.direct
+				: rtc?.path === "turn"
+					? ru.turn
+					: ru.transport,
+		`${ru.reconnects} ${reconnects}`,
+		...(rtt === undefined ? [] : [`${ru.latency} ${Math.round(rtt)} ${ru.ms}`]),
+	].join(" · ");
+}
+function save() {
+	sessionStorage.setItem(key, JSON.stringify(saved));
+}
+function report(message: string) {
+	status.textContent = message;
+}
+function draw() {
+	if (!last) return;
+	el("identity").textContent =
+		`${last.name} · ${ru.roles[last.role]} · ${room}`;
+	el("revision").textContent = `${ru.revision} ${last.revision}`;
+	const render = views.get(`${last.game}@${last.gameVersion}`);
+	if (!render) {
+		el("game").replaceChildren();
+		report(explain("VERSION_MISMATCH"));
+		stopped = true;
+		socket?.close();
+		return;
+	}
+	render(el("game"), last.view, last.role, action, online && !saved.pending);
+}
+function action(kind: string) {
+	if (
+		!online ||
+		!last ||
+		saved.pending ||
+		socket?.readyState !== WebSocket.OPEN
+	)
+		return;
+	saved.pending = {
+		v: 1,
+		type: "command",
+		kind,
+		payload: {},
+		id: crypto.randomUUID(),
+		room,
+		expectedRevision: last.revision,
+	};
+	save();
+	sendAction(socket, JSON.stringify(saved.pending));
+	report(ru.waiting);
+	draw();
+}
+function explain(code: string) {
+	return ru.errors[code as keyof typeof ru.errors] ?? code;
+}
+function sendAction(ws: WebSocket, text: string) {
+	if (!rtc?.send(text) && rtc?.path === "relay") ws.send(text);
+}
+function connect() {
+	const endpoint =
+		document.querySelector<HTMLMetaElement>('meta[name="showbase-relay"]')
+			?.content ||
+		(location.protocol === "https:" ? "wss://" : "ws://") + location.host;
+	const ws = new WebSocket(`${endpoint}/room`);
+	socket = ws;
+	let first = true;
+	let probe: { id: string; at: number } | undefined;
+	function ping() {
+		if (!online || ws.readyState !== WebSocket.OPEN) return;
+		if (probe) {
+			if (performance.now() - probe.at > 10000) ws.close();
+			return;
+		}
+		probe = { id: crypto.randomUUID(), at: performance.now() };
+		sendAction(ws, JSON.stringify({ v: 1, type: "ping", id: probe.id }));
+	}
+	const interval = setInterval(ping, 4000);
+	const timeout = setTimeout(() => {
+		if (!online) ws.close();
+	}, 16000);
+	ws.onopen = () =>
+		ws.send(
+			JSON.stringify({
+				v: 1,
+				type: "join",
+				room,
+				role: as,
+				name: saved.name,
+				proof: saved.proof,
+				resume: saved.joined,
+				delta: true,
+				rtc: true,
+				...(fallback ? { fallback: true } : {}),
+				invite: saved.invite,
+			}),
+		);
+	const channel = new BrowserChannel(ws, (text) => receive(text, true));
+	rtc = channel;
+	ws.onmessage = (event) => receive(event.data, false);
+	function receive(text: string, direct: boolean) {
+		let m: ReturnType<typeof decodeReply>;
+		try {
+			const wire = JSON.parse(text);
+			if (
+				!direct &&
+				wire.v === 1 &&
+				wire.type === "rtc-offer" &&
+				typeof wire.sdp === "string"
+			) {
+				channel.path = "connecting";
+				void channel.answer(wire.sdp, wire.stun, wire.rendezvous, wire.turn);
+				return;
+			}
+			if (
+				direct &&
+				wire.v === 1 &&
+				wire.type === "path" &&
+				["direct", "turn"].includes(wire.path)
+			) {
+				channel.path = wire.path;
+				return;
+			}
+			m = decodeReply(wire, last);
+		} catch (e) {
+			if (e instanceof Error && e.message === "RESYNC") {
+				ws.close();
+				return;
+			}
+			stopped = true;
+			report(
+				explain(
+					e instanceof Error && e.message === "VERSION_MISMATCH"
+						? "VERSION_MISMATCH"
+						: "INVALID_PAYLOAD",
+				),
+			);
+			ws.close();
+			return;
+		}
+		if (m.type === "pong") {
+			if (probe && m.id === probe.id) {
+				diagnostics(performance.now() - probe.at);
+				probe = undefined;
+			}
+			return;
+		}
+		if (m.type === "grant") {
+			ws.send(JSON.stringify({ v: 1, type: "grant", token: m.token }));
+			return;
+		}
+		if (m.type === "reject") {
+			if (m.id && saved.pending?.id === m.id) {
+				delete saved.pending;
+				save();
+			}
+			if (m.code === "RTC_RECONNECT") return;
+			if (m.code === "RTC_FALLBACK") {
+				fallback = true;
+				return;
+			}
+			if (!m.id && m.code !== "HOST_OFFLINE") stopped = true;
+			report(m.code === "HOST_OFFLINE" ? ru.offline : explain(m.code));
+			draw();
+			return;
+		}
+		if (m.type === "ack" && m.id === saved.pending?.id) {
+			delete saved.pending;
+			save();
+			report(ru.online);
+			draw();
+			return;
+		}
+		if (
+			m.type !== "snapshot" ||
+			m.room !== room ||
+			m.role !== as ||
+			!Number.isSafeInteger(m.revision)
+		)
+			return;
+		if (last && m.revision < last.revision) return;
+		last = m;
+		online = true;
+		attempt = 0;
+		saved.joined = true;
+		delete saved.invite;
+		sessionStorage.removeItem(invitationKey);
+		save();
+		clearTimeout(timeout);
+		form.hidden = true;
+		el("room").hidden = false;
+		document.body.classList.add("online");
+		draw();
+		report(saved.pending ? ru.waiting : ru.online);
+		if (first) {
+			fallback = false;
+			diagnostics();
+			ping();
+		}
+		if (first && saved.pending) sendAction(ws, JSON.stringify(saved.pending));
+		first = false;
+	}
+	ws.onclose = () => {
+		channel.close();
+		clearInterval(interval);
+		clearTimeout(timeout);
+		online = false;
+		diagnostics();
+		document.body.classList.remove("online");
+		draw();
+		if (stopped) {
+			if (!saved.joined || !last || channel.path !== "relay") {
+				form.hidden = false;
+				el<HTMLButtonElement>("enter").disabled = false;
+			}
+			return;
+		}
+		reconnects++;
+		report(ru.offline);
+		setTimeout(
+			connect,
+			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200,
+		);
+	};
+}
+function begin() {
+	room = code.value.trim().toUpperCase();
+	as = role.value as Role;
+	key = `showbase/${room}/${as}`;
+	const prior = sessionStorage.getItem(key);
+	saved = prior
+		? JSON.parse(prior)
+		: {
+				name: nick.value.trim(),
+				joined: false,
+				proof: Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+					n.toString(16).padStart(2, "0"),
+				).join(""),
+			};
+	if (!saved.joined) {
+		saved.name = nick.value.trim() || saved.name;
+		if (invited && params.get("room") === room && initialRole === as)
+			saved.invite = invited;
+	}
+	save();
+	stopped = false;
+	fallback = false;
+	last = undefined;
+	attempt = 0;
+	history.replaceState(null, "", `/?room=${room}&role=${as}`);
+	document.body.classList.toggle("overlay", as === "overlay");
+	form.hidden = true;
+	el<HTMLButtonElement>("enter").disabled = true;
+	report(ru.connecting);
+	connect();
+}
+form.onsubmit = (e) => {
+	e.preventDefault();
+	begin();
+};
+if (
+	code.value &&
+	(role.value === "overlay" ||
+		sessionStorage.getItem(`showbase/${code.value}/${role.value}`))
+) {
+	if (role.value === "overlay") nick.value = ru.roles.overlay;
+	begin();
+}

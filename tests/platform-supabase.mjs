@@ -1,0 +1,286 @@
+// Actual Auth, PostgREST and PostgreSQL joined to an isolated Docker network.
+// The local runner issues requests inside the internal network. No ports are published.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { SupabasePlatform } from "../dist/apps/platform/supabase.js";
+import { directoryScenario } from "./fixtures/platform-directory.mjs";
+
+const prefix = `showbase-supabase-${randomUUID()}`,
+	network = prefix,
+	pg = `${prefix}-db`,
+	auth = `${prefix}-auth`,
+	rest = `${prefix}-rest`;
+const password = randomBytes(20).toString("hex"),
+	secret = randomBytes(36).toString("hex");
+const containers = [];
+function docker(args, input) {
+	const r = spawnSync("docker", args, {
+		encoding: "utf8",
+		windowsHide: true,
+		timeout: 45000,
+		input,
+	});
+	if (r.status !== 0) throw Error(r.stderr.trim() || "Docker failed");
+	return r.stdout.trim();
+}
+const client = `${prefix}-client`;
+function start(name, args, image, cmd = []) {
+	docker([
+		"run",
+		"--pull=never",
+		"-d",
+		"--network",
+		network,
+		"--name",
+		name,
+		...args,
+		image,
+		...cmd,
+	]);
+	containers.push(name);
+}
+function sql(stmt) {
+	return docker(
+		[
+			"exec",
+			"-i",
+			pg,
+			"psql",
+			"-X",
+			"-qAt",
+			"-v",
+			"ON_ERROR_STOP=1",
+			"-U",
+			"postgres",
+		],
+		stmt,
+	);
+}
+function env(vars) {
+	return Object.entries(vars).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+}
+async function internalFetch(url, options = {}) {
+	const script = `let payload=""; for await(const chunk of process.stdin)payload+=chunk;
+ const {url,options}=JSON.parse(payload);
+ const res=await fetch(url,{...options,signal:AbortSignal.timeout(5000)});
+ console.log(JSON.stringify({status:res.status,body:await res.text()}));`;
+	const input = JSON.stringify({
+		url,
+		options: {
+			method: options.method ?? "GET",
+			headers: options.headers,
+			body: options.body,
+		},
+	});
+	const raw = docker(
+		["exec", "-i", client, "node", "--input-type=module", "-e", script],
+		input,
+	);
+	const reply = JSON.parse(raw);
+	return new Response(reply.body || null, { status: reply.status });
+}
+async function ready(check, label, container = pg) {
+	let lastError = "";
+	for (let i = 0; i < 65; i++) {
+		try {
+			if (await check()) return;
+		} catch (e) {
+			lastError = e.message
+				.replaceAll(password, "[test]")
+				.replaceAll(secret, "[test]");
+		}
+		if (
+			docker(["inspect", "--format", "{{.State.Status}}", container]) ===
+			"exited"
+		) {
+			const logs = spawnSync("docker", ["logs", "--tail", "8", container], {
+				encoding: "utf8",
+				windowsHide: true,
+			});
+			const detail = (logs.stdout + logs.stderr)
+				.replaceAll(password, "[test]")
+				.replaceAll(secret, "[test]");
+			throw Error(
+				`${label} stopped before serving requests: ${detail.slice(-1400)}`,
+			);
+		}
+		await delay(200);
+	}
+	throw Error(`${label} did not start: ${lastError.slice(0, 400)}`);
+}
+function context() {
+	return {
+		tokens: { access: "" },
+		setTokens(tokens) {
+			this.tokens = tokens;
+		},
+	};
+}
+docker(["network", "create", "--internal", network]);
+try {
+	start(client, [], "node:24-alpine", [
+		"node",
+		"-e",
+		"setInterval(()=>{},60000)",
+	]);
+	start(
+		pg,
+		[
+			"--tmpfs",
+			"/var/lib/postgresql/data:rw,size=384m",
+			...env({ POSTGRES_PASSWORD: password }),
+		],
+		"postgres:17",
+	);
+	await ready(() => {
+		return sql("select 1") === "1";
+	}, "Postgres");
+	sql(`create role anon; create role authenticated; create role authenticator noinherit login password '${password}';
+ grant anon,authenticated to authenticator; create role supabase_auth_admin login password '${password}';
+ create schema auth authorization supabase_auth_admin; alter role supabase_auth_admin set search_path=auth;
+ grant usage on schema auth to anon,authenticated;
+ `);
+	start(
+		auth,
+		[
+			...env({
+				GOTRUE_API_HOST: "0.0.0.0",
+				GOTRUE_API_PORT: "9999",
+				API_EXTERNAL_URL: "http://127.0.0.1:9999",
+				GOTRUE_SITE_URL: "http://127.0.0.1:4380",
+				GOTRUE_DB_DRIVER: "postgres",
+				GOTRUE_DB_DATABASE_URL: `postgres://supabase_auth_admin:${password}@${pg}:5432/postgres`,
+				GOTRUE_JWT_SECRET: secret,
+				GOTRUE_JWT_AUD: "authenticated",
+				GOTRUE_JWT_DEFAULT_GROUP_NAME: "authenticated",
+				GOTRUE_EXTERNAL_EMAIL_ENABLED: "true",
+				GOTRUE_MAILER_AUTOCONFIRM: "true",
+			}),
+		],
+		"supabase/gotrue:v2.199.0",
+	);
+	const authUrl = `http://${auth}:9999`;
+	await ready(
+		async () => (await internalFetch(`${authUrl}/health`)).ok,
+		"Supabase Auth",
+		auth,
+	);
+	// The Supabase Postgres image reads PostgREST's aggregate claims setting.
+	sql(
+		"create or replace function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;",
+	);
+	sql(
+		await readFile(
+			new URL("../apps/platform/schema.sql", import.meta.url),
+			"utf8",
+		),
+	);
+	sql(
+		await readFile(
+			new URL("../apps/platform/directory.sql", import.meta.url),
+			"utf8",
+		),
+	);
+	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs"], {
+		encoding: "utf8",
+	});
+	assert.equal(seed.status, 0);
+	sql(seed.stdout);
+	start(
+		rest,
+		[
+			...env({
+				PGRST_DB_URI: `postgres://authenticator:${password}@${pg}:5432/postgres`,
+				PGRST_DB_SCHEMAS: "public",
+				PGRST_DB_ANON_ROLE: "anon",
+				PGRST_JWT_SECRET: secret,
+			}),
+		],
+		"postgrest/postgrest:v14.18",
+	);
+	const restUrl = `http://${rest}:3000`;
+	await ready(
+		async () => (await internalFetch(`${restUrl}/sb_catalog`)).ok,
+		"PostgREST",
+		rest,
+	);
+	// This local router replaces only the hosted gateway. Both upstream APIs and their database are real.
+	const adapter = new SupabasePlatform(
+		{ url: "https://test.invalid", publishableKey: "sb_publishable_test" },
+		(url, opts) => {
+			const { pathname, search } = new URL(url);
+			const authRoute = pathname.startsWith("/auth/v1/");
+			return internalFetch(
+				(authRoute ? authUrl : restUrl) + pathname.slice(8) + search,
+				opts,
+			);
+		},
+	);
+	const a = context(),
+		b = context(),
+		account = {
+			email: "alice@example.test",
+			password: randomBytes(18).toString("hex"),
+			name: "Алиса",
+		};
+	assert.equal((await adapter.games()).length, 3);
+	assert.deepEqual(await adapter.lobbies(), []);
+	const signup = await adapter.register(account, a);
+	assert.equal(signup.user.name, account.name);
+	assert.equal((await adapter.rename("Анна", a)).user.name, "Анна");
+	const bob = await adapter.register(
+		{ ...account, email: "bob@example.test", name: "Борис" },
+		b,
+	);
+	assert.notEqual(bob.user.id, signup.user.id);
+	for (let i = 0; i < 2; i++)
+		assert.deepEqual((await adapter.acquire("showbase.test-game", a)).library, [
+			"showbase.test-game",
+		]);
+	assert.deepEqual((await adapter.session(b)).library, []);
+	await assert.rejects(
+		() => adapter.acquire("lotomal", b),
+		(e) => e.status === 409,
+	);
+	const oldRefresh = a.tokens.refresh;
+	a.tokens.access = "invalid";
+	const resumed = await adapter.session(a);
+	assert.equal(resumed.user.name, "Анна");
+	assert.notEqual(a.tokens.refresh, oldRefresh);
+	assert.equal((await adapter.logout(a)).user, null);
+	assert.equal((await adapter.session(a)).user, null);
+	assert.deepEqual(
+		(
+			await adapter.login(
+				{ email: account.email, password: account.password },
+				a,
+			)
+		).library,
+		["showbase.test-game"],
+	);
+	console.log(
+		"PASS real GoTrue + PostgREST local signup, login, profile, account isolation, free module, token refresh and logout",
+	);
+	await directoryScenario({
+		adapter,
+		sql,
+		internalFetch,
+		restUrl,
+		context,
+		alice: { user: signup.user.id, token: a.tokens.access },
+		bob: { user: bob.user.id, token: b.tokens.access },
+	});
+	console.log(
+		"PASS Host and relay directory RPC with consent, renew, expiry, withdrawal, reconnection and device revocation",
+	);
+} finally {
+	for (const name of containers.reverse()) {
+		try {
+			docker(["rm", "-fv", name]);
+		} catch {}
+	}
+	docker(["network", "rm", network]);
+}

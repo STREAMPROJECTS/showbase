@@ -1,0 +1,495 @@
+// Private line-oriented IPC with the native shell. No management HTTP listener.
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmdirSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
+
+const bundle = process.cwd(),
+	profile = resolve(
+		process.env.SHOWBASE_PROFILE ||
+			join(process.env.LOCALAPPDATA, "Showbase", "Alpha"),
+	);
+const publicFile = join(profile, "public-lobby.json"),
+	routeFile = join(profile, "join-route.json"),
+	prefs = join(profile, "host.json");
+mkdirSync(profile, { recursive: true });
+const json = (file) =>
+	JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+const atomic = (file, value) => {
+	mkdirSync(dirname(file), { recursive: true });
+	const tmp = `${file}.${randomUUID()}.tmp`;
+	writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
+	renameSync(tmp, file);
+};
+const config = existsSync(prefs)
+	? json(prefs)
+	: { data: join(profile, "data"), mode: "protected", listed: false };
+const catalog = json(join(bundle, "packages", "manifest.json"));
+let game = catalog.find((m) => m.id === config.selected) || catalog[0];
+if (!game) throw Error("Missing first-party modules");
+let modulePath = join(bundle, "dist", "games", game.directory);
+const hash = (file) =>
+	createHash("sha256").update(readFileSync(file)).digest("hex");
+const installed = () =>
+	game.files.every(
+		(f) =>
+			existsSync(join(modulePath, f.name)) &&
+			hash(join(modulePath, f.name)) === f.sha256,
+	);
+const journal = () => join(config.data, "recent-room.json");
+const recent = () => (existsSync(journal()) ? json(journal()) : null);
+function roomDir(id) {
+	if (!/^[0-9a-f-]{36}$/.test(id))
+		throw Error("Некорректный идентификатор лобби");
+	return join(config.data, "rooms", id);
+}
+function mayChange() {
+	if (host || relay) throw Error("Сначала остановите лобби");
+}
+function install() {
+	mayChange();
+	const parent = dirname(modulePath);
+	mkdirSync(parent, { recursive: true });
+	const old = `${modulePath}.previous`,
+		next = mkdtempSync(join(parent, "install-"));
+	const discard = (dir) => {
+		if (!existsSync(dir)) return;
+		for (const f of game.files) {
+			const file = join(dir, f.name);
+			if (existsSync(file)) unlinkSync(file);
+		}
+		rmdirSync(dir);
+	};
+	if (existsSync(old)) {
+		if (!existsSync(modulePath)) renameSync(old, modulePath);
+		else discard(old);
+	}
+	try {
+		for (const f of game.files) {
+			const target = join(next, f.name);
+			copyFileSync(join(bundle, "packages", game.directory, f.name), target);
+			if (hash(target) !== f.sha256) throw Error("Нарушена целостность пакета");
+		}
+		if (existsSync(modulePath)) renameSync(modulePath, old);
+		try {
+			renameSync(next, modulePath);
+		} catch (e) {
+			if (existsSync(old)) renameSync(old, modulePath);
+			throw e;
+		}
+		discard(old);
+	} finally {
+		discard(next);
+	}
+}
+function remove() {
+	mayChange();
+	for (const f of game.files) {
+		const file = join(modulePath, f.name);
+		if (existsSync(file)) unlinkSync(file);
+	}
+}
+let allowGuests = true;
+let host,
+	relay,
+	active,
+	port,
+	online = false,
+	localReady = false,
+	links,
+	heartbeat,
+	shutting = false,
+	relayRetry;
+let queue = Promise.resolve();
+const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
+function readState() {
+	const saved = recent();
+	let revision = null;
+	if (active && localReady) {
+		let db;
+		try {
+			db = new DatabaseSync(join(roomDir(active), "room.sqlite"), {
+				readOnly: true,
+			});
+			const row = db.prepare("SELECT revision FROM room").get();
+			revision = row.revision;
+		} catch {
+		} finally {
+			db?.close();
+		}
+	}
+	return {
+		installed: installed(),
+		running: Boolean(host),
+		online,
+		localReady,
+		code: links ? new URL(links.player).searchParams.get("room") : null,
+		port,
+		guestOpen: active ? allowGuests : config.guests !== false,
+		mode: config.mode,
+		listed: config.listed,
+		data: config.data,
+		recover: Boolean(saved && (!saved.gameId || saved.gameId === game.id)),
+		games: catalog.map((m) => ({ id: m.id, title: m.title })),
+		gameId: game.id,
+		gameTitle: game.title,
+		summary: game.summary,
+		category: game.category,
+		art: game.art,
+		version: game.version,
+		revision,
+	};
+}
+function notify() {
+	if (!shutting) emit({ type: "state", ...readState() });
+}
+function publish() {
+	if (!online || !allowGuests || !links) return;
+	const entry = {
+		code: new URL(links.player).searchParams.get("room"),
+		port,
+		gameId: game.id,
+		expiresAt: Date.now() + 12000,
+	};
+	atomic(routeFile, entry);
+	if (config.listed) atomic(publicFile, entry);
+	else if (existsSync(publicFile)) unlinkSync(publicFile);
+}
+function unpublish() {
+	if (existsSync(publicFile)) unlinkSync(publicFile);
+	if (existsSync(routeFile)) unlinkSync(routeFile);
+}
+function envFor(dir) {
+	const clean = { ...process.env };
+	for (const field of [
+		"SHOWBASE_TURN_ONLY",
+		"SHOWBASE_TURN_HOST",
+		"SHOWBASE_STUN",
+		"SHOWBASE_LOCAL_PORT",
+		"NODE_OPTIONS",
+	])
+		delete clean[field];
+	return {
+		...clean,
+		SHOWBASE_DATA: dir,
+		SHOWBASE_PORT: String(port),
+		SHOWBASE_WEB_ORIGIN: `http://127.0.0.1:${port}`,
+		SHOWBASE_RELAY_ORIGIN: `ws://127.0.0.1:${port}`,
+		SHOWBASE_REGISTRY_DIR: join(profile, "registry"),
+		SHOWBASE_RELAY_ONLY: "0",
+		SHOWBASE_SIGNALING: "wss",
+		SHOWBASE_ALLOW_GUEST_CODES: allowGuests ? "yes" : "no",
+		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
+		SHOWBASE_GAME_ID: game.id,
+		SHOWBASE_TRANSPORT: config.mode,
+		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
+	};
+}
+function child(script, env, handler) {
+	const cp = spawn(process.execPath, [script], {
+		cwd: bundle,
+		env,
+		windowsHide: true,
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	const lines = createInterface({ input: cp.stdout });
+	lines.on("line", (line) => {
+		let m;
+		try {
+			m = JSON.parse(line);
+		} catch {
+			return;
+		}
+		handler?.(m);
+		if (typeof m.event === "string") cp.emit(`app:${m.event}`, m);
+	});
+	cp.stderr.resume();
+	cp.on("error", () => {});
+	return cp;
+}
+function wait(cp, event, ms = 12000) {
+	return new Promise((res, rej) => {
+		const timer = setTimeout(() => done(Error("Превышено время запуска")), ms);
+		const ok = () => done(),
+			bad = () => done(Error("Процесс завершился до готовности"));
+		function done(e) {
+			clearTimeout(timer);
+			cp.off(`app:${event}`, ok);
+			cp.off("exit", bad);
+			cp.off("error", bad);
+			if (e) rej(e);
+			else res();
+		}
+		cp.once(`app:${event}`, ok);
+		cp.once("exit", bad);
+		cp.once("error", bad);
+	});
+}
+async function stopChild(cp, graceful = false) {
+	if (!cp || cp.exitCode !== null || cp.signalCode) return;
+	const end = once(cp, "exit");
+	if (graceful && cp.stdin.writable) {
+		cp.stdin.write("shutdown\n");
+		const watchdog = setTimeout(() => {
+			if (cp.exitCode === null && !cp.signalCode) cp.kill();
+		}, 2000);
+		try {
+			await end;
+		} finally {
+			clearTimeout(watchdog);
+		}
+		return;
+	}
+	cp.kill();
+	await end;
+}
+async function stop() {
+	clearInterval(heartbeat);
+	clearTimeout(relayRetry);
+	heartbeat = undefined;
+	unpublish();
+	const h = host,
+		r = relay;
+	host = relay = undefined;
+	online = localReady = false;
+	links = active = undefined;
+	await Promise.all([stopChild(h, true), stopChild(r)]);
+	notify();
+}
+async function availablePort(preferred) {
+	const srv = createServer();
+	try {
+		srv.listen(preferred, "127.0.0.1");
+		await once(srv, "listening");
+		const selected = srv.address().port;
+		await new Promise((ok) => srv.close(ok));
+		return selected;
+	} catch (err) {
+		if (preferred && err.code === "EADDRINUSE") return availablePort(0);
+		throw err;
+	}
+}
+async function startRelay(env) {
+	const cp = child("dist/apps/relay/main.js", env);
+	relay = cp;
+	cp.once("exit", () => {
+		if (relay !== cp) return;
+		relay = undefined;
+		online = false;
+		unpublish();
+		notify();
+		if (host && !shutting)
+			relayRetry = setTimeout(() => startRelay(env).catch(() => {}), 1500);
+	});
+	await wait(cp, "relay_ready");
+	return cp;
+}
+async function start(recover) {
+	mayChange();
+	if (!installed()) throw Error("Установите проверенный модуль из магазина");
+	const saved = recent();
+	if (
+		recover &&
+		(!saved ||
+			saved.version !== game.version ||
+			(saved.gameId && saved.gameId !== game.id))
+	)
+		throw Error("Нет сохранённого лобби этой версии");
+	const id = recover ? saved.id : randomUUID(),
+		dir = roomDir(id);
+	mkdirSync(dir, { recursive: true });
+	active = id;
+	allowGuests = recover ? saved.guests !== false : config.guests !== false;
+	port = await availablePort(recover ? saved.port : 4317);
+	const env = envFor(dir);
+	// The local device registry belongs to this desktop installation. Never send
+	// a device key to an already-running process occupying the preferred port.
+	try {
+		const init = child("scripts/setup.mjs", env);
+		const [exit] = await once(init, "exit");
+		if (exit !== 0) throw Error("Регистрация устройства отклонена");
+		await startRelay(env);
+		const cp = child("dist/apps/host-cli/main.js", env, (m) => {
+			if (m.event === "invites_ready") {
+				links = json(join(dir, "invites.json"));
+				localReady = true;
+				notify();
+			}
+			if (m.event === "room_online") {
+				online = true;
+				atomic(journal(), {
+					id,
+					port,
+					version: game.version,
+					gameId: game.id,
+					guests: allowGuests,
+				});
+				publish();
+				notify();
+			}
+			if (m.event === "registration_rejected" || m.event === "room_offline") {
+				online = false;
+				unpublish();
+				notify();
+			}
+		});
+		host = cp;
+		cp.once("exit", () => {
+			if (host === cp) {
+				stop().catch(() => {});
+			}
+		});
+		await wait(cp, "room_online");
+		heartbeat = setInterval(() => {
+			try {
+				publish();
+				notify();
+			} catch {
+				emit({ type: "error", message: "Не удалось обновить состояние лобби" });
+			}
+		}, 3000);
+	} catch (e) {
+		await stop();
+		throw e;
+	}
+}
+async function action(m) {
+	if (!m || typeof m.cmd !== "string") throw Error("Некорректная команда");
+	switch (m.cmd) {
+		case "select": {
+			mayChange();
+			const pick = catalog.find((entry) => entry.id === m.value);
+			if (!pick) throw Error("Недоступный игровой модуль");
+			game = pick;
+			modulePath = join(bundle, "dist", "games", game.directory);
+			config.selected = game.id;
+			atomic(prefs, config);
+			break;
+		}
+		case "state":
+			break;
+		case "install":
+			install();
+			break;
+		case "remove":
+			remove();
+			break;
+		case "start":
+			await start(false);
+			break;
+		case "recover":
+			await start(true);
+			break;
+		case "stop":
+			await stop();
+			break;
+		case "mode":
+			mayChange();
+			if (!["direct-only", "prefer-direct", "protected"].includes(m.value))
+				throw Error("Некорректный транспорт");
+			config.mode = m.value;
+			atomic(prefs, config);
+			break;
+		case "guests":
+			mayChange();
+			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
+			config.guests = m.value;
+			if (!config.guests) config.listed = false;
+			atomic(prefs, config);
+			break;
+		case "listed":
+			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
+			if (m.value && !(active ? allowGuests : config.guests !== false))
+				throw Error("Комната требует ролевое приглашение");
+			config.listed = m.value;
+			if (host?.stdin.writable)
+				host.stdin.write(m.value ? "listing on\n" : "listing off\n");
+			atomic(prefs, config);
+			publish();
+			break;
+		case "storage":
+			mayChange();
+			if (typeof m.value !== "string" || !isAbsolute(m.value))
+				throw Error("Выберите абсолютный путь к папке");
+			config.data = join(resolve(m.value), "ShowbaseData");
+			mkdirSync(config.data, { recursive: true });
+			atomic(prefs, config);
+			break;
+		case "link": {
+			if (
+				!host ||
+				!links ||
+				![
+					"player",
+					"spectator",
+					"admin",
+					"local_owner",
+					"local_overlay",
+				].includes(m.role)
+			)
+				throw Error("Лобби недоступно");
+			const fresh = wait(host, "invites_ready", 4000);
+			host.stdin.write(`invite ${m.role}\n`);
+			await fresh;
+			emit({ type: "link", open: m.open === true, url: links[m.role] });
+			break;
+		}
+		case "quit":
+			shutting = true;
+			await stop();
+			await stopChild(localSite);
+			process.exit(0);
+			break;
+		default:
+			throw Error("Неизвестная команда");
+	}
+	notify();
+}
+let localSite;
+const sitePort = Number(process.env.SHOWBASE_PLATFORM_PORT || 4380);
+if ((await availablePort(sitePort)) === sitePort) {
+	localSite = child("scripts/alpha-server.mjs", {
+		...process.env,
+		NODE_OPTIONS: "",
+		SHOWBASE_PLATFORM_PORT: String(sitePort),
+		SHOWBASE_PLATFORM_DATA: join(profile, "platform"),
+		SHOWBASE_ALPHA_LOCAL_PLAYER: "http://127.0.0.1:4317/",
+		SHOWBASE_ALPHA_LOBBY_FILE: publicFile,
+		SHOWBASE_ALPHA_INSTALLER_FILE: join(bundle, "..", "Showbase-Alpha-Setup.exe"),
+	});
+}
+const input = createInterface({ input: process.stdin });
+input.on("line", (line) => {
+	queue = queue.then(async () => {
+		try {
+			await action(JSON.parse(line));
+		} catch (e) {
+			emit({ type: "error", message: e.message });
+		} finally {
+			emit({ type: "done" });
+		}
+	});
+});
+input.on("close", () => {
+	shutting = true;
+	queue
+		.finally(() => stop())
+		.finally(() => stopChild(localSite))
+		.finally(() => process.exit(0));
+});
+unpublish();
+notify();
