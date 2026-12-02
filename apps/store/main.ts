@@ -272,6 +272,19 @@ function player(code: string, port?: number) {
 	url.searchParams.set("room", code);
 	return url.href;
 }
+async function destination(code: string) {
+	if (location.hostname !== "127.0.0.1") return player(code);
+	try {
+		const resolved = await request(localRoute, "resolve", { code });
+		if (resolved.lobby.code !== code) throw Error("Проверьте код лобби.");
+		return player(code, resolved.lobby.port);
+	} catch (error) {
+		if (!(error instanceof ApiError) || error.status !== 404) throw error;
+		if (meta("alpha-managed-directory") === "yes")
+			throw Error("Комната недоступна. Проверьте код у ведущего.");
+		return player(code);
+	}
+}
 async function loadLobbies(id: number, gameId?: string) {
 	try {
 		const feed = await request(lobbyList, "lobbies");
@@ -655,20 +668,7 @@ main.addEventListener("submit", (e) => {
 				const code = String(data.code).trim().toUpperCase();
 				if (!/^[0-9A-F]{8}$/.test(code))
 					throw Error("Код состоит из восьми символов 0–9 и A–F.");
-				let port: number | undefined;
-				if (location.hostname === "127.0.0.1") {
-					try {
-						const resolved = await request(localRoute, "resolve", { code });
-						if (resolved.lobby.code !== code)
-							throw Error("Проверьте код лобби.");
-						port = resolved.lobby.port;
-					} catch (error) {
-						// A standalone CLI room may use the configured local player without registration.
-						if (!(error instanceof ApiError) || error.status !== 404)
-							throw error;
-					}
-				}
-				location.assign(player(code, port));
+				location.assign(await destination(code));
 			},
 			b,
 			form,
@@ -807,8 +807,19 @@ if (
 }
 const invitation = new URLSearchParams(location.search);
 if (invitation.has("room")) {
-	const to = new URL(meta("alpha-player"), location.origin);
-	to.search = location.search;
-	to.hash = location.hash;
-	location.replace(to.href);
+	void (async () => {
+		try {
+			const to = new URL(await destination(invitation.get("room") ?? ""));
+			to.search = location.search;
+			to.hash = location.hash;
+			location.replace(to.href);
+		} catch (error) {
+			history.replaceState(null, "", location.pathname + "#lobbies");
+			await start();
+			const message = document.querySelector("#join .field-message");
+			if (message)
+				message.textContent =
+					error instanceof Error ? error.message : "Комната недоступна.";
+		}
+	})();
 } else void start();

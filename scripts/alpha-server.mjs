@@ -34,7 +34,8 @@ const platform = createPlatform({
 		: {}),
 });
 const installer = resolve(
-		process.env.SHOWBASE_ALPHA_INSTALLER_FILE || "artifacts/Showbase-Alpha-Setup.exe",
+		process.env.SHOWBASE_ALPHA_INSTALLER_FILE ||
+			"artifacts/Showbase-Alpha-Setup.exe",
 	),
 	download = "/download/Showbase-Alpha-Setup.exe";
 const types = {
@@ -102,6 +103,12 @@ const server = createServer(
 					"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://static-cdn.jtvnw.net; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 				);
 				const page = template
+					.replace(
+						'<meta name="alpha-player"',
+						process.env.SHOWBASE_ALPHA_LOBBY_FILE
+							? '<meta name="alpha-managed-directory" content="yes"><meta name="alpha-player"'
+							: '<meta name="alpha-player"',
+					)
 					.replace(
 						'name="alpha-player" content="/play.html"',
 						`name="alpha-player" content="${player.href}"`,

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, writeFile, rename, rm, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { stand, freePort, processFor } from "./stand.mjs";
 
 test("Alpha discovery, account, library, installer, guest room and responsive navigation", {
@@ -52,8 +52,15 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	});
 	cleanups.push(() => proc.stop());
 	await proc.ready("alpha_ready");
-	const b = await chromium.launch({
-		channel: process.env.SHOWBASE_BROWSER ?? "chrome",
+	const selected = process.env.SHOWBASE_BROWSER ?? "chrome";
+	const engine =
+		selected === "firefox"
+			? firefox
+			: selected === "webkit"
+				? webkit
+				: chromium;
+	const b = await engine.launch({
+		...(engine === chromium ? { channel: selected } : {}),
 		headless: true,
 	});
 	cleanups.push(() => b.close());
@@ -219,6 +226,17 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await guest.goto(`${origin}/#lobbies`);
 	await guest.getByText(host.code, { exact: true }).waitFor();
 	await shot(guest, "web-lobbies");
+	const unknown = host.code === "00000001" ? "00000002" : "00000001";
+	await guest.goto(origin + "/?room=" + unknown);
+	await guest
+		.getByText("Комната недоступна. Проверьте код у ведущего.")
+		.waitFor();
+	assert.equal(new URL(guest.url()).origin, origin);
+	const directLink = await guestCtx.newPage();
+	await directLink.goto(origin + "/?room=" + host.code);
+	await directLink.getByLabel("Имя", { exact: true }).waitFor();
+	assert.equal(new URL(directLink.url()).port, new URL(host.links.player).port);
+	await directLink.close();
 	await rename(listing, join(files, "join-route.json"));
 	await guest.getByRole("button", { name: /Обновить/ }).click();
 	await guest.getByText("Публичных лобби пока нет").waitFor();
