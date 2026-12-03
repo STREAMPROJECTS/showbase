@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Previous,[string]$Version)
+param([Parameter(Mandatory=$true)][string]$Previous,[string]$Version,[switch]$PublicChannel)
 $ErrorActionPreference='Stop'
 if(!$Version){ $Version=(Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version }
 $assetsTask=Join-Path "artifacts/releases" ("v"+$Version)
@@ -73,6 +73,16 @@ $bad=Get-ChildItem $new.FullName -Recurse -File | Where-Object Name -Match '^(\.
 if($bad){throw 'Private runtime data in release'}
 Write-Output 'PASS two builds, previous program retained, signature accepted, edited manifest refused, private filenames absent'
 $older=$versions | Where-Object Name -Like ($previousVersion+'-*')
+if ($PublicChannel) {
+ $previousAssembly = [Reflection.Assembly]::LoadFile((Join-Path $older.FullName 'ShowbaseHost.exe'))
+ $check = $previousAssembly.GetType('Showbase.Updates').GetMethod('Check',$flags)
+ $pending = $check.Invoke($null,@())
+ $published = $pending.GetAwaiter().GetResult()
+ if ($published.version -ne $Version -or $published.sha256 -ne (Get-FileHash -LiteralPath $candidateSetup).Hash) {
+  throw 'Previous Windows client did not discover the published signed update'
+ }
+ Write-Output "PASS installed $previousVersion discovered the signed public $Version update"
+}
 node scripts/desktop-rollback-test.mjs $older.FullName $new.FullName
 if($LASTEXITCODE){throw 'Runtime rollback test failed'}
 Write-Output $new.FullName
