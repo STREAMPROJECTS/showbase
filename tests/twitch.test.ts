@@ -200,23 +200,56 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 			},
 			event: { client_id: "event-client", user_id: "321" },
 		});
-		const deliver = (sig: string, timestamp = at) =>
+		const deliver = (
+			sig: string,
+			timestamp = at,
+			type = "notification",
+			raw = event,
+		) =>
 			siteFetch(site + "/api/twitch/revoke", {
 				method: "POST",
 				headers: {
 					"Twitch-Eventsub-Message-Id": eventId,
 					"Twitch-Eventsub-Message-Timestamp": timestamp,
-					"Twitch-Eventsub-Message-Type": "notification",
+					"Twitch-Eventsub-Message-Type": type,
 					"Twitch-Eventsub-Message-Signature": "sha256=" + sig,
 				},
-				body: event,
+				body: raw,
 			});
-		const sig = createHmac(
-			"sha256",
-			process.env.SHOWBASE_TWITCH_EVENT_SECRET ?? "",
-		)
-			.update(eventId + at + event)
-			.digest("hex");
+		const sign = (raw: string) =>
+			createHmac("sha256", process.env.SHOWBASE_TWITCH_EVENT_SECRET ?? "")
+				.update(eventId + at + raw)
+				.digest("hex");
+		const subscription = JSON.parse(event).subscription;
+		const webhookChallenge = random();
+		const verification = JSON.stringify({ subscription, challenge: webhookChallenge });
+		const verified = await deliver(
+			sign(verification),
+			at,
+			"webhook_callback_verification",
+			verification,
+		);
+		expect(verified.status).toBe(200);
+		expect(verified.headers.get("content-type")).toMatch(/^text\/plain/);
+		expect(await verified.text()).toBe(webhookChallenge);
+		const removed = JSON.stringify({
+			subscription: {
+				...subscription,
+				status: "notification_failures_exceeded",
+			},
+		});
+		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+		expect(
+			(await deliver(sign(removed), at, "revocation", removed)).status,
+		).toBe(204);
+		expect(warning).toHaveBeenCalledWith(
+			JSON.stringify({
+				event: "twitch_eventsub_subscription_revoked",
+				reason: "notification_failures_exceeded",
+			}),
+		);
+		expect(withdrawals).toBe(0);
+		const sig = sign(event);
 		expect((await deliver("0".repeat(64))).status).toBe(403);
 		expect(
 			(await deliver(sig, new Date(Date.now() - 660000).toISOString())).status,
