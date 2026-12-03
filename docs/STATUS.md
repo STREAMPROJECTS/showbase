@@ -1,5 +1,17 @@
 # Showbase — состояние на 3 декабря 2026 года
 
+## Итог трёх параллельных направлений, 3 декабря
+
+Все три чата завершили текущие задачи. Координатор сверил SHA на GitHub и успешные прогоны Windows CI для каждого SHA. Результаты находятся в отдельных ветках. Основная ветка — `e99a0dd`. [Действующий сайт](https://showbase-swart.vercel.app/) ответил HTTP 200.
+
+| Направление | Итоговый код и проверки | Граница результата |
+| --- | --- | --- |
+| Compact Gaming UI | [Снимки и измерения](https://github.com/STREAMPROJECTS/showbase/tree/b8a2bdf/docs/design-review/compact) · [CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47116421776). Общие компоненты сайта и библиотеки, локальные шрифты и иконки, 14 браузерных экранов и реальные окна Windows. На итоговом SHA проверено 378 сочетаний состояний и подписей. Контраст текста от 5,00:1. | [Защищённый preview](https://showbase-p5v4beilo-showbase.vercel.app/compact/index.html) соответствует `446637b`; последний набор проверок и исправление hover доступны на `b8a2bdf`. Windows-прототип в простое занял 341,5 МиБ, прежний Host — 167,5 МиБ. Раунд обслуживал прежний Host. Физическая смена DPI между мониторами остаётся открытой. |
+| Host и Lotomal | [Матрица переноса](https://github.com/STREAMPROJECTS/showbase/blob/f4ae65e/docs/LOTOMAL_AUDIT.md) · [CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47114678464). Исправлены список на старте и разрыв связи Host при позднем входе. Пройдены 38 unit-тестов, 4 сетевых, 7 общих браузерных сценариев и 2 сценария Lotomal. Проверены отдельный пакет в установленном Host, полный раунд с паролем, архив, восстановление и прозрачная сцена в OBS Studio 32.2.1 после остановки relay. | Сборка `f4ae65e` проверена локально. Для полевого раунда нужны домашний Host и физический телефон в мобильной сети. Открыты аватары, индикаторы присутствия и перенос старых идентичностей. |
+| Полевой стенд и Twitch | [Результаты и команда воспроизведения](https://github.com/STREAMPROJECTS/showbase/blob/91c7178/docs/FIELD_TEST.md#выделенный-полевой-стенд) · [CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47114751333). Развёрнуты отдельные сайт, БД и relay. По внешнему WSS подтверждены ход, восстановление, отсутствие двойного начисления и отзыв устройства. | Оба конца работали на одном Windows-ПК. [Полевой сайт](https://showbase-field-preview.vercel.app/) отвечает 200, [relay](https://showbase-field-relay.showbase-streamprojects.workers.dev/health) возвращает протокол 1, Twitch config нового стенда возвращает `enabled=false`. Реальный вход, LIVE, межсетевой WebRTC и фактическое начисление за трафик открыты. |
+
+Следующая сквозная проверка — закрытый раунд с домашним Host и физическим телефоном по мобильной сети. Для проверки OAuth полевому приложению Twitch нужен адрес возврата `https://qduwhcwrqxclnsnosysu.supabase.co/auth/v1/callback`. Визуальное направление передано владельцу на утверждение.
+
 ## Кандидат Windows от 3 декабря
 
 [Черновик GitHub Release для сопровождающих](https://github.com/STREAMPROJECTS/showbase/releases/tag/untagged-ab14dd3807884656e0c4) собран из чистой ревизии `748bc14e4d15145b41d18ba9d759fa7040a0b5ec`. [Windows CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47106501873) прошёл. После повторного скачивания сверены SHA-256 всех трёх файлов.
