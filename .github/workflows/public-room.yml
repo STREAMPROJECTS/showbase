@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       room:
-        description: Public guest room code
-        required: true
+        description: Optional public guest room code (defaults to the protected test room)
+        required: false
         type: string
 permissions:
   contents: read
@@ -23,5 +23,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Join as spectator and reconnect in Chrome
         env:
-          SHOWBASE_PUBLIC_ROOM: ${{ inputs.room }}
+          SHOWBASE_PUBLIC_ROOM: ${{ inputs.room || secrets.SHOWBASE_FIELD_GUEST_ROOM }}
         run: node tests/public-spectator.mjs
