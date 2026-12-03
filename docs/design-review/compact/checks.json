@@ -1,0 +1,117 @@
+{
+  "screens": [
+    {
+      "name": "web-1920",
+      "width": 1920,
+      "height": 1080,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "web-1440",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "web-1280",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "mobile",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "client-1920",
+      "width": 1920,
+      "height": 1080,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "client-1280",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "client-125",
+      "width": 1024,
+      "height": 576,
+      "dpr": 1.25,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "game",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "streams",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "lobbies",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "auth",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "settings",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "lab",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    },
+    {
+      "name": "catalog",
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "issues": [],
+      "overflow": false
+    }
+  ],
+  "errors": []
+}

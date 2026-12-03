@@ -22,7 +22,7 @@ export function libraryRow(game,selected=false) {
   return `<a class="library-row" href="#client/${game.id}" ${selected?'aria-current="page"':''}>${art(game,"icon")}<span>${game.title}</span></a>`;
 }
 export function joinField() {
-  return '<form id="join"><label for="room-code">Код приглашения</label><div class="inline"><input id="room-code" class="code" name="code" placeholder="00000000" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" required aria-describedby="join-msg"><button class="btn primary">Войти</button></div><small id="join-msg" role="status"></small></form>';
+  return '<form id="join"><label for="room-code">Код приглашения</label><div class="inline"><input id="room-code" class="code" name="code" placeholder="Код лобби" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" required aria-describedby="join-msg"><button class="btn primary">Войти</button></div><small id="join-msg" role="status"></small></form>';
 }
 export function empty(symbol,title,message) {
   return `<div class="empty">${icon(symbol,24)}<div><strong>${title}</strong><p>${message}</p></div></div>`;

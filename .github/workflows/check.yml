@@ -1,5 +1,13 @@
 name: Showbase
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      compact_preview:
+        description: Publish one approved Compact Gaming UI preview
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -42,7 +50,10 @@ jobs:
 
   catalog-preview:
     needs: local-slice
-    if: github.event_name == 'push' && github.repository == 'STREAMPROJECTS/showbase' && github.ref == 'refs/heads/codex/alpha-0.3-preview'
+    if: >-
+      github.repository == 'STREAMPROJECTS/showbase' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/codex/alpha-0.3-preview') ||
+      (github.event_name == 'workflow_dispatch' && inputs.compact_preview && github.ref == 'refs/heads/codex/compact-gaming-ui'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -60,12 +71,19 @@ jobs:
           curl --fail --silent --show-error --header "Authorization: Bearer $VERCEL_TOKEN" \
             "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID" | \
             jq -e --arg org "$VERCEL_ORG_ID" --arg prj "$VERCEL_PROJECT_ID" '.accountId==$org and .id==$prj and .name=="showbase"' >/dev/null
+          compact=0
+          if [ "$GITHUB_REF_NAME" = codex/compact-gaming-ui ]; then compact=1; fi
           url=$(vercel deploy --yes --target=preview --scope showbase \
-            --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1 --build-env "SHOWBASE_BUILD_SHA=$GITHUB_SHA")
+            --build-env "SHOWBASE_COMPACT_PREVIEW=$compact" --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1 --build-env "SHOWBASE_BUILD_SHA=$GITHUB_SHA")
           [[ "$url" =~ ^https://showbase-[a-z0-9]+-showbase\.vercel\.app$ ]]
           printf '%s\n' "$url"
           vercel curl "$url/" --scope showbase > "$RUNNER_TEMP/index.html"
           grep -Fq 'name="showbase-catalog-preview"' "$RUNNER_TEMP/index.html"
+          if [ "$compact" = 1 ]; then
+            vercel curl "$url/compact/index.html" --scope showbase > "$RUNNER_TEMP/compact.html"
+            grep -Fq './DESIGN_TOKENS.css' "$RUNNER_TEMP/compact.html"
+            echo "Design preview: $url/compact/index.html" >> "$GITHUB_STEP_SUMMARY"
+          fi
           vercel curl "$url/api/catalog" --scope showbase > "$RUNNER_TEMP/catalog.json"
           if ! jq -e '.games | type=="array"' "$RUNNER_TEMP/catalog.json" >/dev/null; then
             grep -Eo 'FUNCTION_[A-Z_]+|NOT_FOUND|DEPLOYMENT_[A-Z_]+' "$RUNNER_TEMP/catalog.json" | head -4 || true
