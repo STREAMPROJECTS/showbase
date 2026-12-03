@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
-import { createHash, X509Certificate } from "node:crypto";
-import { readFile, writeFile, readdir } from "node:fs/promises";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { cp, mkdir, mkdtemp, rm, readFile, writeFile, readdir } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { createServer as https } from "node:https";
 import { createServer as tls } from "node:tls";
@@ -13,6 +13,7 @@ import { stand, freePort } from "./stand.mjs";
 import { writeSite } from "../scripts/site-files.mjs";
 import { writePortal } from "../scripts/alpha-site.mjs";
 import { createPlatform } from "../apps/platform/server.mjs";
+import { desktopDeployment } from "../dist/apps/desktop/deployment.js";
 import { assets } from "../dist/apps/web/assets.js";
 
 function openssl() {
@@ -229,14 +230,39 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 	// Exercise the ordinary static storefront build and authenticated play invitation.
 	assert.deepEqual(await readdir(join(siteDir,"games","lotomal")),["ui.js"]);
 	const secondDevice = await s.setup("loto");
+	const bundle = await mkdtemp(resolve("dist/field-bundle-"));
+	t.after(() => rm(bundle,{recursive:true,force:true}));
+	for (const part of ["apps/host-cli","apps/config.js","apps/desktop/deployment.js","apps/web","games/lotomal","packages"]) {
+		const dest = join(bundle,"dist",part);
+		await mkdir(dirname(dest),{recursive:true});
+		await cp(resolve("dist",part),dest,{recursive:true});
+	}
+	const policy = desktopDeployment(["--lotomal-field",origin,relayOrigin]);
+	await writeFile(join(bundle,"deployment.json"),JSON.stringify(policy));
 	Object.assign(secondDevice.env,{
-		NODE_EXTRA_CA_CERTS:cert, SHOWBASE_GAME_ID:"lotomal", SHOWBASE_EXPERIMENTAL_LOTOMAL:"1", SHOWBASE_ALLOW_GUEST_CODES:"no",
+		NODE_EXTRA_CA_CERTS:cert, SHOWBASE_GAME_ID:"lotomal", SHOWBASE_LOTOMAL_FIELD:"1",
+		SHOWBASE_TRANSPORT:"protected", SHOWBASE_ACCEPT_IP_EXPOSURE:"", SHOWBASE_ALLOW_GUEST_CODES:"no", SHOWBASE_PUBLIC_LISTING:"no",
 	});
-	const secondHost=await s.host(secondDevice);
+	const entry = join(bundle,"dist/apps/host-cli/main.js");
+	for (const override of [{SHOWBASE_ALLOW_GUEST_CODES:"yes"}, {SHOWBASE_PUBLIC_LISTING:"yes"}, {SHOWBASE_TRANSPORT:"prefer-direct",SHOWBASE_ACCEPT_IP_EXPOSURE:"yes"}]) {
+		assert.notEqual(await s.run(entry,{...secondDevice.env,...override}).done,0);
+	}
+	await writeFile(join(bundle,"deployment.json"), JSON.stringify(desktopDeployment([])));
+	assert.notEqual(await s.run(entry,secondDevice.env).done,0);
+	await writeFile(join(bundle,"deployment.json"),JSON.stringify(policy));
+	const secondHost=await s.host(secondDevice,entry);
+	assert.ok(!secondHost.links.owner && !secondHost.links.overlay);
+	assert.ok(secondHost.links.local_owner && secondHost.links.local_overlay);
 	await secondHost.ready("room_online");
 	const invite=new URL(secondHost.links.player);
 	assert.equal(invite.pathname,"/play.html");
 	assert.ok(invite.hash && !invite.search.includes(invite.hash.slice(1)));
+	const noInvite = await s.wire("/room", {ca:options.cert});
+	noInvite.send({v:1,type:"join",room:secondHost.code,role:"player",name:"Guest",proof:randomBytes(32).toString("hex"),resume:false});
+	const challenge = (await noInvite.next()).m;
+	assert.equal(challenge.type,"grant");
+	noInvite.send(challenge);
+	assert.equal((await noInvite.next()).m.code,"FORBIDDEN");
 	const lottoPlayer=await open(secondHost.links.player,"player");
 	assert.equal(new URL(lottoPlayer.page.url()).hash,"");
 	await lottoPlayer.page.locator("#game h1").getByText("Lotomal").waitFor();
@@ -255,4 +281,13 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 	assert.equal(await viewer.page.getByRole("table").count(),0);
 	assert.equal(lottoPlayer.wsUrls[0],relayOrigin+"/room");
 	assert.equal((await relay.stats()).rooms, 2);
+	const fieldOverlay = await open(secondHost.links.local_overlay,"overlay");
+	await relay.stop();
+	await lottoPlayer.page.getByText("Связь прервана. Восстанавливаем подключение…", {exact:true}).waitFor();
+	await lottoOwner.page.getByRole("button",{name:"Отменить выбранный номер"}).click();
+	await fieldOverlay.page.getByText("Бочонки ещё не объявлены",{exact:true}).waitFor();
+	relay = await s.relay();
+	await lottoPlayer.page.waitForFunction(() => document.querySelector("#status").textContent === "На связи" &&
+		document.querySelector("table") && !document.querySelector('table [aria-pressed="true"]'));
+	await viewer.page.getByText("player · 0/15",{exact:true}).waitFor();
 });

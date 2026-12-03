@@ -12,7 +12,7 @@ import {
 	rename,
 	unlink,
 } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { basename, dirname, resolve, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { freePort } from "../tests/stand.mjs";
@@ -20,7 +20,21 @@ import { freePort } from "../tests/stand.mjs";
 const liveDownload = process.argv.includes("--release-download");
 const fixture = process.argv.includes("--release-fixture");
 const fromStore = liveDownload || fixture;
-const external = fromStore || process.argv.includes("--external");
+const registerField = process.argv.includes("--register-field");
+const fieldTest = registerField || process.argv.includes("--closed-field");
+if (registerField && process.argv.includes("--closed-field"))
+	throw Error("Choose offline or registered field verification");
+let account;
+if (registerField) {
+	const email = process.env.SHOWBASE_PRIMARY_QA_EMAIL,
+		password = process.env.SHOWBASE_PRIMARY_QA_PASSWORD;
+	if (!email || !password)
+		throw Error("Dedicated primary QA account required for --register-field");
+	account = { email, password };
+	delete process.env.SHOWBASE_PRIMARY_QA_EMAIL;
+	delete process.env.SHOWBASE_PRIMARY_QA_PASSWORD;
+}
+const external = fieldTest || fromStore || process.argv.includes("--external");
 if (
 	fromStore &&
 	((liveDownload && fixture) || process.argv.includes("--upgrade-from"))
@@ -33,6 +47,16 @@ if (
 	(!external || !installer?.toLowerCase().endsWith(".exe"))
 )
 	throw Error("--installer requires the path to a Windows Host EXE");
+const fieldScope =
+	fieldTest &&
+	/^Showbase-(lotomal-field-[a-f0-9]{12})-Setup\.exe$/.exec(
+		basename(installer || ""),
+	)?.[1];
+if (
+	fieldTest &&
+	(!fieldScope || fromStore || process.argv.includes("--upgrade-from"))
+)
+	throw Error("--closed-field requires --installer <isolated field EXE> only");
 const root = await mkdtemp(
 	resolve(process.env.SHOWBASE_INSTALL_TEST_TEMP || "dist", "lotomal-install-"),
 );
@@ -48,7 +72,11 @@ async function installHost(exe, target, localLab = false) {
 		timeout: 60000,
 		windowsHide: true,
 	});
-	const scope = localLab ? join(target, "lotomal-lab") : target;
+	const scope = fieldScope
+		? join(target, fieldScope)
+		: localLab
+			? join(target, "lotomal-lab")
+			: target;
 	const build = (await readdir(scope, { withFileTypes: true })).find(
 		(d) => d.isDirectory() && /^\d+\.\d+\.\d+-/.test(d.name),
 	);
@@ -74,7 +102,10 @@ const modules = JSON.parse(
 	await readFile(join(current, "packages/manifest.json"), "utf8"),
 );
 const game = modules.find((row) => row.id === "lotomal");
-const moduleFile = resolve("artifacts", game.externalPackage.filename);
+const moduleFile = resolve(
+	fieldTest ? dirname(installer) : "artifacts",
+	game.externalPackage.filename,
+);
 const firstFile = prior ? resolve(prior, "lotomal-0.1.0.showbase") : moduleFile;
 if (fromStore) {
 	const build = JSON.parse(
@@ -171,7 +202,95 @@ async function command(cmd, value) {
 	});
 	if (error) throw Error(error);
 }
-try {
+async function verifyField() {
+	const policy = JSON.parse(
+		await readFile(join(current, "deployment.json"), "utf8"),
+	);
+	assert.equal(policy.scope, fieldScope);
+	// Offline installation check can only contact its private loopback fixtures.
+	if (registerField) {
+		assert.equal(policy.site, "https://showbase-swart.vercel.app");
+		assert.equal(
+			policy.relay,
+			"wss://showbase-relay.showbase-streamprojects.workers.dev",
+		);
+	} else
+		for (const endpoint of [policy.site, policy.relay])
+			assert.equal(new URL(endpoint).hostname, "127.0.0.1");
+	await command("state");
+	assert.ok(
+		state.closedFieldPilot &&
+			state.publicPilot &&
+			!state.guestOpen &&
+			!state.listed &&
+			!state.installed,
+	);
+	assert.equal(state.gameId, "lotomal");
+	assert.equal(state.mode, "protected");
+	for (const [key, value] of [
+		["guests", true],
+		["listed", true],
+		["mode", "prefer-direct"],
+		["mode", "direct-only"],
+		["select", "showbase.test-game"],
+		["public-pilot", false],
+		["storage", root],
+	]) {
+		await assert.rejects(command(key, value), /Закрытый пилот/);
+	}
+	await command("install", moduleFile);
+	await command("start");
+	assert.ok(
+		state.running && state.localReady && !state.online && !state.presenceDevice,
+	);
+	assert.ok(/^[0-9a-f]{64}$/.test(state.pairingId), "Expected a device fingerprint");
+	const code = state.code;
+	if (registerField) {
+		const { verifyFieldRegistration } = await import(
+			"./lotomal-field-registration.mjs"
+		);
+		await verifyFieldRegistration({
+			policy,
+			account,
+			enrollment: { code, device: state.pairingId },
+			invite: async () => {
+				await command("link", "player");
+				return link;
+			},
+			readState: async () => {
+				await command("state");
+				return state;
+			},
+		});
+	}
+	for (const role of ["admin", "player", "spectator"]) {
+		await command("link", role);
+		const url = new URL(link);
+		assert.equal(url.origin, policy.site);
+		assert.equal(url.pathname, "/play.html");
+		assert.ok(/^#[a-f0-9]{64}$/.test(url.hash), "Expected a private role invitation");
+	}
+	await command("link", "local_overlay");
+	assert.equal(new URL(link).hostname, "127.0.0.1");
+	await assert.rejects(command("room-password", "unused"), /локальная/);
+	await command("stop");
+	await close();
+	await open(current);
+	await command("recover");
+	assert.ok(
+		state.code === code &&
+			!state.guestOpen &&
+			state.localReady &&
+			!state.online,
+	);
+	await command("stop");
+	await command("remove");
+	assert.equal(state.installed, false);
+	console.log(
+		"PASS installed closed field Host: isolated profile, pinned HTTPS/WSS, restricted admission, local control before enrollment and recovery",
+	);
+}
+async function verifyOrdinary() {
 	await command("select", "lotomal");
 	assert.equal(state.gameId, "lotomal");
 	if (external) {
@@ -281,28 +400,46 @@ try {
 				return page;
 			}
 			const operator = fromStore ? await joinRole("admin", "Operator") : owner;
-			const reader = fromStore && await joinRole("spectator", "Viewer");
-			const overlay = fromStore && await joinRole("local_overlay", "OBS");
-			const other = fromStore && await joinRole("player", "Second");
-			await owner.getByRole("button", { name: "Начать раунд", exact: true }).click();
+			const reader = fromStore && (await joinRole("spectator", "Viewer"));
+			const overlay = fromStore && (await joinRole("local_overlay", "OBS"));
+			const other = fromStore && (await joinRole("player", "Second"));
+			await owner
+				.getByRole("button", { name: "Начать раунд", exact: true })
+				.click();
 			const cells = player.getByRole("table").getByRole("button");
 			await cells.first().waitFor();
 			if (fromStore) {
 				const otherCells = other.getByRole("table").getByRole("button");
 				await otherCells.first().waitFor();
-				assert.notDeepEqual(await cells.allTextContents(), await otherCells.allTextContents());
-				for (const page of [reader, overlay, operator]) assert.equal(await page.getByRole("table").count(), 0);
+				assert.ok(
+					(await cells.allTextContents()).join() !==
+						(await otherCells.allTextContents()).join(),
+					"Each player should receive a distinct ticket",
+				);
+				for (const page of [reader, overlay, operator])
+					assert.equal(await page.getByRole("table").count(), 0);
 				const wrong = await cells.first().textContent();
 				await operator.getByRole("spinbutton").fill(wrong);
-				await operator.getByRole("button", {name:"Объявить номер"}).click();
-				await overlay.getByText("Последний бочонок: " + wrong, {exact:true}).waitFor();
+				await operator.getByRole("button", { name: "Объявить номер" }).click();
+				await overlay
+					.getByText("Последний бочонок: " + wrong, { exact: true })
+					.waitFor();
 				await cells.first().click();
-				await reader.getByText("Player · 1/15", {exact:true}).waitFor();
-				await operator.getByRole("button", {name:"Отменить выбранный номер"}).click();
-				await overlay.getByText("Бочонки ещё не объявлены", {exact:true}).waitFor();
-				await reader.getByText("Player · 0/15", {exact:true}).waitFor();
-				assert.equal(await player.locator('table [aria-pressed="true"]').count(), 0);
-				console.log("PASS five roles, distinct tickets and manual operator correction observed by player, spectator and overlay");
+				await reader.getByText("Player · 1/15", { exact: true }).waitFor();
+				await operator
+					.getByRole("button", { name: "Отменить выбранный номер" })
+					.click();
+				await overlay
+					.getByText("Бочонки ещё не объявлены", { exact: true })
+					.waitFor();
+				await reader.getByText("Player · 0/15", { exact: true }).waitFor();
+				assert.equal(
+					await player.locator('table [aria-pressed="true"]').count(),
+					0,
+				);
+				console.log(
+					"PASS five roles, distinct tickets and manual operator correction observed by player, spectator and overlay",
+				);
 			}
 			for (const number of await cells.allTextContents()) {
 				const expected = await player.locator("#revision").textContent();
@@ -437,6 +574,10 @@ try {
 		"PASS installed package: select, verified install, private room, stop, recover, uninstall, reinstall, same room, public mode disabled",
 	);
 	console.log(join(current, "..", "ShowbaseHost.exe"));
+}
+try {
+	if (fieldTest) await verifyField();
+	else await verifyOrdinary();
 } finally {
 	await close();
 }
