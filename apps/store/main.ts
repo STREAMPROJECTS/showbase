@@ -385,6 +385,7 @@ async function loadStreams(id: number, gameId?: string) {
 		player,
 		gameId,
 		screen === "home" ? 3 : 100,
+		screen === "streams",
 	);
 	if (!document.hidden)
 		streamTimer = window.setTimeout(() => void loadStreams(id, gameId), 75000);

@@ -1675,7 +1675,7 @@ namespace Showbase
                 foreach (var entry in (System.Collections.IEnumerable)result["streams"])
                 {
                     var row = entry as Dictionary<string, object>;
-                    if (rows.Count == 24)
+                    if (rows.Count == 100)
                         break;
                     if (Regex.IsMatch(FieldValue(row, "login"), @"\A[a-z0-9_]{1,25}\z"))
                         rows.Add(row);
@@ -1717,38 +1717,50 @@ namespace Showbase
             else if (streams.Length == 0)
                 Line("Сейчас никто не в эфире", 17, 65, Lilac, true);
             else
-                foreach (var row in streams)
-                {
-                    var media = new FlowLayoutPanel
-                    {
-                        Width = Span,
-                        Height = D(132),
-                        WrapContents = false
-                    };
-                    body.Controls.Add(media);
-                    StreamImage(media, FieldValue(row, "thumbnail"), 212, 124);
-                    StreamImage(media, FieldValue(row, "avatar"), 64, 64);
-                    if (media.Controls.Count == 0)
-                        media.Dispose();
-                    Line(FieldValue(row, "name"), 14, 32, Lilac, true);
-                    Line(FieldValue(row, "title"), 17, 46, Ink, true);
-                    string game = FieldValue(row, "gameId");
-                    Line(FieldValue(row, "viewers") + " зрителей   /   " + FieldValue(row, "language").ToUpperInvariant() + "   /   " + (game.Length == 0 ? "Showbase открыт" : game == Value("gameId") ? Value("gameTitle") : game), 11, 32, Muted);
-                    string login = FieldValue(row, "login"), code = FieldValue(row, "roomCode");
-                    var watch = Button("Смотреть на Twitch", 195, delegate
-                    {
-                        Open("https://www.twitch.tv/" + login);
-                    }, true);
-                    if (Regex.IsMatch(code, @"\A[0-9A-F]{8}\z"))
-                        Row(watch, Button("Войти в лобби", 154, delegate
-                        {
-                            Open(new Uri(discoveryOrigin, "/play.html?room=" + code).AbsoluteUri);
-                        }));
-                    else
-                        Row(watch);
-                }
-
+            {
+                StreamGroup(true, "Ведут открытую игру");
+                StreamGroup(false, "Другие эфиры");
+            }
             Row(Button("Обновить эфиры", 165, LoadStreams));
+        }
+
+        void StreamGroup(bool withLobby, string title)
+        {
+            bool first = true;
+            foreach (var row in streams)
+            {
+                bool open = FieldValue(row, "gameId").Length > 0 && Regex.IsMatch(FieldValue(row, "roomCode"), @"\A[0-9A-Fa-f]{8}\z");
+                if (withLobby != open) continue;
+                if (first) Line(title, 20, 46, Ink, true);
+                first = false;
+                var media = new FlowLayoutPanel
+                {
+                    Width = Span,
+                    Height = D(132),
+                    WrapContents = false
+                };
+                body.Controls.Add(media);
+                StreamImage(media, FieldValue(row, "thumbnail"), 212, 124);
+                StreamImage(media, FieldValue(row, "avatar"), 64, 64);
+                if (media.Controls.Count == 0)
+                    media.Dispose();
+                Line(FieldValue(row, "name"), 14, 32, Lilac, true);
+                Line(FieldValue(row, "title"), 17, 46, Ink, true);
+                string game = FieldValue(row, "gameId");
+                Line(FieldValue(row, "viewers") + " зрителей   /   " + FieldValue(row, "language").ToUpperInvariant() + "   /   " + (game.Length == 0 ? "Showbase открыт" : game == Value("gameId") ? Value("gameTitle") : game), 11, 32, Muted);
+                string login = FieldValue(row, "login"), code = FieldValue(row, "roomCode");
+                var watch = Button("Смотреть на Twitch", 195, delegate
+                {
+                    Open("https://www.twitch.tv/" + login);
+                }, true);
+                if (Regex.IsMatch(code, @"\A[0-9A-Fa-f]{8}\z"))
+                    Row(watch, Button("Войти в лобби", 154, delegate
+                    {
+                        Open(new Uri(discoveryOrigin, "/play.html?room=" + code).AbsoluteUri);
+                    }));
+                else
+                    Row(watch);
+            }
         }
 
         async void StreamImage(Control parent, string url, int width, int height)

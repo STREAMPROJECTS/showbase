@@ -73,6 +73,7 @@ export function streamCards(
 	player: (code: string) => string,
 	gameId?: string,
 	limit = 100,
+	grouped = false,
 ) {
 	const streams = feed.streams
 		.filter((s) => !gameId || s.gameId === gameId)
@@ -81,9 +82,9 @@ export function streamCards(
 		const failed = feed.status !== "ok";
 		return `<section class="live-empty"><span class="air-icon">${icon("streams")}</span><div><h3>${failed ? "Не удалось проверить эфиры" : "Сейчас нет открытых эфиров"}</h3><p>${failed ? "Данные о трансляциях временно недоступны." : "Здесь появляются ведущие, которые включили показ на Twitch."}</p></div><button type="button" class="button secondary" data-stream-retry>Обновить</button></section>`;
 	}
-	return (
+	const grid = (rows: Stream[]) => (
 		'<div class="stream-grid">' +
-		streams
+		rows
 			.map((s) => {
 				const avatar = imageUrl(s.avatar),
 					thumbnail = imageUrl(s.thumbnail);
@@ -98,4 +99,10 @@ export function streamCards(
 			.join("") +
 		"</div>"
 	);
+	if (!grouped) return grid(streams);
+	const playing = streams.filter(s => s.gameId && s.roomCode);
+	const other = streams.filter(s => !(s.gameId && s.roomCode));
+	const section = (title: string, rows: Stream[]) =>
+		rows.length ? `<section><h2>${title}</h2>${grid(rows)}</section>` : "";
+	return section("Ведут открытую игру", playing) + section("Другие эфиры", other);
 }
