@@ -92,7 +92,7 @@ export async function stand(options = {}) {
 	delete base.SHOWBASE_TURN_REST_SECRET;
 	delete base.SHOWBASE_TURN_ONLY;
 	const procs = [],
-		sockets = [];
+		sockets = new Set();
 	function run(entry, env = base, args = []) {
 		const proc = processFor(entry, env, args);
 		procs.push(proc);
@@ -126,7 +126,8 @@ export async function stand(options = {}) {
 			...(path === "/room" ? { origin: base.SHOWBASE_WEB_ORIGIN } : {}),
 			...opts,
 		});
-		sockets.push(ws);
+		sockets.add(ws);
+		ws.once("close", () => sockets.delete(ws));
 		return await openWire(ws);
 	}
 	async function enter(h, role = "player", saved, name = "Player") {
@@ -160,14 +161,16 @@ export async function stand(options = {}) {
 }
 async function openWire(ws) {
 	const queue = [];
-	let waiter;
+	let waiter, closed, lastFrame = "none";
+	ws.once("close", (code) => {
+		closed = Error(`wire closed (code=${code}, last=${lastFrame})`);
+		waiter?.fail(closed);
+	});
 	ws.on("message", (raw) => {
 		const frame = { m: JSON.parse(raw), time: performance.now() };
-		if (waiter) {
-			const cb = waiter;
-			waiter = undefined;
-			cb(frame);
-		} else queue.push(frame);
+		lastFrame = frame.m.type;
+		if (waiter) waiter.receive(frame);
+		else queue.push(frame);
 	});
 	await once(ws, "open");
 	return {
@@ -176,16 +179,19 @@ async function openWire(ws) {
 		send: (m) => ws.send(JSON.stringify(m)),
 		async next() {
 			if (queue.length) return queue.shift();
+			if (closed) throw closed;
 			assert.ok(!waiter);
 			return new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
 					waiter = undefined;
-					reject(Error("frame timeout"));
+					reject(Error(`frame timeout (readyState=${ws.readyState}, last=${lastFrame})`));
 				}, 5000);
-				waiter = (value) => {
+				const finish = (callback) => (value) => {
 					clearTimeout(timer);
-					resolve(value);
+					waiter = undefined;
+					callback(value);
 				};
+				waiter = { receive: finish(resolve), fail: finish(reject) };
 			});
 		},
 	};

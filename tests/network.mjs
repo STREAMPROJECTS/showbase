@@ -154,3 +154,14 @@ test("delivery and drop are scoped to the registered room, pending grant expires
 	client.send({ v: 1, type: "ping", id: randomUUID() });
 	assert.equal((await b.next()).m.type, "ping");
 });
+
+test("a pending frame and a subsequent read report a clean close immediately", async (t) => {
+	const lab = await stand();
+	t.after(() => lab.close());
+	await lab.relay();
+	const peer = await lab.wire();
+	const pending = assert.rejects(peer.next(), /wire closed .*code=1000/);
+	peer.ws.close(1000);
+	await pending;
+	await assert.rejects(peer.next(), /wire closed .*code=1000/);
+});
