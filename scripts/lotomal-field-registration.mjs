@@ -7,7 +7,8 @@ import { openWire } from "../tests/stand.mjs";
 // Runs only on the explicit --register-field path with a new disposable Host profile.
 export async function verifyFieldRegistration({
 	policy,
-	account,
+	api,
+	playRound,
 	enrollment,
 	invite,
 	readState,
@@ -16,26 +17,6 @@ export async function verifyFieldRegistration({
 	const relay = "wss://showbase-relay.showbase-streamprojects.workers.dev";
 	assert.equal(policy.site, site);
 	assert.equal(policy.relay, relay);
-	const cookies = new Map();
-	async function api(path, body) {
-		const response = await fetch(new URL(path, site), {
-			method: body ? "POST" : "GET",
-			redirect: "error",
-			signal: AbortSignal.timeout(15000),
-			headers: {
-				Origin: site,
-				Cookie: [...cookies.values()].join("; "),
-				"Content-Type": "application/json",
-			},
-			body: body ? JSON.stringify(body) : undefined,
-		});
-		assert.equal(response.status, 200, path);
-		for (const value of response.headers.getSetCookie()) {
-			const pair = value.split(";", 1)[0];
-			cookies.set(pair.split("=", 1)[0], pair);
-		}
-		return response.json();
-	}
 	async function unlisted() {
 		const { lobbies } = await api("/api/lobbies");
 		assert.ok(
@@ -44,7 +25,6 @@ export async function verifyFieldRegistration({
 			"Closed room must be absent from directory",
 		);
 	}
-	await api("/api/login", account);
 	let registrationAttempted = false,
 		socket;
 	try {
@@ -68,7 +48,10 @@ export async function verifyFieldRegistration({
 		await unlisted();
 		const url = new URL(await invite());
 		assert.equal(url.origin, site);
-		assert.ok(url.searchParams.get("room") === enrollment.code, "Expected this private room");
+		assert.ok(
+			url.searchParams.get("room") === enrollment.code,
+			"Expected this private room",
+		);
 		socket = new WebSocket(relay + "/room?room=" + enrollment.code, {
 			origin: site,
 			handshakeTimeout: 10000,
@@ -93,6 +76,13 @@ export async function verifyFieldRegistration({
 		assert.equal(frame.game, "lotomal");
 		assert.equal(frame.gameVersion, "0.1.1");
 		await unlisted();
+		if (playRound) {
+			const { verifyFieldLotomalRound } = await import(
+				"../tests/fixtures/field-lotomal-round.mjs"
+			);
+			await verifyFieldLotomalRound({ invite });
+			await unlisted();
+		}
 		const closed = once(socket, "close", {
 			signal: AbortSignal.timeout(30000),
 		});
@@ -112,11 +102,7 @@ export async function verifyFieldRegistration({
 		);
 	} finally {
 		socket?.terminate();
-		try {
-			if (registrationAttempted)
-				await api("/api/device", { ...enrollment, revoke: true });
-		} finally {
-			await api("/api/logout", {});
-		}
+		if (registrationAttempted)
+			await api("/api/device", { ...enrollment, revoke: true });
 	}
 }
