@@ -8,8 +8,10 @@ import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { freePort } from "../tests/stand.mjs";
 
-const [oldBuild, newBuild] = process.argv.slice(2);
-assert.ok(oldBuild && newBuild, "Expected installed 0.2 and 0.3 directories");
+const [previousPath, candidatePath] = process.argv.slice(2);
+assert.ok(previousPath && candidatePath, "Expected previous and candidate installation directories");
+const oldBuild = resolve(previousPath);
+const newBuild = resolve(candidatePath);
 const profile = await mkdtemp(resolve("dist", "rollback-profile-"));
 const execute = promisify(execFile);
 let roomId;
@@ -88,5 +90,5 @@ for (const [iteration, install] of [oldBuild, newBuild, oldBuild].entries()) {
 	}
 }
 console.log(
-	"PASS installed 0.2 → 0.3 → 0.2 runtimes launched and recovered the same room and score in Chrome",
+	"PASS previous → candidate → previous installed runtimes recovered the same room and score in Chrome",
 );

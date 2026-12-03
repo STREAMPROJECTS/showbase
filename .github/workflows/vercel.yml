@@ -33,7 +33,13 @@ jobs:
             "https://api.vercel.com/v13/deployments/$domain?teamId=$VERCEL_ORG_ID" | \
             jq -er --arg project "$VERCEL_PROJECT_ID" 'select(.projectId==$project and .readyState=="READY") | .id')
           echo "Previous production deployment: $previous" >> "$GITHUB_STEP_SUMMARY"
-          url=$(vercel deploy --prod --skip-domain --yes --scope showbase --build-env "SHOWBASE_BUILD_SHA=$sha")
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' package.json)
+          release="https://github.com/STREAMPROJECTS/showbase/releases/download/v$version"
+          for asset in Showbase-Alpha-Setup.exe updates.json updates.sig; do
+            curl --fail --silent --show-error --location --head "$release/$asset" --output /dev/null
+          done
+          url=$(vercel deploy --prod --skip-domain --yes --scope showbase --build-env "SHOWBASE_BUILD_SHA=$sha" \
+            --build-env "SHOWBASE_RELEASE_URL=$release/Showbase-Alpha-Setup.exe")
           [[ "$url" =~ ^https://showbase-[a-z0-9]+-showbase\.vercel\.app$ ]]
           vercel curl "$url/build-manifest.json" --scope showbase | jq -e --arg sha "$sha" '.commit==$sha and .channel=="production"'
           vercel curl "$url/api/catalog" --scope showbase | jq -e '.games | any(.id=="showbase.test-game")'
