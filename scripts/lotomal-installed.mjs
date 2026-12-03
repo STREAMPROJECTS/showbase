@@ -102,11 +102,29 @@ const modules = JSON.parse(
 	await readFile(join(current, "packages/manifest.json"), "utf8"),
 );
 const game = modules.find((row) => row.id === "lotomal");
-const moduleFile = resolve(
-	fieldTest ? dirname(installer) : "artifacts",
-	game.externalPackage.filename,
-);
-const firstFile = prior ? resolve(prior, "lotomal-0.1.0.showbase") : moduleFile;
+const adjacent =
+	installer && resolve(dirname(installer), game.externalPackage.filename);
+const hasReleasePackage =
+	prior &&
+	adjacent &&
+	(await access(adjacent).then(
+		() => true,
+		() => false,
+	));
+const moduleFile =
+	fieldTest || hasReleasePackage
+		? adjacent
+		: resolve("artifacts", game.externalPackage.filename);
+const priorGame =
+	previous &&
+	JSON.parse(
+		await readFile(join(previous, "packages/manifest.json"), "utf8"),
+	).find((row) => row.id === game.id);
+const firstFile = prior
+	? resolve(prior, priorGame.externalPackage.filename)
+	: moduleFile;
+const withObs = process.argv.includes("--obs");
+if (withObs && !liveDownload) throw Error("--obs requires --release-download");
 if (fromStore) {
 	const build = JSON.parse(
 		await readFile(join(current, "..", "build-manifest.json"), "utf8"),
@@ -243,7 +261,10 @@ async function verifyField() {
 	assert.ok(
 		state.running && state.localReady && !state.online && !state.presenceDevice,
 	);
-	assert.ok(/^[0-9a-f]{64}$/.test(state.pairingId), "Expected a device fingerprint");
+	assert.ok(
+		/^[0-9a-f]{64}$/.test(state.pairingId),
+		"Expected a device fingerprint",
+	);
 	const code = state.code;
 	if (registerField) {
 		const { verifyFieldRegistration } = await import(
@@ -268,7 +289,10 @@ async function verifyField() {
 		const url = new URL(link);
 		assert.equal(url.origin, policy.site);
 		assert.equal(url.pathname, "/play.html");
-		assert.ok(/^#[a-f0-9]{64}$/.test(url.hash), "Expected a private role invitation");
+		assert.ok(
+			/^#[a-f0-9]{64}$/.test(url.hash),
+			"Expected a private role invitation",
+		);
 	}
 	await command("link", "local_overlay");
 	assert.equal(new URL(link).hostname, "127.0.0.1");
@@ -370,6 +394,7 @@ async function verifyOrdinary() {
 		await command("room-password", password);
 		assert.ok(state.hasRoomPassword);
 		const browser = await chromium.launch({ channel: "chrome" });
+		let studio;
 		try {
 			const player = await browser.newPage();
 			const address = "http://127.0.0.1:" + state.port + "/?room=" + code;
@@ -399,6 +424,13 @@ async function verifyOrdinary() {
 				await page.locator("#game h1").waitFor();
 				return page;
 			}
+			if (withObs) {
+				await command("link", "local_overlay");
+				const { openLotomalObs } = await import(
+					"../tests/fixtures/lotomal-obs-source.mjs"
+				);
+				studio = await openLotomalObs(link);
+			}
 			const operator = fromStore ? await joinRole("admin", "Operator") : owner;
 			const reader = fromStore && (await joinRole("spectator", "Viewer"));
 			const overlay = fromStore && (await joinRole("local_overlay", "OBS"));
@@ -424,6 +456,7 @@ async function verifyOrdinary() {
 				await overlay
 					.getByText("Последний бочонок: " + wrong, { exact: true })
 					.waitFor();
+				const before = studio && (await studio.frame(wrong));
 				await cells.first().click();
 				await reader.getByText("Player · 1/15", { exact: true }).waitFor();
 				await operator
@@ -433,6 +466,11 @@ async function verifyOrdinary() {
 					.getByText("Бочонки ещё не объявлены", { exact: true })
 					.waitFor();
 				await reader.getByText("Player · 0/15", { exact: true }).waitFor();
+				if (studio)
+					assert.ok(
+						!before.equals(await studio.frame(null)),
+						"OBS correction must change the rendered frame",
+					);
 				assert.equal(
 					await player.locator('table [aria-pressed="true"]').count(),
 					0,
@@ -441,7 +479,8 @@ async function verifyOrdinary() {
 					"PASS five roles, distinct tickets and manual operator correction observed by player, spectator and overlay",
 				);
 			}
-			for (const number of await cells.allTextContents()) {
+			const ticketNumbers = await cells.allTextContents();
+			for (const number of ticketNumbers) {
 				const expected = await player.locator("#revision").textContent();
 				await operator.waitForFunction(
 					(rev) => document.querySelector("#revision")?.textContent === rev,
@@ -466,6 +505,14 @@ async function verifyOrdinary() {
 			await owner
 				.getByRole("heading", { name: "Победитель: Player" })
 				.waitFor();
+			if (studio) {
+				await studio.frame(ticketNumbers.at(-1));
+				await studio.close();
+				studio = undefined;
+				console.log(
+					"PASS OBS Studio 1920x1080 displayed the draw, its correction and the winning round's last number from this installed Host",
+				);
+			}
 			await command("stop");
 			if (previous) {
 				for (const runtime of [current, previous, current]) {
@@ -473,7 +520,10 @@ async function verifyOrdinary() {
 					await open(runtime);
 					await command("select", "lotomal");
 					if (runtime === current) {
-						await assert.rejects(command("install", firstFile), /пакет/iu);
+						if (
+							priorGame.externalPackage.sha256 !== game.externalPackage.sha256
+						)
+							await assert.rejects(command("install", firstFile), /пакет/iu);
 						await command("install", moduleFile);
 					}
 					await command("recover");
@@ -489,7 +539,10 @@ async function verifyOrdinary() {
 					await command("stop");
 				}
 				console.log(
-					"PASS ordinary installed Host: 0.1.0 → 0.1.1 → 0.1.0 → 0.1.1, same protected room, winner and 15 marks",
+					"PASS previous/current/previous/current installed Host recovered the same protected room, winner and 15 marks; module " +
+						priorGame.version +
+						" → " +
+						game.version,
 				);
 			}
 			if (fromStore) {
@@ -555,6 +608,7 @@ async function verifyOrdinary() {
 				"PASS installed ordinary Host: incorrect/correct shared password, manual 15-number round, winner, archive and restart",
 			);
 		} finally {
+			await studio?.close();
 			await browser.close();
 		}
 	}
