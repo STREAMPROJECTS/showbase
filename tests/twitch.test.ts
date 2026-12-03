@@ -66,12 +66,28 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 	let identityOwner = owner,
 		linkChallenge = "";
 	vi.stubEnv("TWITCH_CLIENT_ID", "event-client");
+	vi.stubEnv("TWITCH_CLIENT_SECRET", "fixture");
 	vi.stubEnv("SHOWBASE_TWITCH_EVENT_SECRET", random());
 	let access = "test-web",
 		linked = true;
 	vi.stubGlobal("fetch", async (input: string | URL, options: RequestInit) => {
 		const url = new URL(input);
 		expect(url.origin).toBe("https://auth.test");
+		if (url.pathname.endsWith("/sb_twitch_read"))
+			return Response.json({
+				state: "fresh",
+				streams: [],
+				checked: ["321"],
+				app: null,
+				channels: ["321", "654"].map((id) => ({
+					id,
+					login: "presenter",
+					name: "Presenter",
+					avatar: "",
+					roomCode: null,
+					gameId: null,
+				})),
+			});
 		if (url.pathname.endsWith("/sb_twitch_revoke")) {
 			withdrawals++;
 			return Response.json(true);
@@ -152,6 +168,27 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 			.map((c) => c.split(";")[0])
 			.join("; ");
 	try {
+		const profile = await call("/api/streamer?id=321");
+		expect(profile.status).toBe(200);
+		expect(profile.headers.get("cache-control")).toContain("no-store");
+		expect(await profile.json()).toEqual({
+			profile: {
+				id: "321",
+				login: "presenter",
+				name: "Presenter",
+				avatar: "",
+				hostOnline: true,
+				twitchLive: false,
+			},
+		});
+		expect(await (await call("/api/streamer?id=654")).json()).toMatchObject({
+			profile: { hostOnline: true, twitchLive: null },
+		});
+		expect((await call("/api/streamer?id=987")).status).toBe(404);
+		expect(await (await call("/api/streams")).json()).toEqual({
+			status: "ok",
+			streams: [],
+		});
 		const eventId = randomUUID(),
 			at = new Date().toISOString();
 		const event = JSON.stringify({
