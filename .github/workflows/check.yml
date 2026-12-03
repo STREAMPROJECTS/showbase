@@ -37,3 +37,26 @@ jobs:
       - run: go build -mod=readonly -o ../../../test-results/turn-tools/loopback-turn.exe .
         working-directory: tests/fixtures/turn
       - run: pnpm run test:turn
+
+  catalog-preview:
+    needs: local-slice
+    if: github.event_name == 'push' && github.repository == 'STREAMPROJECTS/showbase' && github.ref == 'refs/heads/codex/alpha-0.3-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: npm install --global vercel@68.2.0
+      - name: Verify the linked Showbase project and deploy the read-only preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+        run: |
+          set -eu
+          curl --fail --silent --show-error --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID" | \
+            jq -e --arg org "$VERCEL_ORG_ID" --arg prj "$VERCEL_PROJECT_ID" '.accountId==$org and .id==$prj and .name=="showbase"' >/dev/null
+          vercel deploy --yes --target=preview --scope showbase \
+            --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1

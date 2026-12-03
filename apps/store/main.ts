@@ -405,6 +405,11 @@ function render() {
 	) {
 		page =
 			'<div class="empty"><h1>Нет связи с платформой</h1><p>Не удалось получить каталог игр.</p><button class="button primary" data-retry>Повторить</button></div>';
+	} else if (
+		document.querySelector('meta[name="showbase-catalog-preview"]') &&
+		["login", "register", "profile", "library", "confirm", "lobbies"].includes(path)
+	) {
+		page = empty("Это тестовая витрина", "Аккаунты и игровые комнаты на этом стенде отключены.", "#catalog", "В каталог");
 	} else if (accountError && ["profile", "library"].includes(path)) {
 		page =
 			'<div class="empty"><h1>Аккаунт временно недоступен</h1><p>Проверьте связь, чтобы открыть профиль и библиотеку.</p><button class="button primary" data-retry>Повторить</button></div>';

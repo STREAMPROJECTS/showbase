@@ -9,7 +9,8 @@ export default async function api(req: IncomingMessage, res: ServerResponse) {
 	const origin = process.env.SHOWBASE_PLATFORM_ORIGIN,
 		url = process.env.SUPABASE_URL,
 		publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
-	if (!origin || !origin.startsWith("https://") || !url || !publishableKey) {
+	const catalogPreview = process.env.SHOWBASE_CATALOG_PREVIEW === "1";
+	if (catalogPreview || !origin || !origin.startsWith("https://") || !url || !publishableKey) {
 		const path = req.url?.split("?")[0];
 		if (
 			req.method === "GET" &&
@@ -41,7 +42,7 @@ export default async function api(req: IncomingMessage, res: ServerResponse) {
 		if (
 			req.method === "GET" &&
 			req.url?.split("?")[0] === "/api/lobbies" &&
-			process.env.SHOWBASE_PILOT_DIRECTORY
+			!catalogPreview && process.env.SHOWBASE_PILOT_DIRECTORY
 		) {
 			try {
 				const endpoint = new URL(process.env.SHOWBASE_PILOT_DIRECTORY);
