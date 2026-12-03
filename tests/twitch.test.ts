@@ -101,7 +101,17 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 				id: identityOwner,
 				email: "private@example.test",
 				identities: linked
-					? [{ provider: "twitch", identity_data: { sub: "321" } }]
+					? [
+							{
+								provider: "twitch",
+								identity_data: {
+									sub: "321",
+									preferred_username: "presenter",
+									full_name: "Presenter",
+									picture: "https://static-cdn.jtvnw.net/avatar.jpg",
+								},
+							},
+						]
 					: [],
 			});
 		if (url.pathname.endsWith("/sb_profiles"))
@@ -207,6 +217,12 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 				id: owner,
 				name: "Host",
 				twitchLinked: true,
+				twitch: {
+					id: "321",
+					login: "presenter",
+					name: "Presenter",
+					avatar: "https://static-cdn.jtvnw.net/avatar.jpg",
+				},
 				discoveryEnabled: false,
 			},
 			library: ["owned"],
@@ -311,6 +327,7 @@ test("mock Helix honors batching, cached app credentials, 401 retry, 429 backoff
 					state: delay ? "backoff" : shouldRefresh ? "refresh" : "fresh",
 					channels: restricted ? [] : channels(),
 					streams: rows,
+					checked: ["101", "202"],
 					app,
 				};
 			shouldRefresh = false;
@@ -364,6 +381,8 @@ test("mock Helix honors batching, cached app credentials, 401 retry, 429 backoff
 				id: "101",
 				name: "Channel",
 				login: "channel",
+				twitchLive: true,
+				hostOnline: true,
 				title: "Live show",
 				viewers: 6,
 				language: "ru",
@@ -376,6 +395,12 @@ test("mock Helix honors batching, cached app credentials, 401 retry, 429 backoff
 	});
 	expect(calls).toBe(2);
 	expect(mints).toBe(2);
+	expect(await directory.get("101")).toMatchObject({
+		profile: { twitchLive: true, hostOnline: true },
+	});
+	expect(await directory.get("202")).toMatchObject({
+		profile: { twitchLive: false, hostOnline: true },
+	});
 	restricted = true;
 	expect(await directory.get()).toEqual({ status: "ok", streams: [] });
 	restricted = false;

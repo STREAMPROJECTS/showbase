@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { gameSchema } from "./catalog.js";
+import { twitchImage } from "./twitch-streams.js";
 import {
 	type Context,
 	type Credentials,
@@ -16,15 +17,36 @@ const authUser = z.object({
 		.array(
 			z.object({
 				provider: z.string(),
-				identity_data: z.object({ sub: z.string().optional() }).nullish(),
+				identity_data: z
+					.object({
+						sub: z.string().optional(),
+						preferred_username: z.string().nullish(),
+						user_name: z.string().nullish(),
+						full_name: z.string().nullish(),
+						name: z.string().nullish(),
+						picture: z.string().nullish(),
+						avatar_url: z.string().nullish(),
+					})
+					.nullish(),
 			}),
 		)
 		.optional(),
 });
-function twitchId(user: z.infer<typeof authUser>) {
-	const id = user.identities?.find((i) => i.provider === "twitch")
-		?.identity_data?.sub;
-	return id && /^[1-9][0-9]{0,21}$/.test(id) ? id : null;
+function twitchProfile(user: z.infer<typeof authUser>, fallbackName: string) {
+	const data = user.identities?.find(
+		(i) => i.provider === "twitch",
+	)?.identity_data;
+	if (!data?.sub || !/^[1-9][0-9]{0,21}$/.test(data.sub)) return null;
+	const login = (data.preferred_username ?? data.user_name ?? "").toLowerCase();
+	const display = (data.full_name ?? data.name ?? "")
+		.replace(/[\p{Cc}\p{Cf}]/gu, "")
+		.trim();
+	return {
+		id: data.sub,
+		login: /^[a-z0-9_]{1,25}$/.test(login) ? login : null,
+		name: display.slice(0, 100) || fallbackName,
+		avatar: twitchImage(data.picture ?? data.avatar_url ?? ""),
+	};
 }
 const pair = z.object({
 	access_token: z.string().min(1),
@@ -196,14 +218,15 @@ export class SupabasePlatform implements PlatformStore {
 				}),
 			])
 			.parse(profile);
-		const identity = twitchId(user);
+		const identity = twitchProfile(user, row.name);
 		return {
 			user: {
 				id: user.id,
 				name: row.name,
 				...(!identity && user.email ? { email: user.email } : {}),
 				twitchLinked: !!identity,
-				discoveryEnabled: !!identity && identity === row.twitch_discovery_id,
+				...(identity ? { twitch: identity } : {}),
+				discoveryEnabled: !!identity && identity.id === row.twitch_discovery_id,
 			},
 			library: z
 				.array(z.object({ game_id: z.string() }))

@@ -51,7 +51,12 @@ export class TwitchRoutes {
 			throw new PlatformError(400, "Некорректный адрес.");
 		if (
 			!path.startsWith("/api/twitch/") &&
-			!["/api/streams", "/api/discovery", "/api/host-presence"].includes(path)
+			![
+				"/api/streams",
+				"/api/streamer",
+				"/api/discovery",
+				"/api/host-presence",
+			].includes(path)
 		)
 			return false;
 		const json = (value: unknown) => {
@@ -69,6 +74,20 @@ export class TwitchRoutes {
 		if (path === "/api/streams" && req.method === "GET") {
 			limit("streams");
 			return json((await this.directory?.get()) ?? unavailable());
+		}
+		if (path === "/api/streamer" && req.method === "GET") {
+			limit("streams");
+			const id = parsed(
+				z.string().regex(/^[1-9][0-9]{0,21}$/),
+				url.searchParams.get("id"),
+			);
+			const directory = await this.directory?.get(id);
+			if (directory?.status !== "ok")
+				throw new PlatformError(503, "Каталог эфиров временно недоступен.");
+			const profile = "profile" in directory && directory.profile;
+			if (!profile)
+				throw new PlatformError(404, "Профиль ведущего сейчас недоступен.");
+			return json({ profile });
 		}
 		const store = this.store;
 		if (!store) throw new PlatformError(503, "Сервис Twitch не настроен.");

@@ -23,6 +23,7 @@ export interface User {
 	email?: string;
 	name: string;
 	twitchLinked?: boolean;
+	twitch?: { id: string; login: string | null; name: string; avatar: string };
 	discoveryEnabled?: boolean;
 }
 export interface Session {
