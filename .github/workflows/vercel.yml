@@ -29,6 +29,14 @@ jobs:
           main_revision() { git ls-remote origin refs/heads/main | cut -f1; }
           if [[ "$sha" != "$(main_revision)" ]]; then echo "Superseded on main"; exit 0; fi
           domain=showbase-swart.vercel.app
+          live_sha=$(curl -fsS "https://$domain/build-manifest.json" | jq -er '.commit // empty') || live_sha=
+          if [[ "$live_sha" =~ ^[a-f0-9]{40}$ && "$sha" != "$live_sha" ]]; then
+            git fetch --no-tags --depth=1 origin "$live_sha"
+            if git diff --quiet "$live_sha" "$sha" -- . ':(exclude)docs/**' ':(exclude).github/workflows/**'; then
+              echo "Published product tree unchanged ($live_sha). Documentation or CI update only." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           previous=$(curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" \
             "https://api.vercel.com/v13/deployments/$domain?teamId=$VERCEL_ORG_ID" | \
             jq -er --arg project "$VERCEL_PROJECT_ID" 'select(.projectId==$project and .readyState=="READY") | .id')
@@ -42,17 +50,27 @@ jobs:
             --build-env "SHOWBASE_RELEASE_URL=$release/Showbase-Alpha-Setup.exe")
           [[ "$url" =~ ^https://showbase-[a-z0-9]+-showbase\.vercel\.app$ ]]
           vercel curl "$url/build-manifest.json" --scope showbase | jq -e --arg sha "$sha" '.commit==$sha and .channel=="production"'
-          vercel curl "$url/api/catalog" --scope showbase | jq -e '.games | any(.id=="showbase.test-game")'
-          vercel curl "$url/api/twitch/config" --scope showbase | jq -e '.enabled | type=="boolean"'
+          # Session APIs deliberately accept only the canonical hostname.
+          for route in catalog twitch/config; do
+            status=$(vercel curl "$url/api/$route" --scope showbase -- \
+              --silent --show-error --output "$RUNNER_TEMP/host-check.json" --write-out '%{http_code}')
+            [[ "$status" == 403 ]]
+            jq -e '. == {"error":"Недопустимый адрес."}' "$RUNNER_TEMP/host-check.json"
+          done
           if [[ "$sha" != "$(main_revision)" ]]; then echo "Superseded before promotion"; exit 0; fi
           vercel promote "$url" --yes --scope showbase
           for attempt in {1..6}; do
             if curl -fsS "https://$domain/build-manifest.json" | jq -e --arg sha "$sha" '.commit==$sha' && \
-               curl -fsS "https://$domain/api/catalog" | jq -e '.games | any(.id=="showbase.test-game")'; then
+               curl -fsS "https://$domain/api/catalog" | jq -e '.games | any(.id=="showbase.test-game")' && \
+               curl -fsS "https://$domain/api/twitch/config" | jq -e '.enabled | type=="boolean"' && \
+               curl -fsS "https://$domain/api/session" | jq -e 'has("user") and .user==null'; then
               echo "Verified production: $url ($sha)" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 5
           done
           vercel rollback "$previous" --yes --scope showbase
+          curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v13/deployments/$domain?teamId=$VERCEL_ORG_ID" | \
+            jq -e --arg id "$previous" '.id==$id'
           exit 1
