@@ -104,8 +104,8 @@ export async function stand(options = {}) {
 		assert.equal(await init.done, 0);
 		return { env, id: (await init.ready("device_enrolled")).id };
 	}
-	async function host(device) {
-		const p = run("dist/apps/host-cli/main.js", device.env);
+	async function host(device, entry = "dist/apps/host-cli/main.js") {
+		const p = run(entry, device.env);
 		await p.ready("invites_ready");
 		const links = JSON.parse(
 			await readFile(join(device.env.SHOWBASE_DATA, "invites.json"), "utf8"),

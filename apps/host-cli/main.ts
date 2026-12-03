@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
-import { loadGame } from "./first-party.js";
+import { fieldPilot, loadGame } from "./first-party.js";
 import { Room } from "../../packages/host-runtime/index.js";
 import {
 	inbound,
@@ -39,7 +39,7 @@ const allowGuestCodes = process.env.SHOWBASE_ALLOW_GUEST_CODES !== "no";
 const room = new Room(
 	join(data, "room.sqlite"),
 	await loadGame(process.env.SHOWBASE_GAME_ID),
-	Math.max(256, peerLimit + 16),
+	fieldPilot ? 12 : Math.max(256, peerLimit + 16),
 	allowGuestCodes,
 	process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
 		new URL(origin).hostname === "127.0.0.1" &&
@@ -71,7 +71,7 @@ function invites(only?: string) {
 		"admin",
 		"overlay",
 	] as const) {
-		if (!only || only === role) {
+		if ((!only || only === role) && !(fieldPilot && (role === "owner" || role === "overlay"))) {
 			const base = role === "player" ? player : `${player}&role=${role}`;
 			links[role] =
 				allowGuestCodes && (role === "player" || role === "spectator")
@@ -188,8 +188,12 @@ function connect() {
 					send({ v: 1, type: "drop", peer: msg.peer, code }),
 			};
 			if (msg.type === "attach") {
-				remote.add(key);
 				const req = msg.join;
+				if (fieldPilot && (req.role === "owner" || req.role === "overlay")) {
+					client.drop("FORBIDDEN");
+					return;
+				}
+				remote.add(key);
 				if (policy !== "protected" && req.rtc && !req.fallback) {
 					if (channels.size >= peerLimit) {
 						client.drop("ROOM_FULL");

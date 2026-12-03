@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { desktopDeployment } from "../apps/desktop/deployment.js";
+import {
+	desktopDeployment,
+	isLotomalFieldBuild,
+} from "../apps/desktop/deployment.js";
 
 it("pins production by default and namespaces a trusted preview pair", () => {
 	const prod = desktopDeployment([]);
@@ -26,6 +29,30 @@ it("pins production by default and namespaces a trusted preview pair", () => {
 	expect(() =>
 		desktopDeployment(["--preview", preview.site, prod.relay]),
 	).toThrow();
+});
+
+it("separates a closed Lotomal field build from release, local and preview", () => {
+	const prod = desktopDeployment([]);
+	const local = desktopDeployment(["--local-lotomal"]);
+	const field = desktopDeployment(["--lotomal-field", prod.site, prod.relay]);
+	expect(isLotomalFieldBuild(field)).toBe(true);
+	for (const config of [
+		prod,
+		local,
+		{ ...field, scope: "preview-123" },
+		{ ...field, scope: prod.scope },
+	])
+		expect(isLotomalFieldBuild(config)).toBe(false);
+	expect(() =>
+		desktopDeployment(["--lotomal-field", prod.site, "wss://other.invalid"]),
+	).toThrow();
+	const test = desktopDeployment([
+		"--lotomal-field",
+		"https://127.0.0.1:1",
+		"wss://127.0.0.1:2",
+	]);
+	expect(test.scope).not.toBe(field.scope);
+	expect(isLotomalFieldBuild({ ...test, scope: field.scope })).toBe(false);
 });
 
 it("rejects incomplete, insecure or ambiguous build origins", () => {

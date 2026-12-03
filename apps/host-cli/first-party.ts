@@ -1,5 +1,31 @@
+import { readFileSync } from "node:fs";
+import { isLotomalFieldBuild } from "../desktop/deployment.js";
 import type { GameModule } from "../../packages/sdk/index.js";
 import { origin, relayOrigin } from "../config.js";
+
+// Field capability belongs to the installed bundle, independently of process flags.
+function fieldPilotEnabled() {
+	if (process.env.SHOWBASE_LOTOMAL_FIELD !== "1") return false;
+	const policy = JSON.parse(
+		readFileSync(new URL("../../../deployment.json", import.meta.url), "utf8"),
+	);
+	if (
+		!isLotomalFieldBuild(policy) ||
+		policy.site !== origin ||
+		policy.relay !== relayOrigin ||
+		process.env.SHOWBASE_GAME_ID !== "lotomal" ||
+		process.env.SHOWBASE_TRANSPORT !== "protected" ||
+		process.env.SHOWBASE_ACCEPT_IP_EXPOSURE ||
+		process.env.SHOWBASE_ALLOW_GUEST_CODES !== "no" ||
+		process.env.SHOWBASE_PUBLIC_LISTING !== "no" ||
+		process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" ||
+		process.env.SHOWBASE_LOCAL_STATS_SCOPE
+	)
+		throw Error("Closed field room policy mismatch");
+	return true;
+}
+
+export const fieldPilot = fieldPilotEnabled();
 
 // This allowlist is shipped with the Host. Module IDs never become import paths.
 const loaders = new Map([
@@ -12,6 +38,8 @@ const loaders = new Map([
 export async function loadGame(
 	id = "showbase.test-game",
 ): Promise<GameModule<unknown, unknown>> {
+	if (fieldPilot && id === "lotomal")
+		return (await import("../../games/lotomal/index.js")).lotomal;
 	if (
 		id === "lotomal" &&
 		process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&

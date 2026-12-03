@@ -1,6 +1,7 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
 import {fetchPackage,readPackage} from "./module-package.mjs";
 import { exportResults } from "./results.mjs";
+import { isLotomalFieldBuild } from "./dist/apps/desktop/deployment.js";
 import deployment from "./deployment.json" with { type: "json" };
 import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
@@ -25,6 +26,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
+const fieldPilot = isLotomalFieldBuild(deployment);
 const bundle = process.cwd(),
 	profile = resolve(
 		process.env.SHOWBASE_PROFILE ||
@@ -46,6 +48,9 @@ const atomic = (file, value) => {
 const config = existsSync(prefs)
 	? json(prefs)
 	: { data: join(profile, "data"), mode: "protected", listed: false };
+if (fieldPilot) Object.assign(config, {
+	data: join(profile, "data"), selected: "lotomal", guests: false, listed: false, mode: "protected", publicPilot: true,
+});
 if (!config.statsScope) {config.statsScope = randomUUID(); atomic(prefs,config);}
 const catalog = json(join(bundle, "packages", "manifest.json"));
 let game = catalog.find((m) => m.id === config.selected) || catalog[0];
@@ -70,6 +75,7 @@ const journal = () => join(config.data, "recent-room.json");
 const recent = () => (existsSync(journal()) ? json(journal()) : null);
 function canRecover(saved) {
 	if (!saved || (saved.gameId ?? "showbase.test-game") !== game.id) return false;
+	if (fieldPilot && (saved.fieldScope !== deployment.scope || saved.guests !== false || saved.publicPilot !== true)) return false;
 	return saved.version === game.version || game.readableSaveVersions?.includes(saved.version) === true;
 }
 function roomDir(id) {
@@ -161,6 +167,7 @@ let host,
 let queue = Promise.resolve();
 const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
 function presenceKey(saved) {
+	if (fieldPilot) return "";
 	const id =
 		active && publicRoom
 			? active
@@ -194,7 +201,8 @@ function readState() {
 	return {
 		installed: installed(),
 		hasRoomPassword,
-		publicPilot: host ? publicRoom : !game.externalPackage && config.publicPilot === true,
+		publicPilot: host ? publicRoom : fieldPilot || (!game.externalPackage && config.publicPilot === true),
+		closedFieldPilot: fieldPilot,
 		pairingId,
 		presenceDevice: key ? createHash("sha256").update(key).digest("hex") : "",
 		platformReady,
@@ -263,6 +271,7 @@ function envFor(dir) {
 		SHOWBASE_ALLOW_GUEST_CODES: allowGuests ? "yes" : "no",
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
 		SHOWBASE_GAME_ID: game.id,
+		SHOWBASE_LOTOMAL_FIELD: fieldPilot ? "1" : "0",
 		SHOWBASE_LOCAL_STATS_SCOPE: game.id === "lotomal" && !publicRoom ? config.statsScope : "",
 		SHOWBASE_EXPERIMENTAL_LOTOMAL: game.id === "lotomal" && !publicRoom ? "1" : "0",
 		SHOWBASE_TRANSPORT: config.mode,
@@ -383,9 +392,9 @@ async function start(recover) {
 	active = id;
 	publicRoom = recover
 		? saved.publicPilot === true
-		: !game.externalPackage && config.publicPilot === true;
+		: fieldPilot || (!game.externalPackage && config.publicPilot === true);
 	allowGuests = recover ? saved.guests !== false : config.guests !== false;
-	if (publicRoom && (deployment.scope === "lotomal-lab" || game.externalPackage)) throw Error("Публичные комнаты в локальной сборке отключены");
+	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(recover ? saved.port : config.localGamePort ?? 4317);
 	const env = envFor(dir);
 	// The local device registry belongs to this desktop installation. Never send
@@ -407,6 +416,7 @@ async function start(recover) {
 				gameId: game.id,
 				guests: allowGuests,
 				publicPilot: publicRoom,
+				...(fieldPilot && {fieldScope: deployment.scope}),
 			});
 		const cp = child("dist/apps/host-cli/main.js", env, (m) => {
 			if (m.event === "invites_ready") {
@@ -463,6 +473,12 @@ async function start(recover) {
 }
 async function action(m) {
 	if (!m || typeof m.cmd !== "string") throw Error("Некорректная команда");
+	if (fieldPilot && ((m.cmd === "select" && m.value !== "lotomal") ||
+		(m.cmd === "mode" && m.value !== "protected") ||
+		(m.cmd === "public-pilot" && m.value !== true) ||
+		((m.cmd === "guests" || m.cmd === "listed") && m.value !== false) ||
+		m.cmd === "storage"))
+		throw Error("Закрытый пилот Lotomal использует только ролевые приглашения и защищённый WSS");
 	switch (m.cmd) {
 		case "select": {
 			mayChange();
@@ -502,7 +518,7 @@ async function action(m) {
 		case "public-pilot":
 			mayChange();
 			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
-			if ((deployment.scope === "lotomal-lab" || game.externalPackage) && m.value) throw Error("Эта сборка предназначена для локальных комнат");
+			if ((deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot)) && m.value) throw Error("Эта сборка предназначена для локальных комнат");
 			config.publicPilot = m.value;
 			atomic(prefs, config);
 			break;

@@ -22,5 +22,6 @@ artifacts/*.msi
 session-https-*.bin
 showbase-night/
 artifacts/releases/
+artifacts/field/
 artifacts/*.showbase
 artifacts/build-manifest.json

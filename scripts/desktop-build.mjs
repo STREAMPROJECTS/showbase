@@ -1,5 +1,5 @@
 import { buildManifest } from "./build-manifest.mjs";
-import { desktopDeployment } from "../dist/apps/desktop/deployment.js";
+import { desktopDeployment, isLotomalFieldBuild } from "../dist/apps/desktop/deployment.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -19,7 +19,8 @@ import { dirname, join, resolve } from "node:path";
 if (process.platform !== "win32" || process.arch !== "x64")
 	throw Error("Windows x64 build required");
 const deployment = desktopDeployment(process.argv.slice(2));
-const out = resolve("artifacts"),
+const fieldPilot = isLotomalFieldBuild(deployment);
+const out = fieldPilot ? resolve("artifacts", "field", deployment.scope) : resolve("artifacts"),
 	work = resolve(process.env.SHOWBASE_DESKTOP_BUILD_TEMP || "dist/desktop-build");
 mkdirSync(work, { recursive: true });
 mkdirSync(out, { recursive: true });
@@ -94,6 +95,7 @@ for (const part of [
 	"apps/host-cli",
 	"apps/relay",
 	"apps/config.js",
+	"apps/desktop/deployment.js",
 	"apps/web",
 	"apps/platform",
 	"site",
@@ -234,7 +236,14 @@ run(csc, [
 	buildInfo,
 	resolve("apps/desktop/Setup.cs"),
 ]);
-if (!deployment.scope) copy(join(payload, "build-manifest.json"), join(out, "build-manifest.json"));
+if (!deployment.scope || fieldPilot) copy(join(payload, "build-manifest.json"), join(out, "build-manifest.json"));
+if (fieldPilot) {
+	const checksums = readdirSync(out).filter(name => name === "build-manifest.json" ||
+		name === `Showbase-${deployment.scope}-Setup.exe` ||
+		name === modules.find(m => m.id === "lotomal").externalPackage.filename)
+		.sort().map(name => createHash("sha256").update(readFileSync(join(out, name))).digest("hex") + "  " + name);
+	writeFileSync(join(out, "SHA256SUMS.txt"), checksums.join("\n") + "\n");
+}
 console.log(
 	JSON.stringify({
 		installer,
