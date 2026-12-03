@@ -8,6 +8,8 @@ const origin=process.env.SHOWBASE_DESIGN_URL??"http://127.0.0.1:4376/";
 if(new URL(origin).hostname!=="127.0.0.1")throw Error("Use a local preview for fixture tests");
 const folder="docs/design-review/compact";
 const capture=process.argv.includes("--capture");
+const compare=process.argv.includes("--compare");
+assert(!(capture&&compare),"Capture and compare are separate runs");
 const samples=[
   ["web-1920","home",1920,1080],["web-1440","home",1440,900],["web-1280","home",1280,720],
   ["mobile","home",390,844],["client-1920","client",1920,1080],["client-1280","client",1280,720],
@@ -33,6 +35,28 @@ try{
     const issues=await scan(p);
     const overflow=await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
     report.screens.push({name,width,height,dpr,issues,overflow});
+    if(compare){
+      const expected=await readFile(`${folder}/${name}.png`);
+      const actual=await p.screenshot({fullPage:name==="lab",animations:"disabled"});
+      const difference=await p.evaluate(async ([first,second])=>{
+        async function pixels(encoded){
+          const buffer=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+          const bitmap=await createImageBitmap(new Blob([buffer],{type:"image/png"}));
+          const canvas=new OffscreenCanvas(bitmap.width,bitmap.height);
+          const ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0);
+          return {w:bitmap.width,h:bitmap.height,data:ctx.getImageData(0,0,bitmap.width,bitmap.height).data};
+        }
+        const [a,b]=await Promise.all([pixels(first),pixels(second)]);
+        if(a.w!==b.w||a.h!==b.h)return 1;
+        let changed=0;
+        for(let i=0;i<a.data.length;i+=4){
+          if(Math.max(...[0,1,2].map(j=>Math.abs(a.data[i+j]-b.data[i+j])))>12)changed++;
+        }
+        return changed/(a.w*a.h);
+      },[expected.toString("base64"),actual.toString("base64")]);
+      assert(difference<0.003,`${name}: ${(difference*100).toFixed(3)}% pixels changed`);
+      console.log(name,(difference*100).toFixed(3)+"%");
+    }
     if(capture)await p.screenshot({path:`${folder}/${name}.png`,fullPage:name==="lab",animations:"disabled"});
     await p.close();
   }

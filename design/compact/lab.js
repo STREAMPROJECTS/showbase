@@ -3,7 +3,7 @@ import { games } from "./games.js";
 const group=(title,content)=>`<section class="sample"><h2>${title}</h2><div>${content}</div></section>`;
 const demo=(text,kind,extra="")=>button(text,{kind,action:"toast",extra});
 export function lab() {
-  return `<div class="wrap page lab"><h1>Component Lab</h1><p class="lead">Компоненты сайта и Showbase Host</p>
+  return `<div class="wrap page lab"><h1>Component Lab</h1><p class="lead">Компоненты сайта и Showbase Host</p><a class="text-link" href="./states.html">Матрица состояний ${icon("arrow-right",16)}</a>
   ${group("Действия",`<div class="cluster">${demo("Создать лобби","primary")}${demo("Пригласить","secondary")}${demo("Подробнее","tertiary")}${demo("Отмена","ghost")}${demo("Завершить","destructive")}${iconButton("Настройки примера","gear","settings-dialog")}${button("Продолжить с Twitch",{action:"auth-info",kind:"twitch",symbol:"twitch-logo"})}</div>`)}
   ${group("Состояния",`<div class="cluster">${["default","hover","active","focus","disabled","loading","error"].map((s,i)=>demo(["Обычная","Наведение","Нажатие","Фокус","Недоступно","Загрузка…","Повторить"][i],"secondary",`data-state="${s}" ${s==="disabled"?"disabled title='Доступно после установки'":s==="loading"?'aria-busy="true" disabled':""}`)).join("")}</div><p class="caption">Недоступное действие станет доступно после установки игры.</p>`)}
   ${group("Поля и выбор",`<div class="lab-fields">${joinField()}<label>Найти игру<input type="search" placeholder="Название игры"></label><label>Язык примера<select id="sample-language"><option>Русский</option><option>English</option></select></label></div>

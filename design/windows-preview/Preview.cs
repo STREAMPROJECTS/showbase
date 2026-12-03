@@ -67,7 +67,9 @@ internal sealed class Preview : Form
             core.SetVirtualHostNameToFolderMapping(Domain, Path.Combine(AppContext.BaseDirectory, "ui"),
                 CoreWebView2HostResourceAccessKind.Deny);
             core.NavigationStarting += (s,e) => {
-                if (!LocalResource(e.Uri) || new Uri(e.Uri).AbsolutePath != "/index.html") e.Cancel = true;
+                if (!LocalResource(e.Uri)) { e.Cancel = true; return; }
+                var page = new Uri(e.Uri).AbsolutePath;
+                e.Cancel = page != "/index.html" && page != "/states.html";
             };
             core.FrameNavigationStarting += (s,e) => e.Cancel = true;
             core.NewWindowRequested += (s,e) => e.Handled = true;

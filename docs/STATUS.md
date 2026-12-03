@@ -1,3 +1,11 @@
+## 3 декабря 2026 · Compact Gaming UI на утверждении
+
+Один защищённый [Vercel Preview](https://showbase-p5v4beilo-showbase.vercel.app/compact/index.html) собран из 446637b. [Windows CI и проверка внешнего адреса](https://github.com/STREAMPROJECTS/showbase/actions/runs/47112675003) прошли. Гостевой HTTP вернул 302. В локальном production-build каталог compact отсутствует. Рабочая ветка — codex/compact-gaming-ui от b38ac41.
+
+**Реализовано.** Компоненты, локальные шрифты и обложки, сайт, библиотека и отдельный Windows EXE с треем и локальным WebView2. Позднее в локальную лабораторию добавлен лист состояний. Запуск и все снимки — в [протоколе ревью](design-review/compact/README.md). **Проверено.** 14 экранов Chrome, 27 компонентов в 378 комбинациях, локальный раунд до счёта 40. Измеренный минимум контраста обычного текста в выбранных сочетаниях 5,00:1. WebView2 в простое занял 341,5 МиБ, исходный Host — 167,5 МиБ. `node tests/compact-ui.mjs --compare`, `node tests/compact-states.mjs --capture`, `dotnet build design/windows-preview/ShowbasePreview.csproj -c Release` прошли.
+
+Физический DPI разных мониторов, мобильные устройства и управление реальной игрой из нового клиента остаются открытыми. У Staring сертификат не прошёл проверку в Chrome. Следующий шаг — решение владельца по направлению на основе сайта и библиотеки.
+
 ## 3 декабря 2026 · Предпросмотр каталога и клиента
 
 На ветке codex/compact-gaming-ui открываются главная, поиск и фильтр, карточка игры, эфиры, лобби, вход, библиотека, очередь и настройки. На 14 экранах Chrome проверены WCAG A/AA, отсутствие горизонтального скролла, поиск, ввод ошибочного кода, смена состояний клиента и возврат фокуса. Команды: `pnpm lint`, `pnpm typecheck`, `pnpm run build:site`, `pnpm test` (37 тестов), `pnpm run alpha:test` (5 тестов), `node tests/compact-ui.mjs --capture`. Windows-прототип на WebView2 собран. Следующий шаг — проверка в реальном окне. [Снимки](design-review/compact/)

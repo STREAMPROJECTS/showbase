@@ -1,0 +1,245 @@
+[
+  {
+    "name": "Основная кнопка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Вторичная кнопка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Третичная кнопка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Ghost",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Опасное действие",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Twitch",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Кнопка-иконка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Поле",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Поиск",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Выбор из списка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Dropdown",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Контекстное меню",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Checkbox",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Radio",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Switch",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Вкладки",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Сегментированный выбор",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Подсказка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Диалог",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Боковая панель",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Toast",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Игровая карточка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Строка библиотеки",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Строка лобби",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Эфир",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Загрузка",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  },
+  {
+    "name": "Пустая выдача",
+    "states": 7,
+    "languages": [
+      "ru",
+      "en"
+    ],
+    "issues": []
+  }
+]

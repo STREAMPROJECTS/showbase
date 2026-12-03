@@ -1,0 +1,30 @@
+﻿[
+    {
+        "phase":  "original-idle",
+        "processes":  5,
+        "seconds":  6.22,
+        "cpuOneCorePercent":  0,
+        "workingSetMiB":  167.5
+    },
+    {
+        "phase":  "preview-idle",
+        "processes":  7,
+        "seconds":  6.26,
+        "cpuOneCorePercent":  0.25,
+        "workingSetMiB":  341.5
+    },
+    {
+        "phase":  "original-during-round",
+        "processes":  9,
+        "seconds":  6.4,
+        "cpuOneCorePercent":  3.18,
+        "workingSetMiB":  306.6
+    },
+    {
+        "phase":  "preview-alongside-round",
+        "processes":  7,
+        "seconds":  6.29,
+        "cpuOneCorePercent":  0,
+        "workingSetMiB":  350.2
+    }
+]
