@@ -20,7 +20,7 @@ const relay = primary
 const prefix = primary ? "SHOWBASE_PRIMARY_QA" : "SHOWBASE_FIELD";
 if (
 	scenario !== undefined &&
-	!["--owners", "--legacy-owners"].includes(scenario)
+	!["--owners", "--legacy-owners", "--chrome"].includes(scenario)
 )
 	throw Error("Unknown scenario");
 function credentials(prefix) {
@@ -32,7 +32,9 @@ function credentials(prefix) {
 	return { email, password };
 }
 const firstAccount = credentials(prefix);
-const secondAccount = scenario ? credentials(`${prefix}_SECOND`) : undefined;
+const secondAccount = scenario?.endsWith("owners")
+	? credentials(`${prefix}_SECOND`)
+	: undefined;
 if (secondAccount && firstAccount.email === secondAccount.email)
 	throw Error("Two distinct test owners required");
 async function round(account, beforeRevoke) {
@@ -85,6 +87,15 @@ async function round(account, beforeRevoke) {
 		await host.ready("room_online");
 		const local = new URL(host.links.local_owner);
 		assert.equal(local.hostname, "127.0.0.1");
+		if (scenario === "--chrome") {
+			const { playInChrome } = await import("./fixtures/field-chrome.mjs");
+			const invite = new URL(host.links.player);
+			assert.equal(invite.origin, site);
+			await playInChrome(local, invite, relay);
+			await api("/api/devices", { device: enrollment.device });
+			registration = undefined;
+			return;
+		}
 		owner = await openWire(
 			new WebSocket("ws://" + local.host + "/room", { origin: local.origin }),
 		);
@@ -175,10 +186,19 @@ async function round(account, beforeRevoke) {
 		const revoked = once(final.client.ws, "close", {
 			signal: AbortSignal.timeout(30000),
 		});
-		await api("/api/device", { ...enrollment, revoke: true });
+		if (scenario === "--owners") {
+			await api("/api/devices", { device: enrollment.device });
+		} else {
+			await api("/api/device", { ...enrollment, revoke: true });
+		}
 		const [closeCode] = await revoked;
 		assert.equal(closeCode, 4003);
 		registration = undefined;
+		if (scenario === "--owners") {
+			const inventory = await api("/api/devices");
+			assert.ok(inventory.devices.every((d) => d.device !== enrollment.device));
+			console.log("PASS owner device API removed the revoked registration");
+		}
 		console.log(
 			`PASS public ${target} WSS, recovered score 1 at revision ${ack.revision}, duplicate ACK, revocation 4003`,
 		);
