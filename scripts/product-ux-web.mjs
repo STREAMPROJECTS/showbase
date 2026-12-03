@@ -1,6 +1,6 @@
 // Capture the normal store against a disposable local platform and account.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { existingLocalSession } from "../tests/fixtures/local-session.mjs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -74,12 +74,9 @@ try {
   if (route === "streams") await page.locator(".live-empty").waitFor();
   await capture(name);
  }
- await visit("register","Регистрация");
- await page.getByLabel("Имя",{exact:true}).fill("Ведущий");
- await page.getByLabel("Электронная почта").fill(randomUUID()+"@example.invalid");
- await page.getByLabel("Пароль").fill(randomUUID());
- await page.getByRole("button",{name:"Создать аккаунт"}).click();
- await page.getByRole("heading",{name:"Профиль",exact:true}).waitFor();
+ await page.context().addCookies([existingLocalSession(data, origin, "Ведущий")]);
+ await page.reload();
+ await visit("profile","Профиль");
  await capture("profile");
  await visit("game/showbase.test-game","Счётчик");
  await page.getByRole("button",{name:"Добавить в библиотеку"}).click();

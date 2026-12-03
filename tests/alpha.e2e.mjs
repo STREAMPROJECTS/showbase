@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { randomUUID } from "node:crypto";
+import { existingLocalSession } from "./fixtures/local-session.mjs";
 import { mkdtemp, writeFile, rename, rm, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -173,21 +173,20 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		assert.equal(head.status(), 200);
 		assert.ok(Number(head.headers()["content-length"]) > 10000);
 	}
-	await page("confirm", "Подтверждение почты", "web-confirm");
+	await page("confirm", "Вход в Showbase");
 	await page("developers", "Разработчикам", "web-developers");
 	assert.equal(
 		(await ctx.request.get(`${origin}/docs/game-sdk.md`)).status(),
 		200,
 	);
 	await page("login", "Вход в Showbase", "web-login");
-	await page("register", "Регистрация", "web-register");
-	const email = `alpha-${randomUUID()}@example.invalid`,
-		password = randomUUID();
-	await p.getByLabel("Имя", { exact: true }).fill("Организатор");
-	await p.getByLabel("Электронная почта").fill(email);
-	await p.getByLabel("Пароль").fill(password);
-	await p.getByRole("button", { name: "Создать аккаунт" }).click();
-	await p.getByRole("heading", { name: "Профиль", exact: true }).waitFor();
+	await page("register", "Вход в Showbase");
+	await p.getByText(/Вход через Twitch временно недоступен/).waitFor();
+	assert.equal(await p.locator('input[type=email],input[type=password]').count(), 0);
+	const accountCookie = existingLocalSession(files, origin, "Организатор");
+	await ctx.addCookies([accountCookie]);
+	await p.reload();
+	await page("profile", "Профиль");
 	await p.getByLabel("Отображаемое имя").fill("Ведущий");
 	await p.getByRole("button", { name: "Сохранить имя" }).click();
 	await p.getByText("Имя сохранено.").waitFor();
@@ -239,10 +238,8 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		.getByRole("heading", { name: "Игровая площадка", level: 1 })
 		.waitFor();
 	await page("login", "Вход в Showbase");
-	await p.getByLabel("Электронная почта").fill(email);
-	await p.getByLabel("Пароль").fill(password);
-	await p.getByRole("button", { name: "Войти", exact: true }).click();
-	await p.getByRole("heading", { name: "Профиль", exact: true }).waitFor();
+	await p.getByText(/Вход через Twitch временно недоступен/).waitFor();
+	assert.equal(await p.locator('input[type=password]').count(), 0);
 	const guestCtx = await b.newContext({
 			viewport: { width: 1440, height: 960 },
 		}),

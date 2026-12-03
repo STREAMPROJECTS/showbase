@@ -1442,24 +1442,6 @@ namespace Showbase
             Row(change);
         }
 
-        TextBox Field(string label, bool secret)
-        {
-            Line(label, 10, 25, Muted);
-            var t = new TextBox
-            {
-                AccessibleName = label,
-                Width = D(340),
-                UseSystemPasswordChar = secret,
-                BorderStyle = BorderStyle.FixedSingle,
-                BackColor = Card,
-                ForeColor = Ink,
-                MaxLength = secret ? 128 : 254,
-                Margin = new Padding(0, 2, 0, 10)
-            };
-            body.Controls.Add(t);
-            return t;
-        }
-
         void RequirePlatform(Uri target)
         {
             if ((LotomalLab || target != new Uri(PublicSite)) && (target != PlatformOrigin() || !Flag("platformReady")))
@@ -2090,57 +2072,6 @@ namespace Showbase
                     notice = "Вход отменён.";
                     Render();
                 }));
-            if (cloudAccount && !Flag("publicPilot") && attempt == null)
-                Row(Button("Локальный аккаунт", 196, delegate
-                {
-                    cloudAccount = false;
-                    ResetClient(web);
-                    notice = "";
-                    Render();
-                }));
-            Line("Восстановление входа по почте", 12, 36, Muted, true);
-            var login = Field("Почта", false);
-            var password = Field("Пароль", true);
-            var submit = Button("Войти", 114, async delegate
-            {
-                CancelAttempt();
-                var address = login.Text.Trim();
-                var secret = password.Text;
-                password.Clear();
-                try
-                {
-                    using (var r = await Post("/api/login", new { email = address, password = secret }))
-                    {
-                        if (!r.IsSuccessStatusCode)
-                        {
-                            notice = "Войти не удалось. Проверьте почту и пароль.";
-                            Render();
-                            return;
-                        }
-
-                        await ReadSession(r);
-                    }
-
-                    if (accountId == "")
-                    {
-                        notice = "Для входа требуется подтверждение аккаунта.";
-                        Render();
-                        return;
-                    }
-
-                    notice = "Вход выполнен.";
-                    Render();
-                }
-                catch
-                {
-                    notice = "Локальная веб-платформа недоступна.";
-                    Render();
-                }
-            });
-            Row(submit, Button("Регистрация на сайте", 191, delegate
-            {
-                Open(web + "#register");
-            }));
         }
 
         async Task ReadSession(HttpResponseMessage r)

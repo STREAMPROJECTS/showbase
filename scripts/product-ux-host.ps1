@@ -1,4 +1,4 @@
-﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall)
+﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -181,6 +181,14 @@ try {
 
   Start-Sleep -Seconds 3
   Capture 1280 720 'host-home.png'
+  if ($TwitchOnly) {
+    Invoke-Button 'Аккаунт'
+    if ((Find-Button 'Войти через Twitch') -eq [IntPtr]::Zero) { throw 'Twitch sign-in is missing from the installed Host' }
+    foreach ($retired in @('Войти','Регистрация на сайте','Локальный аккаунт')) {
+      if ((Find-Button $retired) -ne [IntPtr]::Zero) { throw 'Unexpected alternative account action' }
+    }
+    Capture 1280 720 'host-account.png'
+  }
   Invoke-Button 'Магазин'
   Capture 1280 720 'host-store.png'
   if ($LibraryInstall) {

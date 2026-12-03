@@ -1,31 +1,20 @@
-import {
-	createHash,
-	randomBytes,
-	randomUUID,
-	scrypt,
-	timingSafeEqual,
-} from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { promisify } from "node:util";
 import { z } from "zod";
 import { catalog } from "./catalog.js";
 import {
 	type Context,
-	type Credentials,
 	loggedOut,
 	PlatformError,
 	type PlatformStore,
-	type Registration,
 	type User,
 } from "./contracts.js";
 
-const derive = promisify(scrypt);
 const digest = (text: string) =>
 	createHash("sha256").update(text).digest("hex");
-const week = 7 * 24 * 3600 * 1000;
 const lobbySchema = z.object({
 	code: z.string().regex(/^[0-9A-F]{8}$/),
 	port: z.number().int().min(1).max(65535),
@@ -34,8 +23,6 @@ const lobbySchema = z.object({
 });
 export class LocalPlatform implements PlatformStore {
 	private db: DatabaseSync;
-	private dummySalt = randomBytes(16);
-	private hashesInFlight = 0;
 	constructor(
 		dir: string,
 		private readonly lobbyFile?: string,
@@ -92,16 +79,6 @@ export class LocalPlatform implements PlatformStore {
 			throw error;
 		}
 	}
-	private async hash(password: string, salt: Buffer) {
-		if (this.hashesInFlight >= 4)
-			throw new PlatformError(429, "Слишком много попыток. Попробуйте позже.");
-		this.hashesInFlight++;
-		try {
-			return (await derive(password, salt, 64)) as Buffer;
-		} finally {
-			this.hashesInFlight--;
-		}
-	}
 	async session(ctx: Context) {
 		const row = this.db
 			.prepare(
@@ -121,59 +98,6 @@ export class LocalPlatform implements PlatformStore {
 				.all(user.id)
 				.map((r) => String(r.game_id)),
 		};
-	}
-	private issue(id: string, ctx: Context, createAccount?: () => void) {
-		const token = randomBytes(32).toString("hex");
-		this.db.exec("BEGIN IMMEDIATE");
-		try {
-			createAccount?.();
-			this.db
-				.prepare("DELETE FROM sessions WHERE expires<=? OR hash=?")
-				.run(Date.now(), digest(ctx.tokens.access));
-			this.db
-				.prepare("INSERT INTO sessions VALUES(?,?,?)")
-				.run(digest(token), id, Date.now() + week);
-			this.db.exec("COMMIT");
-		} catch (e) {
-			this.db.exec("ROLLBACK");
-			throw e;
-		}
-		ctx.setTokens({ access: token });
-	}
-	async register(data: Registration, ctx: Context) {
-		const salt = randomBytes(16),
-			hash = await this.hash(data.password, salt),
-			id = randomUUID();
-		this.issue(id, ctx, () => {
-			const result = this.db
-				.prepare(
-					"INSERT INTO accounts(id,email,name,salt,digest) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING",
-				)
-				.run(
-					id,
-					data.email,
-					data.name,
-					salt.toString("hex"),
-					hash.toString("hex"),
-				);
-			if (!result.changes)
-				throw new PlatformError(
-					409,
-					"Не удалось создать аккаунт с этим адресом.",
-				);
-		});
-		return this.session(ctx);
-	}
-	async login(data: Credentials, ctx: Context) {
-		const row = this.db
-			.prepare("SELECT id,salt,digest FROM accounts WHERE email=?")
-			.get(data.email);
-		const salt = row ? Buffer.from(String(row.salt), "hex") : this.dummySalt;
-		const hash = await this.hash(data.password, salt);
-		if (!row || !timingSafeEqual(hash, Buffer.from(String(row.digest), "hex")))
-			throw new PlatformError(401, "Неверная почта или пароль.");
-		this.issue(String(row.id), ctx);
-		return this.session(ctx);
 	}
 	async logout(ctx: Context) {
 		this.db

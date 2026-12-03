@@ -1,7 +1,6 @@
 import { channelProfile, publicChannel, streamCards, streamFeed, type PublicChannel, type StreamFeed } from "./streams.js";
 import {
 	auth,
-	confirmation,
 	cards,
 	developers,
 	download,
@@ -24,7 +23,6 @@ const byId = <E extends HTMLElement = HTMLElement>(id: string) =>
 const main = byId("content"),
 	search = byId<HTMLInputElement>("query"),
 	profile = byId<HTMLAnchorElement>("account-link");
-let pendingEmail = "";
 const menuItems = [
 	["catalog", "Каталог игр", "catalog"],
 	["streams", "Сейчас в эфире", "streams"],
@@ -184,7 +182,7 @@ function announce(text: string) {
 }
 function route() {
 	const [path, query = ""] = (location.hash.slice(1) || "home").split("?");
-	return { path: path || "home", query: new URLSearchParams(query) };
+	return { path: path === "register" || path === "confirm" ? "login" : path || "home", query: new URLSearchParams(query) };
 }
 function header(path: string) {
 	screen = path;
@@ -433,7 +431,7 @@ function render() {
 			'<div class="empty"><h1>Нет связи с платформой</h1><p>Не удалось получить каталог игр.</p><button class="button primary" data-retry>Повторить</button></div>';
 	} else if (
 		document.querySelector('meta[name="showbase-catalog-preview"]') &&
-		["login", "register", "profile", "library", "confirm", "lobbies"].includes(path)
+		["login", "profile", "library", "lobbies"].includes(path)
 	) {
 		page = empty("Это тестовая витрина", "Аккаунты и игровые комнаты на этом стенде отключены.", "#catalog", "В каталог");
 	} else if (accountError && ["profile", "library"].includes(path)) {
@@ -524,14 +522,12 @@ function render() {
 						"Войти",
 						"user",
 					));
-	} else if (path === "confirm") page = confirmation(pendingEmail);
-	else if (path === "login" || path === "register") {
+	} else if (path === "login") {
 		if (session.user) {
 			location.replace("#profile");
 			return;
 		}
 		page = auth(
-			path === "register",
 			twitchAvailable,
 			afterLogin || "#profile",
 			authMessage,
@@ -552,7 +548,7 @@ function render() {
 	if (byId("device-list")) void loadDevices(id);
 	if (byId("live-list")) void loadLobbies(id, gameId);
 	if (byId("streams-list")) void loadStreams(id, gameId);
-	if (authMessage && path !== "login" && path !== "register") {
+	if (authMessage && path !== "login") {
 		announce(authMessage);
 		authMessage = "";
 	}
@@ -575,7 +571,7 @@ async function start() {
 	accountError = account.status === "rejected";
 	if (catalog.status === "fulfilled") games = catalog.value.games;
 	if (account.status === "fulfilled") session = account.value;
-	if (["login", "register", "profile"].includes(route().path))
+	if (["login", "profile"].includes(route().path))
 		await twitchConfig;
 	initialized = true;
 	render();
@@ -648,7 +644,7 @@ main.addEventListener("click", (e) => {
 		return;
 	}
 	if (b.hasAttribute("data-retry")) {
-		if (catalogError || accountError || !initialized) void start();
+		if (screen === "login" || catalogError || accountError || !initialized) void start();
 		else render();
 		return;
 	}
@@ -704,44 +700,6 @@ main.addEventListener("submit", (e) => {
 				if (!/^[0-9A-F]{8}$/.test(code))
 					throw Error("Код состоит из восьми символов 0–9 и A–F.");
 				location.assign(await destination(code));
-			},
-			b,
-			form,
-		);
-	if (form.id === "confirm")
-		void run(
-			async () => {
-				session = await request(sessionData, "confirm", data);
-				pendingEmail = "";
-				location.hash = afterLogin || "profile";
-				afterLogin = "";
-			},
-			b,
-			form,
-		);
-	if (form.id === "auth")
-		void run(
-			async () => {
-				session = await request(
-					sessionData,
-					screen === "register" ? "register" : "login",
-					data,
-				);
-				accountError = false;
-				if (!session.user) {
-					if (screen === "register") {
-						pendingEmail = String(data.email);
-						location.hash = "confirm";
-						return;
-					}
-					const status = form.querySelector(".field-message");
-					if (status)
-						status.textContent =
-							session.message ?? "Подтвердите электронную почту и войдите.";
-					return;
-				}
-				location.hash = afterLogin || "profile";
-				afterLogin = "";
 			},
 			b,
 			form,
@@ -840,7 +798,7 @@ profile.addEventListener("click", () => {
 		afterLogin = `#${path}`;
 });
 window.addEventListener("hashchange", async () => {
-	if (["login", "register", "profile"].includes(route().path)) {
+	if (["login", "profile"].includes(route().path)) {
 		await twitchConfig;
 	} else authMessage = "";
 	render();

@@ -1,3 +1,9 @@
+# На пути к Alpha 0.5 · 4 декабря 2026
+
+Существующие сборки тега 0.4.2 завершились успешно на `c48354a7855bf9dc5bc0de42ebbd98759af2a76c`. Основной сайт сообщил ту же ревизию, Windows Release опубликовал семь файлов. [Windows release](https://github.com/STREAMPROJECTS/showbase/actions/runs/47196536564) · [Windows CI и Lotomal E2E](https://github.com/STREAMPROJECTS/showbase/actions/runs/47196536481)
+
+В интеграционной ветке экран нового входа в браузере и Windows Host использует только Twitch. Старые ссылки регистрации и подтверждения открывают общий экран, три закрытых HTTP-маршрута отвечают 410. Сохранены гостевые приглашения и переход существующего аккаунта на Twitch. Локально пройдены lint, typecheck, 43 модульных теста и пять проверок платформы и браузера. Настоящую авторизацию учитываем отдельно. [Решение](adr/0022-twitch-only-accounts.md)
+
 # Showbase Alpha 0.4.1 · 3 декабря 2026
 
 [Открыть площадку](https://showbase-swart.vercel.app/) · [Скачать Host для Windows x64](https://github.com/STREAMPROJECTS/showbase/releases/download/v0.4.1/Showbase-Alpha-Setup.exe) · [Файлы выпуска](https://github.com/STREAMPROJECTS/showbase/releases/tag/v0.4.1) · [Исходный код](https://github.com/STREAMPROJECTS/showbase/commit/d5a65503c285bef9cf9f671340625da4ea4aa8f7)

@@ -159,57 +159,13 @@ export const heading = (title: string, sub = "") =>
 	"</h1>" +
 	(sub ? `<p class="lead">${sub}</p>` : "") +
 	"</div></div>";
-export function confirmation(email: string) {
-	return (
-		'<div class="narrow">' +
-		heading("Подтверждение почты", "Введите код из письма Showbase.") +
-		'<form id="confirm" class="panel fields"><label>Электронная почта<input name="email" autocomplete="email" type="email" required value="' +
-		html(email) +
-		'"></label><label>Код из письма<input name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label><button class="button primary">Подтвердить</button><p class="field-message" role="status"></p></form><p class="sub-link"><a href="#login">Перейти ко входу</a></p></div>'
-	);
-}
-export function auth(
-	register: boolean,
-	twitch: boolean,
-	returnTo: string,
-	authMessage: string,
-) {
-	return (
-		'<div class="narrow">' +
-		heading(
-			register ? "Регистрация" : "Вход в Showbase",
-			"Один аккаунт для профиля и библиотеки игр.",
-		) +
-		(authMessage
-			? `<p class="notice" role="status">${html(authMessage)}</p>`
-			: "") +
-		(!register
-			? `<section class="twitch-auth"><span class="tile-icon">${icon("streams")}</span><h2>Twitch</h2>
-		${
-			twitch
-				? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`
-				: "<p>Вход через Twitch пока недоступен. Можно войти по почте.</p>"
-		}</section>`
-			: "") +
-		'<form id="auth" class="panel fields">' +
-		(!register ? "<h2>Вход по почте</h2>" : "") +
-		(register
-			? '<label>Имя<input name="name" required maxlength="40" autocomplete="nickname"></label>'
-			: "") +
-		'<label>Электронная почта<input name="email" type="email" required autocomplete="email" maxlength="254"></label><label>Пароль<input name="password" type="password" ' +
-		(register ? 'minlength="10"' : "") +
-		' maxlength="128" required autocomplete="' +
-		(register ? "new-password" : "current-password") +
-		'"></label>' +
-		(register ? "<small>Не менее 10 символов.</small>" : "") +
-		'<button class="button primary">' +
-		(register ? "Создать аккаунт" : "Войти") +
-		'</button><p class="field-message" role="status"></p></form><p class="sub-link">' +
-		(register
-			? 'Есть аккаунт? <a href="#login">Войти</a>'
-			: 'Впервые здесь? <a href="#register">Зарегистрироваться</a>') +
-		"</p></div>"
-	);
+export function auth(twitch: boolean, returnTo: string, message: string) {
+	return '<div class="narrow">' + heading("Вход в Showbase", "Используйте свой аккаунт Twitch для сайта и Showbase Host.") +
+		(message ? `<p class="notice" role="status">${html(message)}</p>` : "") +
+		(twitch
+			? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`
+			: '<p class="notice" role="status">Вход через Twitch временно недоступен. Попробуйте позже.</p><button type="button" class="button secondary" data-retry>Проверить ещё раз</button>') +
+		"</div>";
 }
 export function download(url: string) {
 	return (

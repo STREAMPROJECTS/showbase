@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { existingLocalSession, localCookieName } from "./fixtures/local-session.mjs";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { createPlatform } from "../apps/platform/server.mjs";
@@ -86,7 +86,7 @@ test("hosted form validation works after the request socket is released", async 
 	}
 });
 
-test("malformed confirmation explains the email code and hosted requests cannot resolve loopback routes", async (t) => {
+test("hosted password and email-code routes are retired and loopback room resolution stays local", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "showbase-confirm-"));
 	const app = await launch(dir, {
 		url: "https://127.0.0.1",
@@ -96,11 +96,12 @@ test("malformed confirmation explains the email code and hosted requests cannot 
 		await app.stop();
 		await rm(dir, { recursive: true, force: true });
 	});
-	const error = await app.api("confirm", {
-		data: { email: "alice@example.test", token: "wrong" },
-	});
-	assert.equal(error.status, 400);
-	assert.match(error.body.error, /код из письма/);
+	for (const path of ["register", "login", "confirm"]) {
+		const result = await app.api(path, { data: {} });
+		assert.equal(result.status, 410);
+		assert.match(result.body.error, /Twitch/);
+		assert.deepEqual(result.cookies, []);
+	}
 	await writeFile(
 		join(dir, "join-route.json"),
 		JSON.stringify({
@@ -115,133 +116,53 @@ test("malformed confirmation explains the email code and hosted requests cannot 
 		404,
 	);
 });
-const cookie = (result) =>
-	result.cookies.map((value) => value.split(";")[0]).join("; ");
-test("local accounts persist hashes; library, sessions and logout are isolated", async (t) => {
+test("existing local sessions persist with isolated libraries; new sessions require Twitch", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "showbase-account-"));
 	const app = await launch(dir);
 	t.after(async () => {
 		await app.stop();
 		await rm(dir, { recursive: true, force: true });
 	});
-	const valid = {
-		email: "A@example.test",
-		name: "Аня",
-		password: "local-test-password-aa",
-	};
 	const games = await app.api("catalog");
 	assert.equal(games.body.games.length, 3);
-	assert.equal(
-		games.body.games.filter((game) => game.status === "available").length,
-		1,
-	);
-	assert.deepEqual((await app.api("session")).body, {
-		user: null,
-		library: [],
-	});
-	const same = await app.api("register", {
-		data: valid,
-		headers: { origin: "http://foreign.invalid" },
-	});
-	assert.equal(same.status, 403);
-	assert.equal(
-		(await app.api("register", { data: { ...valid, password: "short" } }))
-			.status,
-		400,
-	);
-	const invalidGame = await app.api("library", { data: { gameId: "?" } });
-	assert.equal(invalidGame.status, 400);
-	assert.match(invalidGame.body.error, /идентификатор игры/);
-	const alice = await app.api("register", { data: valid });
-	assert.equal(alice.status, 200);
-	assert.equal(alice.body.user.email, "a@example.test");
-	assert.match(alice.cookies[0], /HttpOnly; SameSite=Strict/);
+	assert.equal(games.body.games.filter((game) => game.status === "available").length, 1);
+	assert.deepEqual((await app.api("session")).body, { user: null, library: [] });
+	for (const path of ["register", "login", "confirm"]) {
+		const result = await app.api(path, { data: {} });
+		assert.equal(result.status, 410);
+		assert.deepEqual(result.cookies, []);
+		assert.equal((await app.api(path, { data: {}, headers: { origin: "http://other.invalid" } })).status, 403);
+	}
+	const owner = existingLocalSession(dir, app.origin, "Аня");
+	const other = existingLocalSession(dir, app.origin, "Борис");
+	const first = owner.name + "=" + owner.value;
+	const second = other.name + "=" + other.value;
+	const alice = await app.api("session", { cookie: first });
+	assert.equal(alice.body.user.name, "Аня");
 	assert.match(alice.cache, /no-store/);
-	const ca = cookie(alice);
-	const aliceState = await app.api("session", { cookie: ca });
-	assert.deepEqual(aliceState.body, alice.body);
-	assert.equal((await app.api("register", { data: valid })).status, 409);
-	assert.equal(
-		(await app.api("library", { data: { gameId: "lotomal" }, cookie: ca }))
-			.status,
-		409,
-	);
+	assert.notEqual((await app.api("session", { cookie: second })).body.user.id, alice.body.user.id);
+	const acquire = (gameId, cookie) => app.api("library", { data: { gameId }, cookie });
+	assert.equal((await acquire("?", first)).status, 400);
+	assert.equal((await acquire("lotomal", first)).status, 409);
+	assert.equal((await acquire("showbase.test-game")).status, 401);
 	for (let i = 0; i < 2; i++)
-		assert.deepEqual(
-			(
-				await app.api("library", {
-					data: { gameId: "showbase.test-game" },
-					cookie: ca,
-				})
-			).body.library,
-			["showbase.test-game"],
-		);
-	const bob = await app.api("register", {
-		data: { ...valid, email: "b@example.test", name: "Борис" },
-	});
-	assert.notEqual(bob.body.user.id, alice.body.user.id);
-	assert.deepEqual(
-		(await app.api("session", { cookie: cookie(bob) })).body.library,
-		[],
-	);
-	assert.equal(
-		(
-			await app.api("profile", {
-				cookie: cookie(bob),
-				data: { name: "XX", id: alice.body.user.id },
-			})
-		).status,
-		400,
-	);
-	assert.equal(
-		(await app.api("profile", { cookie: ca, data: { name: "Анна" } })).body.user
-			.name,
-		"Анна",
-	);
-	assert.equal(
-		(await app.api("library", { data: { gameId: "showbase.test-game" } }))
-			.status,
-		401,
-	);
-	assert.equal((await app.api("logout", { data: {}, cookie: ca })).status, 200);
-	assert.equal((await app.api("session", { cookie: ca })).body.user, null);
-	assert.equal(
-		(
-			await app.api("login", {
-				data: { email: valid.email, password: `${valid.password}-wrong` },
-			})
-		).status,
-		401,
-	);
-	const login = await app.api("login", {
-		data: { email: valid.email, password: valid.password },
-	});
-	assert.equal(login.body.user.name, "Анна");
-	assert.deepEqual(login.body.library, ["showbase.test-game"]);
-	const db = new DatabaseSync(join(dir, "platform.sqlite"), { readOnly: true });
+		assert.deepEqual((await acquire("showbase.test-game", first)).body.library, ["showbase.test-game"]);
+	assert.deepEqual((await app.api("session", { cookie: second })).body.library, []);
+	assert.equal((await app.api("profile", {cookie: second, data: { id: alice.body.user.id, name: "XX" }})).status, 400);
+	assert.equal((await app.api("profile", {cookie: first, data: {name: "Анна"}})).body.user.name, "Анна");
+	const again = await launch(dir);
 	try {
-		const row = db
-			.prepare("SELECT salt,digest FROM accounts WHERE id=?")
-			.get(alice.body.user.id);
-		assert.match(row.digest, /^[0-9a-f]{128}$/);
-		assert.match(row.salt, /^[0-9a-f]{32}$/);
-		const plaintext = login.cookies[0].split(";")[0].split("=")[1];
-		assert.equal(
-			db.prepare("SELECT 1 FROM sessions WHERE hash=?").get(plaintext),
-			undefined,
-		);
+		const restored = await again.api("session", { cookie: `${localCookieName(again.origin)}=${owner.value}` });
+		assert.equal(restored.body.user.name, "Анна");
+		assert.deepEqual(restored.body.library, ["showbase.test-game"]);
 	} finally {
-		db.close();
+		await again.stop();
 	}
-	const second = await launch(dir);
-	try {
-		const again = await second.api("login", {
-			data: { email: valid.email, password: valid.password },
-		});
-		assert.deepEqual(again.body, login.body);
-	} finally {
-		await second.stop();
-	}
+	const logout = await app.api("logout", { data: {}, cookie: first });
+	assert.equal(logout.status, 200);
+	assert.match(logout.cookies[0], /HttpOnly; SameSite=/);
+	assert.equal((await app.api("session", { cookie: first })).body.user, null);
+	assert.equal((await app.api("session", { cookie: second })).body.user.name, "Борис");
 });
 test("directory only displays fresh explicit desktop publication and excludes private metadata", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "showbase-directory-"));

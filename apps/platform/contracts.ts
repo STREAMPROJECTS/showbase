@@ -6,18 +6,10 @@ export const displayName = z
 	.min(1)
 	.max(40)
 	.regex(/^[^\p{Cc}]+$/u);
-const email = z.email().trim().max(254).toLowerCase();
-export const credentials = z.strictObject({
-	email,
-	password: z.string().min(10).max(128),
-});
-export const registration = credentials.extend({ name: displayName });
 export const editProfile = z.strictObject({ name: displayName });
 export const acquisition = z.strictObject({
 	gameId: z.string().regex(/^[a-z0-9.-]{1,80}$/),
 });
-export type Credentials = z.infer<typeof credentials>;
-export type Registration = z.infer<typeof registration>;
 export interface User {
 	id: string;
 	email?: string;
@@ -58,8 +50,6 @@ export interface PlatformStore {
 	games(): Promise<Listing[]>;
 	lobbies(): Promise<Lobby[]>;
 	session(ctx: Context): Promise<Session>;
-	register(data: Registration, ctx: Context): Promise<Session>;
-	login(data: Credentials, ctx: Context): Promise<Session>;
 	logout(ctx: Context): Promise<Session>;
 	rename(name: string, ctx: Context): Promise<Session>;
 	acquire(gameId: string, ctx: Context): Promise<Session>;

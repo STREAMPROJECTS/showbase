@@ -3,9 +3,6 @@ import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 
 const groups = new Map([
-	["POST /api/login", "auth"],
-	["POST /api/register", "auth"],
-	["POST /api/confirm", "auth"],
 	["GET /api/twitch/start", "auth"],
 	["GET /api/twitch/callback", "auth"],
 	["POST /api/twitch/approve", "auth"],

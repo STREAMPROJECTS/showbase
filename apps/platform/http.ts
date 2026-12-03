@@ -5,11 +5,9 @@ import { z } from "zod";
 import {
 	acquisition,
 	type Context,
-	credentials,
 	editProfile,
 	PlatformError,
 	type PlatformStore,
-	registration,
 } from "./contracts.js";
 import { TwitchRoutes } from "./twitch-routes.js";
 import { LocalPlatform } from "./local.js";
@@ -213,7 +211,7 @@ export function createPlatform(options: Options) {
 					// Vercel can release the request socket once the body has been read.
 					const peer = req.socket?.remoteAddress ?? "unknown";
 					if (["/api/login", "/api/register", "/api/confirm"].includes(path))
-						limit(peer);
+						throw new PlatformError(410, "Войдите в Showbase через Twitch.");
 					if (["/api/device", "/api/devices", "/api/resolve"].includes(path))
 						limit(`${path}:${peer}`);
 					const data = await body(req);
@@ -263,39 +261,6 @@ export function createPlatform(options: Options) {
 									"Комната с таким кодом не найдена.",
 								);
 							result = { lobby };
-							break;
-						}
-						case "/api/register":
-							result = await store.register(
-								validate(
-									registration,
-									data,
-									"Проверьте почту, имя до 40 символов и пароль от 10 до 128 символов.",
-								),
-								ctx,
-							);
-							break;
-						case "/api/login":
-							result = await store.login(
-								validate(credentials, data, "Проверьте почту и пароль."),
-								ctx,
-							);
-							break;
-						case "/api/confirm": {
-							if (!(store instanceof SupabasePlatform))
-								throw new PlatformError(
-									404,
-									"Подтверждение почты не требуется.",
-								);
-							const input = validate(
-								z.strictObject({
-									email: z.email().max(254),
-									token: z.string().regex(/^\d{6,10}$/),
-								}),
-								data,
-								"Проверьте почту и введите код из письма полностью.",
-							);
-							result = await store.confirm(input.email, input.token, ctx);
 							break;
 						}
 						case "/api/logout":

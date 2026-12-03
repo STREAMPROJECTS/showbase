@@ -3,11 +3,9 @@ import { gameSchema } from "./catalog.js";
 import { twitchImage } from "./twitch-streams.js";
 import {
 	type Context,
-	type Credentials,
 	loggedOut,
 	PlatformError,
 	type PlatformStore,
-	type Registration,
 } from "./contracts.js";
 
 const authUser = z.object({
@@ -233,48 +231,6 @@ export class SupabasePlatform implements PlatformStore {
 				.parse(library)
 				.map((r) => r.game_id),
 		};
-	}
-	async register(data: Registration, ctx: Context) {
-		const result = await this.call("/auth/v1/signup", "POST", {
-			email: data.email,
-			password: data.password,
-			data: { name: data.name },
-		});
-		if (!pair.safeParse(result).success)
-			return {
-				...loggedOut(),
-				message:
-					"Проверьте почту и подтвердите адрес. После подтверждения войдите в Showbase.",
-			};
-		this.setPair(result, ctx);
-		return this.session(ctx);
-	}
-	async confirm(email: string, token: string, ctx: Context) {
-		this.setPair(
-			await this.call("/auth/v1/verify", "POST", {
-				email,
-				token,
-				type: "signup",
-			}),
-			ctx,
-		);
-		return this.session(ctx);
-	}
-	async login(data: Credentials, ctx: Context) {
-		try {
-			this.setPair(
-				await this.call("/auth/v1/token?grant_type=password", "POST", data),
-				ctx,
-			);
-		} catch (e) {
-			if (e instanceof PlatformError && [400, 401].includes(e.status))
-				throw new PlatformError(
-					401,
-					"Неверная почта или пароль, либо адрес ещё не подтверждён.",
-				);
-			throw e;
-		}
-		return this.session(ctx);
 	}
 	async logout(ctx: Context) {
 		if (await this.user(ctx))

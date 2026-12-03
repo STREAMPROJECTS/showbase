@@ -13,26 +13,8 @@ using System;
 using System.Runtime.InteropServices;
 public class WindowApi {
  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,string text);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect bounds);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
- public delegate bool ChildCallback(IntPtr child,IntPtr state);
- [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent,ChildCallback callback,IntPtr state);
- [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
- [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,System.Text.StringBuilder name,int capacity);
- [DllImport("user32")] static extern int GetWindowLong(IntPtr window,int index);
- public static bool SetLoginField(IntPtr window,bool password,string value) {
-     IntPtr match=IntPtr.Zero;
-     int count=0;
-     EnumChildWindows(window,delegate(IntPtr child,IntPtr state) {
-         var name=new System.Text.StringBuilder(100);
-         GetClassName(child,name,name.Capacity);
-         bool edit=name.ToString().StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase);
-         if(edit && IsWindowVisible(child) && ((GetWindowLong(child,-16)&32)!=0)==password) {match=child;count++;}
-         return true;
-     },IntPtr.Zero);
-     return count==1 && SendMessage(match,0x000c,IntPtr.Zero,value)!=IntPtr.Zero;
- }
  public struct Rect { public int left,top,right,bottom; }
 }
 "@
@@ -119,10 +101,6 @@ if(!$LiveDemo){
     if((Get-FileHash -LiteralPath $downloadFile).Hash -ne $expectedInstaller){throw 'The installed portal delivered different installer bytes'}
     [IO.File]::Delete($downloadFile)
     Write-Output 'PASS stand-alone portal downloads the original installer bytes'
-    $testMail=('host-'+[Guid]::NewGuid().ToString('N')+'@example.test')
-    $testPass=[Guid]::NewGuid().ToString('N')
-    $payload=@{email=$testMail;password=$testPass;name='Alpha Test'} | ConvertTo-Json -Compress
-    Invoke-RestMethod "$testOrigin/api/register" -Method Post -Headers @{Origin=$testOrigin} -ContentType 'application/json' -Body $payload | Out-Null
 }
     if(!$LiveDemo){
         $preferred=New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback),4317
@@ -140,23 +118,13 @@ if(!$LiveDemo){
     [void](Find-HostElement 'Выбрать папку')
     Capture-Host 'settings'
     Click-HostButton 'Аккаунт'
-    [void](Find-HostElement 'Войти')
+    [void](Find-HostElement 'Войти через Twitch')
     Capture-Host 'account'
-    if(!$LiveDemo){
-        if(![WindowApi]::SetLoginField($process.MainWindowHandle,$false,$testMail) -or ![WindowApi]::SetLoginField($process.MainWindowHandle,$true,$testPass)){
-            throw 'Could not identify the visible native recovery login fields'
-        }
-        Click-HostButton 'Войти'
-        [void](Find-HostElement 'Alpha Test')
-        Click-HostButton 'Магазин'
-        Click-HostButton 'Добавить в аккаунт'
-        [void](Find-HostElement 'Добавлено в библиотеку аккаунта.')
-        Click-HostButton 'Профиль'
-        [void](Find-HostElement 'В библиотеке аккаунта: Счётчик')
-        Click-HostButton 'Выйти'
-        [void](Find-HostElement 'Войти')
-        Write-Output 'PASS native login, acquisition, account library and logout against isolated platform'
-    }else{
+    $accountWindow=[System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    $edits=New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty),([System.Windows.Automation.ControlType]::Edit)
+    if ($accountWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants,$edits).Count) {throw 'Unexpected credential field in native account view'}
+    Write-Output 'PASS native account offers Twitch and has no credential fields'
+    if($LiveDemo){
         Click-HostButton 'Настройки'
         Click-HostButton 'Показывать запущенную комнату в локальном списке лобби'
     }

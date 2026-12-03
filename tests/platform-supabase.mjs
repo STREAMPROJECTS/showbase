@@ -240,6 +240,19 @@ try {
 			);
 		},
 	);
+	// Only the disposable GoTrue container provisions fixture accounts by password.
+	async function fixtureAccount(account, ctx, create = false) {
+		const { email, password, name } = account;
+		const response = await internalFetch(authUrl + (create ? "/signup" : "/token?grant_type=password"), {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(create ? { email, password, data: { name } } : { email, password }),
+		});
+		assert.equal(response.status, 200);
+		const tokens = await response.json();
+		assert.ok(tokens.access_token && tokens.refresh_token);
+		ctx.setTokens({ access: tokens.access_token, refresh: tokens.refresh_token });
+		return adapter.session(ctx);
+	}
 	const a = context(),
 		b = context(),
 		account = {
@@ -249,12 +262,12 @@ try {
 		};
 	assert.equal((await adapter.games()).length, 3);
 	assert.deepEqual(await adapter.lobbies(), []);
-	const signup = await adapter.register(account, a);
+	const signup = await fixtureAccount(account, a, true);
 	assert.equal(signup.user.name, account.name);
 	assert.equal((await adapter.rename("Анна", a)).user.name, "Анна");
-	const bob = await adapter.register(
+	const bob = await fixtureAccount(
 		{ ...account, email: "bob@example.test", name: "Борис" },
-		b,
+		b, true,
 	);
 	assert.notEqual(bob.user.id, signup.user.id);
 	for (let i = 0; i < 2; i++)
@@ -275,7 +288,7 @@ try {
 	assert.equal((await adapter.session(a)).user, null);
 	assert.deepEqual(
 		(
-			await adapter.login(
+			await fixtureAccount(
 				{ email: account.email, password: account.password },
 				a,
 			)
@@ -295,6 +308,7 @@ try {
 	});
 	await directoryScenario({
 		adapter,
+		fixtureAccount,
 		sql,
 		internalFetch,
 		restUrl,

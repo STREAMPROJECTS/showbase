@@ -10,6 +10,7 @@ import { sleep, stand } from "../stand.mjs";
 // routes the single directory RPC into Docker's internal network.
 export async function directoryScenario({
 	adapter,
+	fixtureAccount,
 	sql,
 	internalFetch,
 	restUrl,
@@ -23,11 +24,11 @@ export async function directoryScenario({
 			name: "Directory",
 			password: randomUUID(),
 		};
-	const registered = await adapter.register(creds, publisher);
+	const registered = await fixtureAccount(creds, publisher, true);
 	sql(
 		`update auth.users set raw_app_meta_data=raw_app_meta_data || '{"showbase_directory":"publisher"}'::jsonb where id='${registered.user.id}'`,
 	);
-	await adapter.login(
+	await fixtureAccount(
 		{ email: creds.email, password: creds.password },
 		publisher,
 	);
