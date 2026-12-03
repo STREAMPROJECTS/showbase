@@ -49,7 +49,8 @@ let listed = allowGuestCodes && process.env.SHOWBASE_PUBLIC_LISTING === "yes";
 let syncListing: (() => void) | undefined;
 const listing = () => (listed ? { gameId: room.game.manifest.id } : null);
 const participants = new Participants(room);
-const player = `${origin}/?room=${room.code}`;
+const playerPath = new URL(origin).protocol === "https:" ? "/play.html" : "/";
+const player = `${origin}${playerPath}?room=${room.code}`;
 const portFile = join(data, "local-port");
 const localPort = Number(
 	process.env.SHOWBASE_LOCAL_PORT ??
