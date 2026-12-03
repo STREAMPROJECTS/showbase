@@ -68,9 +68,11 @@ export class Participants<S, P> {
 		return actor;
 	}
 	private broadcast(except?: string) {
+		if (!this.peers.size) return;
+		const snapshot = this.room.prepareSnapshots(this.sessions);
 		for (const [peer, p] of this.peers) {
 			if (peer === except) continue;
-			const next = this.room.snapshot(p.actor, p.page, this.sessions);
+			const next = snapshot(p.actor, p.page);
 			if (
 				p.previous?.revision === next.revision &&
 				JSON.stringify(p.previous.view) === JSON.stringify(next.view)
