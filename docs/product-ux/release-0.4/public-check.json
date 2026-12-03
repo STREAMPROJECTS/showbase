@@ -1,0 +1,29 @@
+{
+  "commit": "ed21c61402c02bd6cc2b9f982810d07449382a1c",
+  "origin": "https://showbase-swart.vercel.app",
+  "browser": "158.0.8127.89",
+  "routes": [
+    "home",
+    "catalog",
+    "game/showbase.test-game",
+    "lobbies",
+    "streams",
+    "login",
+    "developers",
+    "profile",
+    "library"
+  ],
+  "mobileViewport": "390x844",
+  "pageErrors": 0,
+  "accessibility": {
+    "home": [],
+    "catalog": [],
+    "game/showbase.test-game": [],
+    "lobbies": [],
+    "streams": [],
+    "login": [],
+    "developers": [],
+    "profile": [],
+    "library": []
+  }
+}
