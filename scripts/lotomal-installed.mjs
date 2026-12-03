@@ -9,54 +9,106 @@ import {
 	readFile,
 	writeFile,
 	access,
+	rename,
+	unlink,
 } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
 import { freePort } from "../tests/stand.mjs";
 
 const external = process.argv.includes("--external");
-const moduleFile = resolve("artifacts/lotomal-0.1.0.showbase");
-const root = await mkdtemp(resolve("dist/lotomal-install-"));
-execFileSync(
+const { lotomal } = await import("../dist/games/lotomal/index.js");
+const moduleFile = resolve(
+	`artifacts/lotomal-${lotomal.manifest.version}.showbase`,
+);
+const root = await mkdtemp(resolve(process.env.SHOWBASE_INSTALL_TEST_TEMP || "dist", "lotomal-install-"));
+const upgradeArg = process.argv.indexOf("--upgrade-from");
+const prior = upgradeArg === -1 ? undefined : process.argv[upgradeArg + 1];
+if (upgradeArg !== -1 && (!external || !prior))
+	throw Error(
+		"Use --external --upgrade-from <directory of trusted previous installer and package>",
+	);
+async function installHost(exe, target, localLab = false) {
+	execFileSync(exe, ["--verify-install"], {
+		env: { ...process.env, SHOWBASE_INSTALL_TEST_ROOT: target },
+		timeout: 60000,
+		windowsHide: true,
+	});
+	const scope = localLab ? join(target, "lotomal-lab") : target;
+	const build = (await readdir(scope, { withFileTypes: true })).find(
+		(d) => d.isDirectory() && /^\d+\.\d+\.\d+-/.test(d.name),
+	);
+	assert.ok(build);
+	return join(scope, build.name, "runtime");
+}
+const current = await installHost(
 	resolve(
 		external
 			? "artifacts/Showbase-Alpha-Setup.exe"
 			: "artifacts/Showbase-lotomal-lab-Setup.exe",
 	),
-	["--verify-install"],
-	{
-		env: { ...process.env, SHOWBASE_INSTALL_TEST_ROOT: root },
-		timeout: 60000,
+	root,
+	!external,
+);
+const previous =
+	prior &&
+	(await installHost(
+		resolve(prior, "Showbase-Alpha-Setup.exe"),
+		join(root, "previous"),
+	));
+const firstFile = prior ? resolve(prior, "lotomal-0.1.0.showbase") : moduleFile;
+// Exercise the tagged installer offline with the exact asset produced alongside it.
+const fixtureArgs = [];
+if (process.argv.includes("--release-fixture")) {
+	if (!external || previous) throw Error("--release-fixture requires a single tagged external installer");
+	const modules = JSON.parse(await readFile(join(current, "packages/manifest.json"), "utf8"));
+	const {releaseTag, filename} = modules.find(row => row.id === "lotomal").externalPackage;
+	assert.match(releaseTag, /^v\d+\.\d+\.\d+$/);
+	const assetUrl = "https://github.com/STREAMPROJECTS/showbase/releases/download/" + releaseTag + "/" + filename;
+	const preload = join(root, "release-fixture.mjs");
+	await writeFile(preload, [
+		'import {readFile} from "node:fs/promises";',
+		'const request = globalThis.fetch;',
+		'globalThis.fetch = async (url, opts) => url === ' + JSON.stringify(assetUrl) +
+			' ? new Response(await readFile(' + JSON.stringify(moduleFile) + ')) : request(url, opts);',
+	].join("\n"), {flag:"wx"});
+	fixtureArgs.push("--import", pathToFileURL(preload).href);
+}
+let next, state, error, link, child, done, lines;
+async function open(runtime) {
+	state = undefined;
+	child = spawn(join(runtime, "node.exe"), [...fixtureArgs, "supervisor.mjs"], {
+		cwd: runtime,
 		windowsHide: true,
-	},
-);
-const scope = external ? root : join(root, "lotomal-lab");
-const dirs = await readdir(scope, { withFileTypes: true });
-const build = dirs.find(
-	(d) => d.isDirectory() && /^\d+\.\d+\.\d+-/.test(d.name),
-);
-assert.ok(build);
-const runtime = join(scope, build.name, "runtime");
-const child = spawn(join(runtime, "node.exe"), ["supervisor.mjs"], {
-	cwd: runtime,
-	windowsHide: true,
-	env: {
-		...process.env,
-		SHOWBASE_PROFILE: join(root, "profile"),
-		SHOWBASE_PLATFORM_PORT: String(await freePort()),
-	},
-	stdio: ["pipe", "pipe", "ignore"],
-});
-const done = once(child, "exit"),
+		env: {
+			...process.env,
+			SHOWBASE_PROFILE: join(root, "profile"),
+			SHOWBASE_PLATFORM_PORT: String(await freePort()),
+		},
+		stdio: ["pipe", "pipe", "ignore"],
+	});
+	done = once(child, "exit");
 	lines = createInterface({ input: child.stdout });
-let next, state, error, link;
-lines.on("line", (line) => {
-	const msg = JSON.parse(line);
-	if (msg.type === "link") link = msg.url;
-	if (msg.type === "state") state = msg;
-	if (msg.type === "error") error = msg.message;
-	if (msg.type === "done") next?.();
-});
+	lines.on("line", (line) => {
+		const msg = JSON.parse(line);
+		if (msg.type === "link") link = msg.url;
+		if (msg.type === "state") state = msg;
+		if (msg.type === "error") error = msg.message;
+		if (msg.type === "done") next?.();
+	});
+}
+async function close() {
+	child.stdin.end();
+	const timer = setTimeout(() => child.kill(), 12000);
+	try {
+		assert.equal((await done)[0], 0);
+	} finally {
+		clearTimeout(timer);
+		lines.close();
+	}
+}
+await open(previous || current);
 async function command(cmd, value) {
 	error = undefined;
 	await new Promise((ok, fail) => {
@@ -77,18 +129,53 @@ try {
 	assert.equal(state.gameId, "lotomal");
 	if (external) {
 		await assert.rejects(
-			access(join(runtime, "packages", "lotomal", "index.js")),
+			access(join(previous || current, "packages", "lotomal", "index.js")),
 		);
-		await assert.rejects(command("install"), /файл/);
+		const manifest = JSON.parse(
+			await readFile(
+				join(previous || current, "packages/manifest.json"),
+				"utf8",
+			),
+		);
+		if (!manifest.find((g) => g.id === "lotomal")?.externalPackage.releaseTag)
+			await assert.rejects(command("install"), /файл/);
 		const wrong = join(root, "altered.showbase"),
-			bytes = await readFile(moduleFile);
+			bytes = await readFile(firstFile);
 		bytes[bytes.length - 1] ^= 1;
 		await writeFile(wrong, bytes);
 		await assert.rejects(command("install", wrong), /целостност/);
 		assert.equal(state.installed, false);
 	}
-	await command("install", external ? moduleFile : undefined);
+	if (fixtureArgs.length) assert.equal(state.catalog.find(row => row.id === "lotomal").status, "available");
+	await command("install", external && !fixtureArgs.length ? firstFile : undefined);
+	if (fixtureArgs.length) console.log("PASS tagged installed Host acquired its pinned module through install IPC using a local response fixture");
 	assert.equal(state.installed, true);
+	if (external && !previous) {
+		const installedDir = join(current, "dist/games/lotomal");
+		await close();
+		await rename(installedDir, installedDir + ".previous");
+		await open(current);
+		await command("select", "lotomal");
+		assert.equal(state.installed, true);
+		await assert.rejects(
+			command("install", join(root, "altered.showbase")),
+			/целостност/,
+		);
+		await command("state");
+		assert.equal(state.installed, true);
+		const marker = join(installedDir, "user-note.txt");
+		await writeFile(marker, "keep", { flag: "wx" });
+		await command("state");
+		assert.equal(state.installed, false);
+		await assert.rejects(command("start"), /модуль/);
+		await assert.rejects(command("install", moduleFile), /посторонние/);
+		await assert.rejects(command("remove"), /посторонние/);
+		assert.equal(await readFile(marker, "utf8"), "keep");
+		await unlink(marker);
+		console.log(
+			"PASS restart recovered interrupted package swap; corruption and unexpected files fail closed without data loss",
+		);
+	}
 	await command("guests", false);
 	await command("start");
 	assert.ok(
@@ -98,6 +185,8 @@ try {
 			!state.publicPilot &&
 			!state.guestOpen,
 	);
+	await assert.rejects(command("install"), /остановите/);
+	await assert.rejects(command("remove"), /остановите/);
 	let code = state.code;
 	if (external) {
 		const password = randomBytes(12).toString("hex");
@@ -153,6 +242,31 @@ try {
 				.getByRole("heading", { name: "Победитель: Player" })
 				.waitFor();
 			await command("stop");
+			if (previous) {
+				for (const runtime of [current, previous, current]) {
+					await close();
+					await open(runtime);
+					await command("select", "lotomal");
+					if (runtime === current) {
+						await assert.rejects(command("install", firstFile), /пакет/iu);
+						await command("install", moduleFile);
+					}
+					await command("recover");
+					assert.equal(state.code, code);
+					await player.reload();
+					await player
+						.getByRole("heading", { name: "Победитель: Player" })
+						.waitFor();
+					assert.equal(
+						await player.locator('table [aria-pressed="true"]').count(),
+						15,
+					);
+					await command("stop");
+				}
+				console.log(
+					"PASS ordinary installed Host: 0.1.0 → 0.1.1 → 0.1.0 → 0.1.1, same protected room, winner and 15 marks",
+				);
+			}
 			await command("recover");
 			assert.ok(state.hasRoomPassword && state.code === code);
 			await player.reload();
@@ -225,14 +339,7 @@ try {
 	console.log(
 		"PASS installed package: select, verified install, private room, stop, recover, uninstall, reinstall, same room, public mode disabled",
 	);
-	console.log(join(scope, build.name, "ShowbaseHost.exe"));
+	console.log(join(current, "..", "ShowbaseHost.exe"));
 } finally {
-	child.stdin.end();
-	const timer = setTimeout(() => child.kill(), 12000);
-	try {
-		assert.equal((await done)[0], 0);
-	} finally {
-		clearTimeout(timer);
-		lines.close();
-	}
+	await close();
 }

@@ -57,6 +57,42 @@ test("roster presence follows an established connection, not admission or a repl
 	}
 });
 
+test("only explicitly compatible saves with the identical module and schema can reopen", () => {
+	const dir = mkdtempSync(join(tmpdir(), "showbase-save-version-")),
+		file = join(dir, "room.sqlite");
+	try {
+		const old = {
+			...lotomal,
+			manifest: { ...lotomal.manifest, version: "0.1.0" },
+		};
+		const initial = new Room(file, old);
+		initial.close();
+		const current = new Room(file, lotomal);
+		expect(
+			JSON.parse(
+				String(current.db.prepare("SELECT module FROM room").get()?.module),
+			),
+		).toEqual(old.manifest);
+		current.close();
+		const rollback = new Room(file, old);
+		rollback.close();
+		for (const changes of [
+			{ stateVersion: 2 },
+			{ id: "other" },
+			{ version: "0.2.0" },
+		]) {
+			const incompatible = {
+				...lotomal,
+				readableSaveVersions: changes.version ? [] : ["0.1.0"],
+				manifest: { ...lotomal.manifest, ...changes },
+			};
+			expect(() => new Room(file, incompatible)).toThrow("VERSION_MISMATCH");
+		}
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+
 test("tickets match the original mask and column ranges, including 1 and 90", () => {
 	const seen = new Set<number>();
 	for (let i = 0; i < 1000; i++) {

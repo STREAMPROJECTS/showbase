@@ -1,9 +1,30 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import {fetchPackage} from "../apps/desktop/module-package.mjs";
+import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { stand } from "./stand.mjs";
+
+test("release acquisition is pinned to the Host tag, digest and trusted asset host", async () => {
+	const body = Buffer.from(JSON.stringify({format:1,manifest:{id:"lotomal",version:"0.1.1",sdkVersion:1,manifestVersion:1},files:{"ui.js":"test"}}));
+	const game={id:"lotomal",version:"0.1.1",files:[{name:"ui.js"}],externalPackage:{
+		filename:"lotomal-0.1.1.showbase",releaseTag:"v0.3.0",bytes:body.length,sha256:createHash("sha256").update(body).digest("hex")}};
+	const requested=[];
+	const fetchAsset=async(url,options)=>{
+		requested.push(url);
+		assert.equal(options.credentials,"omit");
+		assert.equal(options.redirect,"manual");
+		return requested.length===1 ? Response.redirect("https://release-assets.githubusercontent.com/fixture") : new Response(body);
+	};
+	assert.deepEqual(await fetchPackage(game,fetchAsset),{"ui.js":"test"});
+	assert.equal(requested[0],"https://github.com/STREAMPROJECTS/showbase/releases/download/v0.3.0/lotomal-0.1.1.showbase");
+	await assert.rejects(fetchPackage(game,async()=>Response.redirect("https://example.invalid/package")),/адрес/);
+	await assert.rejects(fetchPackage(game,async()=>new Response(Buffer.alloc(body.length+1))),/Размер/);
+	await assert.rejects(fetchPackage(game,async()=>new Response(Buffer.alloc(body.length))),/целостност/);
+	await assert.rejects(fetchPackage(game,async()=>new Response("",{status:404})),/недоступен/);
+	await assert.rejects(fetchPackage({...game,version:"1.0.0"},async()=>new Response(body)),/несовместим/);
+});
 
 for (const transport of ["protected", "direct-only"]) test(`Five Lotomal roles, moderated chat, manual barrel and restored mark (${transport})`, {timeout:90000}, async t => {
 	const lab = await stand({SHOWBASE_GAME_ID:"lotomal", SHOWBASE_EXPERIMENTAL_LOTOMAL:"1", SHOWBASE_TRANSPORT:transport, SHOWBASE_ACCEPT_IP_EXPOSURE:transport==="direct-only"?"yes":""});
@@ -83,7 +104,11 @@ for (const transport of ["protected", "direct-only"]) test(`Five Lotomal roles, 
 	await cell().click();
 	await player.locator('table [aria-pressed="true"]').waitFor();
 	await spectator.getByText("player · 1/15",{exact:true}).waitFor();
-	await player.reload();
+	await spectator.getByText("player · 1/15 · в сети",{exact:true}).waitFor();
+	await player.goto("about:blank");
+	await spectator.getByText("player · 1/15 · не в сети",{exact:true}).waitFor();
+	await player.goto(host.links.player);
+	await spectator.getByText("player · 1/15 · в сети",{exact:true}).waitFor();
 	await player.locator('table [aria-pressed="true"]').waitFor();
 	await spectator.getByText("Последний бочонок: "+n,{exact:true}).waitFor();
 	await overlay.getByText("Последний бочонок: "+n,{exact:true}).waitFor();

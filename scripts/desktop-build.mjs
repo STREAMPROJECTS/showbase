@@ -20,7 +20,7 @@ if (process.platform !== "win32" || process.arch !== "x64")
 	throw Error("Windows x64 build required");
 const deployment = desktopDeployment(process.argv.slice(2));
 const out = resolve("artifacts"),
-	work = resolve("dist", "desktop-build");
+	work = resolve(process.env.SHOWBASE_DESKTOP_BUILD_TEMP || "dist/desktop-build");
 mkdirSync(work, { recursive: true });
 mkdirSync(out, { recursive: true });
 const stage = mkdtempSync(join(work, "alpha-")),
@@ -114,6 +114,7 @@ for (const [file] of assets.values())
 copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.js"));
 copy("dist/games/lotomal/ui.js", join(runtime, "dist/apps/web/views/lotomal.js"));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
+copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);
@@ -175,19 +176,26 @@ for (const m of modules) {
 	if (!listing)
 		throw Error("Playable module is missing from the available catalog");
 	Object.assign(m, {
-		version: m.id === "lotomal" ? "0.1.0" : listing.version,
+		version: listing.version,
 		title: listing.title,
-		summary: m.id === "lotomal" ? "Локальное испытание ручного розыгрыша и приватных карточек." : listing.description,
+		summary: m.id === "lotomal" ? "Локальная комната. Ведущий объявляет бочонки, игроки отмечают свои карточки." : listing.description,
 		category: listing.category,
 	});
 	copy(join("apps/desktop/assets", m.art), join(payload, "art", m.art));
 	if (m.id === "lotomal") {
 		const {lotomal} = await import("../dist/games/lotomal/index.js");
+		m.version = lotomal.manifest.version;
+		m.readableSaveVersions = lotomal.readableSaveVersions;
 		const files = Object.fromEntries(m.files.map(name => [name, readFileSync(join("dist/games",m.directory,name),"utf8")]));
 		const archive = Buffer.from(JSON.stringify({format:1,manifest:lotomal.manifest,files}));
 		const filename = "lotomal-" + lotomal.manifest.version + ".showbase";
 		writeFileSync(join(out,filename),archive);
 		m.externalPackage = {filename,bytes:archive.length,sha256:createHash("sha256").update(archive).digest("hex")};
+		if (build.channel === "release") {
+			if (build.dirty !== false || process.env.GITHUB_REF_NAME !== "v"+version || process.env.GITHUB_REPOSITORY !== "STREAMPROJECTS/showbase")
+				throw Error("A release package needs the clean Showbase release tag");
+			m.externalPackage.releaseTag = "v"+version;
+		}
 	}
 	m.files = m.files.map((name) => {
 		const src = join("dist", "games", m.directory, name);
