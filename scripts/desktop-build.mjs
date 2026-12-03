@@ -226,6 +226,7 @@ run(csc, [
 	buildInfo,
 	resolve("apps/desktop/Setup.cs"),
 ]);
+if (!deployment.scope) copy(join(payload, "build-manifest.json"), join(out, "build-manifest.json"));
 console.log(
 	JSON.stringify({
 		installer,
