@@ -142,8 +142,22 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		.getByText(/Не удалось проверить эфиры|Сейчас нет открытых эфиров/)
 		.waitFor();
 	await page("catalog", "Каталог игр", "web-catalog");
+	const lotomalCard = p.locator("article").filter({ has: p.locator('a[href="#game/lotomal"]') });
+	await lotomalCard.getByText("Локально в Host").waitFor();
+	assert.equal(await lotomalCard.getByRole("link", { name: "Скачать Showbase Host" }).getAttribute("href"), "#download");
+	await lotomalCard.locator(".game-card").click();
+	await p.getByText(/Вход в публичные комнаты Lotomal пока закрыт/).waitFor();
+	assert.equal(await p.getByText(/Установка (станет доступна|откроется)/).count(), 0);
+	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).click();
+	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
+	await page("catalog", "Каталог игр");
 	await p.getByRole("button", { name: "Скоро", exact: true }).click();
 	assert.equal(await p.locator(".game-card").count(), 1);
+	assert.equal(await p.locator(".editions").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
+	await p.locator(".game-card").click();
+	await p.getByRole("heading", { name: "Wheel Show", exact: true }).waitFor();
+	assert.equal(await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
+	await page("catalog", "Каталог игр");
 	await p.getByRole("button", { name: "Все игры", exact: true }).click();
 	await p.getByRole("searchbox").fill("Wheel Show");
 	assert.equal(await p.locator(".game-card").count(), 1);

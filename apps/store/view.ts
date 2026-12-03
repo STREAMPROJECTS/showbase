@@ -25,11 +25,16 @@ export function icon(name: string, selected = false) {
  const variant = selected && ["catalog", "streams", "lobbies", "library"].includes(name) ? "-fill" : "";
  return `<svg aria-hidden="true" viewBox="0 0 256 256"><use href="/identity/icons.svg#${symbols[name] ?? "arrow-right"}${variant}"></use></svg>`;
 }
+// The v0.4.0 Host release ships this local package even on catalogs
+// published before a version was recorded. Public availability stays server-owned.
+const localLotomal = (g: Game) => g.id === "lotomal" && g.status === "development";
+const hostDownload = (className: string) =>
+	`<a class="${className}" href="#download">Скачать Showbase Host</a>`;
 export const badge = (g: Game) =>
 	'<span class="badge ' +
 	html(g.status) +
 	'"><i></i>' +
-	html(statusNames[g.status]) +
+	html(localLotomal(g) ? "Локально в Host" : statusNames[g.status]) +
 	"</span>";
 export const cover = (g: Game) =>
 	/^\/art\/[a-z0-9_-]+\.webp$/.test(g.cover) ? g.cover : "/art/counter.webp";
@@ -40,12 +45,13 @@ const editions: Record<string,string> = {
 export const cards = (games: Game[], featured = false) =>
  `<div class="grid editions">${games.map((g, index) => {
   const edition = editions[g.id] ?? "";
-  return `<a class="game-card" data-edition="${edition}" href="${gameLink(g)}">
+  return `<article><a class="game-card" data-edition="${edition}" href="${gameLink(g)}">
    <div class="game-jacket"><picture>
    ${edition ? `<source media="(max-width:600px)" srcset="/identity/portraits/${edition}.webp">` : ""}
    <img width="640" height="360" loading="${featured && index === 0 ? "eager" : "lazy"}" src="${cover(g)}" alt=""></picture>
    <div class="jacket-title"><span>${html(g.category)}</span><h3>${html(g.title)}</h3></div></div>
-   <div class="edition-info">${badge(g)}<span>${html(g.players)}</span></div></a>`;
+   <div class="edition-info">${badge(g)}<span>${html(g.players)}</span></div></a>
+   ${localLotomal(g) ? hostDownload("edition-download") : ""}</article>`;
  }).join("")}</div>`;
 export const empty = (
 	head: string,
@@ -92,6 +98,11 @@ export function home(games: Game[]) {
 }
 export function gamePage(g: Game, session: Session) {
 	const added = session.library.includes(g.id);
+	const local = localLotomal(g);
+	const version = g.version || (local ? "0.1.1" : "");
+	const description = local && g.description.includes("Установка станет доступна")
+		? "Ведущий вытягивает бочонки, участники отмечают числа на своих карточках."
+		: g.description;
 	return (
 		'<a class="crumb" href="#catalog">' +
 		icon("back") +
@@ -109,7 +120,7 @@ export function gamePage(g: Game, session: Session) {
 		html(g.category) +
 		"</b>" +
 		`<span>Участники</span><b>${html(g.players)}</b>` +
-		(g.version ? `<span>Версия</span><b>${html(g.version)}</b>` : "") +
+		(version ? `<span>Версия</span><b>${html(version)}</b>` : "") +
 		"</div>" +
 		(g.status === "available" && (g.free || added)
 			? (added
@@ -119,13 +130,16 @@ export function gamePage(g: Game, session: Session) {
 					: '<button class="button primary" id="acquire">Добавить в библиотеку ' +
 						icon("library") +
 						"</button>") +
-				'<a class="textlink" href="#download">Скачать Showbase Host</a>'
+				hostDownload("textlink")
+			: local
+			? hostDownload("button primary") +
+				"<p>Установите модуль из библиотеки Host для локальной игры. Вход в публичные комнаты Lotomal пока закрыт.</p>"
 			: "<p>" +
 				html(statusNames[g.status]) +
 				(g.status === "available"
 					? " · Приобретение платных игр пока закрыто.</p>"
 					: ". Установка откроется после выпуска.</p>")) +
-		`</aside></div></section><section class="game-about"><h2>Об игре</h2><p>${html(g.description)}</p></section>
+		`</aside></div></section><section class="game-about"><h2>Об игре</h2><p>${html(description)}</p></section>
 		${g.id === "showbase.test-game" ? '<section class="game-spec"><h2>Как проходит раунд</h2><p>Организатор запускает Host на Windows x64. Игроку и зрителю нужен браузер. Камера и микрофон для «Счётчика» не требуются.</p><figure><img src="/art/round.webp" width="474" height="300" alt="Экран ведущего после первого очка в тестовом раунде"><figcaption>Экран ведущего · Счётчик</figcaption></figure></section>' : ""}
 		${section("Публичные лобби", "#lobbies", "Все лобби")}${lobbyRegion()}
 		${section("Сейчас в эфире", "#streams", "Все эфиры")}${liveRegion()}`
