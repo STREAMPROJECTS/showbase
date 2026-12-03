@@ -195,7 +195,7 @@ function connect() {
 						return;
 					}
 					try {
-						room.attach(req);
+						participants.admit(req);
 					} catch (e) {
 						client.drop(errorCode(e));
 						return;

@@ -32,6 +32,72 @@ test("tickets match the original mask and column ranges, including 1 and 90", ()
 	expect(seen.size).toBe(90);
 });
 
+test("the roster pages include every admitted seat and exclude removed guests", () => {
+	const room = new Room(":memory:", lotomal);
+	try {
+		const join = (role: Role, name: string): Join => ({
+			v: 1,
+			type: "join",
+			room: room.code,
+			proof: secret(),
+			resume: false,
+			role,
+			name,
+			...(["owner", "overlay"].includes(role)
+				? { invite: room.invite(role) }
+				: {}),
+		});
+		const owner = room.attach(join("owner", "Host"));
+		room.apply(owner, {
+			v: 1,
+			type: "command",
+			room: room.code,
+			id: randomUUID(),
+			kind: "settings",
+			expectedRevision: room.revision,
+			payload: { name: "Round", mode: "classic", maxPlayers: 20 },
+		});
+		const requests = Array.from({ length: 12 }, (_, i) =>
+			join("player", "Гость " + i),
+		);
+		const guests = requests.map((req) => room.attach(req));
+		const expected = [owner, ...guests]
+			.sort((a, b) => a.id.localeCompare(b.id))
+			.map(({ name }) => ({ name, progress: 0, rank: 0 }));
+		const spectator = room.attach(join("spectator", "Зритель"));
+		const overlay = room.attach(join("overlay", "OBS"));
+		const first = room.snapshot(spectator);
+		const second = room.snapshot(spectator, { name: "leaders", cursor: 10 });
+		expect(first.view.leaders).toEqual(expected.slice(0, 10));
+		expect(second.view.leaders).toEqual(expected.slice(10));
+		expect(second.revision).toBe(first.revision);
+		expect(second.view.chatHistory).toBe(false);
+		expect(() =>
+			room.snapshot(overlay, { name: "leaders", cursor: 10 }),
+		).toThrow("FORBIDDEN");
+		const [returning, removed] = guests;
+		const [resume, revoked] = requests;
+		if (!returning || !removed || !resume || !revoked)
+			throw Error("Missing test guests");
+		room.detach(returning.id);
+		expect(room.attach({ ...resume, resume: true }).id).toBe(returning.id);
+		expect(room.revision).toBe(first.revision);
+		room.removeGuest(removed.id);
+		expect(() => room.attach({ ...revoked, resume: true })).toThrow(
+			"FORBIDDEN",
+		);
+		const remaining = expected.filter(({ name }) => name !== removed.name);
+		expect(room.snapshot(spectator).view.leaders).toEqual(
+			remaining.slice(0, 10),
+		);
+		expect(
+			room.snapshot(spectator, { name: "leaders", cursor: 100 }).view.leaders,
+		).toEqual(remaining.slice(10));
+	} finally {
+		room.close();
+	}
+});
+
 test("manual draw, private views, correction, ranked finish and durable resume", () => {
 	const dir = mkdtempSync(join(tmpdir(), "sb-lotomal-")),
 		path = join(dir, "room.sqlite");
@@ -53,9 +119,15 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 			admin = room.attach(request("admin"));
 		const req = request("player"),
 			player = room.attach(req),
-			second = room.attach(request("player"));
+			second = room.attach({ ...request("player"), name: "Другой игрок" });
 		const spectator = room.attach(request("spectator")),
 			overlay = room.attach(request("overlay"));
+		const byId = [owner, player, second].sort((a, b) =>
+			a.id.localeCompare(b.id),
+		);
+		const zeroRows = byId.map(({ name }) => ({ name, progress: 0, rank: 0 }));
+		for (const actor of [owner, admin, player, second, spectator])
+			expect(room.snapshot(actor).view.leaders).toEqual(zeroRows);
 		const cmd = (kind: string, payload: unknown = {}) => ({
 			v: 1 as const,
 			type: "command" as const,
@@ -74,10 +146,25 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		expect(room.snapshot(second).view.chat).toMatchObject([
 			{ id: 1, text: "Проверка" },
 		]);
-		expect(room.snapshot(overlay).view).not.toHaveProperty("chat");
+		expect(room.snapshot(overlay).view).toEqual({
+			phase: "waiting",
+			round: 0,
+			drawn: [],
+		});
 		expect(() => room.apply(second, cmd("clear_chat"))).toThrow("FORBIDDEN");
+		for (const guest of [player, second, admin, spectator, overlay]) {
+			expect(() =>
+				room.apply(guest, cmd("delete_chat_message", { id: 1 })),
+			).toThrow("FORBIDDEN");
+			expect(() => room.apply(guest, cmd("clear_chat"))).toThrow("FORBIDDEN");
+		}
 		room.apply(owner, cmd("delete_chat_message", { id: 1 }));
 		expect(room.snapshot(player).view.chat).toEqual([]);
+		room.apply(player, cmd("chat_message", { text: "До очистки" }));
+		room.apply(owner, cmd("clear_chat"));
+		expect(
+			room.snapshot(spectator, { name: "chat", cursor: 100 }).view.chat,
+		).toEqual([]);
 		room.apply(owner, cmd("start_game"));
 		expect(() => room.attach(request("player"))).toThrow("ROUND_STARTED");
 		const original = room.snapshot(player).view.card as (number | null)[][];
@@ -102,15 +189,45 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		);
 		room.apply(admin, cmd("draw_number", { number: n }));
 		room.apply(owner, cmd("draw_number", { number: n }));
+		const offCard = Array.from({ length: 90 }, (_, i) => i + 1).find(
+			(value) => !numbers.includes(value),
+		);
+		if (!offCard) throw Error("Missing off-card barrel");
+		room.apply(admin, cmd("draw_number", { number: offCard }));
+		const batch = cmd("mark_cell", {
+			cells: [String(n), n, numbers[1], offCard, 91],
+		});
+		room.apply(player, batch);
+		expect(room.snapshot(player).view.marked).toEqual([n]);
+		expect(room.apply(player, batch).changed).toBe(false);
+		expect(room.snapshot(second).view.marked).toEqual([]);
+		expect(() =>
+			room.apply(spectator, cmd("mark_cell", { cells: [] })),
+		).toThrow("FORBIDDEN");
+		expect(() =>
+			room.apply(player, cmd("mark_cell", { cells: Array(91).fill(n) })),
+		).toThrow("INVALID_PAYLOAD");
+		room.apply(player, cmd("mark_cell", { cell: String(n), marked: false }));
+		expect(room.snapshot(player).view.marked).toEqual([]);
+		room.apply(player, cmd("mark_cell", { cell: n }));
+		room.apply(player, cmd("mark_cell", { cells: [] }));
+		expect(room.snapshot(player).view.marked).toEqual([]);
+		room.apply(admin, cmd("undo_number", { number: offCard }));
 		room.apply(player, cmd("mark_cell", { number: n }));
 		expect(room.snapshot(player).view.drawn).toEqual([n]);
+		for (const actor of [owner, admin, player, second, spectator])
+			expect(room.snapshot(actor).view.leaders).toEqual([
+				{ name: player.name, progress: 1, rank: 0 },
+				...zeroRows.filter((row) => row.name !== player.name),
+			]);
+		expect(room.snapshot(second).view.marked).toEqual([]);
 		room.apply(admin, cmd("undo_number"));
 		expect(room.snapshot(player).view.marked).toEqual([]);
 		for (const number of new Set([...numbers, ...secondNums]))
 			room.apply(owner, cmd("draw_number", { number }));
 		for (const number of numbers.slice(0, -1))
 			room.apply(player, cmd("mark_cell", { number }));
-		const win = cmd("mark_cell", { number: numbers.at(-1) });
+		const win = cmd("mark_cell", { cells: numbers });
 		room.apply(player, win);
 		expect(room.apply(player, win).changed).toBe(false);
 		for (const number of secondNums)
@@ -121,11 +238,15 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		expect(room.snapshot(spectator).view.leaders).toMatchObject([
 			{ rank: 1 },
 			{ rank: 2 },
+			{ name: owner.name, progress: 0, rank: 0 },
 		]);
 		room.close();
 		room = new Room(path, lotomal);
 		const restored = room.attach({ ...req, resume: true });
 		expect(room.snapshot(restored).view.card).toEqual(original);
+		expect(room.snapshot(restored).view.leaders).toEqual(
+			room.snapshot(spectator).view.leaders,
+		);
 		expect(room.apply(restored, win).changed).toBe(false);
 		expect(room.snapshot(owner).view.recentRounds).toMatchObject([
 			{
@@ -140,6 +261,7 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		expect(room.snapshot(restored).view.marked).toEqual([]);
 		room.apply(owner, cmd("start_game"));
 		expect(room.snapshot(restored).view.card).not.toEqual(original);
+		expect(room.snapshot(restored).view.leaders).toEqual(zeroRows);
 		expect(room.snapshot(restored).view.points).toBe(100);
 	} finally {
 		room.close();

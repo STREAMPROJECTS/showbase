@@ -7,10 +7,12 @@ const barrel = z.number().int().min(1).max(90);
 const empty = z.strictObject({});
 const pick = z.strictObject({ number: barrel });
 const undo = z.strictObject({ number: barrel.optional() });
-const mark = z.strictObject({
-	number: barrel,
-	marked: z.boolean().default(true),
-});
+const legacyNumber = z.union([z.number(), z.string().max(12)]);
+const mark = z.union([
+	z.strictObject({ number: barrel, marked: z.boolean().default(true) }),
+	z.strictObject({ cell: legacyNumber, marked: z.boolean().default(true) }),
+	z.strictObject({ cells: z.array(legacyNumber).max(90) }),
+]);
 const privateData = z
 	.string()
 	.regex(/^[a-f0-9]{32}$/)
@@ -141,16 +143,33 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 		}
 		if (kind !== "mark_cell" || !actor.privateData || !s.round)
 			return reject("INVALID_PHASE");
-		const { number, marked } = mark.parse(payload);
-		if (!ticket(actor.privateData, s.round).flat().includes(number))
-			return reject("NOT_ON_CARD");
-		if (marked && !s.drawn.includes(number)) return reject("NOT_DRAWN");
+		const input = mark.parse(payload);
+		const card = ticket(actor.privateData, s.round).flat();
 		const current = s.players[actor.id]?.marked ?? [];
-		if (current.includes(number) === marked) return s;
-		const next = marked
-			? [...current, number]
-			: current.filter((n) => n !== number);
-		const finish = next.length === 15 && !s.finishers.includes(actor.id);
+		let next: number[];
+		let completed: boolean;
+		if ("cells" in input) {
+			// Original clients add legal new marks before removing omitted ones.
+			const desired = new Set(input.cells.map(Number));
+			const additions = [...desired].filter(
+				(n) => card.includes(n) && s.drawn.includes(n) && !current.includes(n),
+			);
+			const withAdditions = [...current, ...additions];
+			completed = additions.length > 0 && withAdditions.length === 15;
+			next = withAdditions.filter((n) => desired.has(n));
+			if (!additions.length && next.length === current.length) return s;
+		} else {
+			const number = "cell" in input ? Number(input.cell) : input.number;
+			if (!barrel.safeParse(number).success) return reject("INVALID_PAYLOAD");
+			if (!card.includes(number)) return reject("NOT_ON_CARD");
+			if (input.marked && !s.drawn.includes(number)) return reject("NOT_DRAWN");
+			if (current.includes(number) === input.marked) return s;
+			next = input.marked
+				? [...current, number]
+				: current.filter((n) => n !== number);
+			completed = next.length === 15;
+		}
+		const finish = completed && !s.finishers.includes(actor.id);
 		const winner = finish && s.phase === "playing";
 		return {
 			...s,
@@ -186,37 +205,59 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 				draws: after.drawn.length,
 			};
 	},
-	pages: { chat: ["owner", "admin", "spectator", "player"] },
-	view(s, actor, page) {
-		const messages = page?.cursor
-			? s.chat.filter((m) => m.id < page.cursor)
-			: s.chat;
+	rosterRoles: players,
+	pages: {
+		chat: ["owner", "admin", "spectator", "player"],
+		leaders: ["owner", "admin", "spectator", "player"],
+	},
+	view(s, actor, page, roster = []) {
+		if (actor.role === "overlay")
+			return { phase: s.phase, round: s.round, drawn: s.drawn };
+		const messages =
+			page?.name === "chat" && page.cursor
+				? s.chat.filter((m) => m.id < page.cursor)
+				: s.chat;
 		const chat = messages.slice(-4);
-		const leaders = Object.entries(s.players)
-			.map(([id, p]) => ({
-				name: p.name,
-				progress: p.marked.length,
-				rank: s.finishers.indexOf(id) + 1,
-			}))
-			.sort(
-				(a, b) =>
-					(a.rank || Infinity) - (b.rank || Infinity) ||
-					b.progress - a.progress,
-			);
+		const names = new Map(roster.map(({ id, name }) => [id, name]));
+		const ranks = new Map(s.finishers.map((id, i) => [id, i + 1]));
+		for (const id of s.finishers) {
+			const player = s.players[id];
+			if (player && !names.has(id)) names.set(id, player.name);
+		}
+		const leaders = Array.from(names, ([id, name]) => ({
+			id,
+			name,
+			progress: s.players[id]?.marked.length ?? 0,
+			rank: ranks.get(id) ?? 0,
+		})).sort(
+			(a, b) =>
+				(a.rank || Infinity) - (b.rank || Infinity) ||
+				b.progress - a.progress ||
+				a.id.localeCompare(b.id),
+		);
+		const pageSize = 10;
+		const lastOffset = Math.max(
+			0,
+			Math.floor((leaders.length - 1) / pageSize) * pageSize,
+		);
+		const offset =
+			page?.name === "leaders"
+				? Math.min(lastOffset, Math.floor(page.cursor / pageSize) * pageSize)
+				: 0;
 		const view = {
 			settings: s.settings,
-			...(actor.role === "overlay"
-				? {}
-				: {
-						chat,
-						chatBefore: messages.length > chat.length ? chat[0]?.id : 0,
-						chatHistory: Boolean(page?.cursor),
-					}),
+			chat,
+			chatBefore: messages.length > chat.length ? chat[0]?.id : 0,
+			chatHistory: page?.name === "chat" && Boolean(page.cursor),
 			phase: s.phase,
 			round: s.round,
 			drawn: s.drawn,
 			winner: s.players[s.finishers[0] ?? ""]?.name ?? null,
-			leaders: leaders.slice(0, 10),
+			leaders: leaders
+				.slice(offset, offset + pageSize)
+				.map(({ name, progress, rank }) => ({ name, progress, rank })),
+			leadersOffset: offset,
+			leadersTotal: leaders.length,
 		};
 		if (!actor.privateData || !s.round) return view;
 		return {

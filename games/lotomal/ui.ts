@@ -7,7 +7,10 @@ export function renderLotomal(
 	requestPage?: (name: string, cursor: number) => void,
 ) {
 	const drawn = view.drawn;
-	if (!Array.isArray(drawn) || !Array.isArray(view.leaders))
+	if (
+		!Array.isArray(drawn) ||
+		(role !== "overlay" && !Array.isArray(view.leaders))
+	)
 		throw Error("INVALID_PAYLOAD");
 	const drafts = new Map<string, string>();
 	const focus =
@@ -176,15 +179,28 @@ export function renderLotomal(
 		}
 		root.append(table);
 	}
-	if (role !== "overlay" && view.leaders.length) {
+	if (
+		role !== "overlay" &&
+		Array.isArray(view.leaders) &&
+		view.leaders.length
+	) {
 		text("h2", "Ход игры");
 		const list = document.createElement("ol");
+		const offset = Number(view.leadersOffset ?? 0);
+		const nextOffset = offset + view.leaders.length;
+		list.start = offset + 1;
 		for (const p of view.leaders) {
 			const item = document.createElement("li");
 			item.textContent = `${p.name} · ${p.progress}/15${p.rank ? ` · место ${p.rank}` : ""}`;
 			list.append(item);
 		}
 		root.append(list);
+		if (requestPage && offset > 0)
+			button("Предыдущие участники", () =>
+				requestPage("leaders", Math.max(0, offset - 10)),
+			);
+		if (requestPage && nextOffset < Number(view.leadersTotal))
+			button("Следующие участники", () => requestPage("leaders", nextOffset));
 	}
 	if (role !== "overlay" && Array.isArray(view.chat)) {
 		text("h2", "Чат комнаты");

@@ -110,6 +110,8 @@ export const delivery = z.discriminatedUnion("type", [
 			"REPLACED",
 			"UNAUTHENTICATED",
 			"ROOM_FULL",
+			"ROOM_LIMIT",
+			"ROUND_STARTED",
 			"RTC_FALLBACK",
 			"RTC_RECONNECT",
 			"RATE_LIMITED",
