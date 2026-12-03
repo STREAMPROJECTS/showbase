@@ -15,32 +15,14 @@ export const html = (value: unknown) =>
 				c
 			] ?? c,
 	);
-const paths: Record<string, string> = {
-	streams:
-		"M8 6a8 8 0 0 0 0 12 M16 6a8 8 0 0 1 0 12 M5 3a12 12 0 0 0 0 18 M19 3a12 12 0 0 1 0 18 M12 10a2 2 0 1 0 .1 0",
-	home: "M3 10 12 3l9 7v10h-6v-7H9v7H3z",
-	catalog: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-	lobbies:
-		"M2 16c2-4 6-4 8 0 M6 6a3 3 0 1 0 .1 0 M12 19c1-5 8-5 10 0 M17 9a3 3 0 1 0 .1 0",
-	library: "M3 4h4v16H3z M10 4h3v16h-3z M16 5l3-1 4 15-3 1z",
-	developers: "m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16",
-	download: "M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5",
-	user: "M12 3a4 4 0 1 0 .1 0 M4 21v-2c0-6 16-6 16 0v2",
-	search: "M10 3a7 7 0 1 0 .1 0 M15.5 15.5 21 21",
-	arrow: "M4 12h15m-6-6 6 6-6 6",
-	ticket: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7v2m0 3v1m0 3v1",
-	play: "m8 4 12 8-12 8z",
-	screen: "M3 4h18v13H3z M8 21h8m-4-4v4",
-	back: "M21 12H4m6-6-6 6 6 6",
-	check: "m4 13 5 5L20 6",
-	external: "M6 18 19 5M8 5h11v11",
+const symbols: Record<string, string> = {
+ streams:"broadcast", home:"compass", catalog:"game-controller", lobbies:"users-three",
+ library:"books", developers:"stack", download:"download-simple", user:"user",
+ search:"magnifying-glass", arrow:"arrow-right", ticket:"ticket", play:"play",
+ screen:"desktop", back:"arrow-left", check:"check", external:"arrow-up-right",
 };
 export function icon(name: string) {
-	return (
-		'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="' +
-		(paths[name] ?? paths.arrow) +
-		'"/></svg>'
-	);
+ return `<svg aria-hidden="true" viewBox="0 0 256 256"><use href="/identity/icons.svg#${symbols[name] ?? "arrow-right"}"></use></svg>`;
 }
 export const badge = (g: Game) =>
 	'<span class="badge ' +
@@ -51,16 +33,16 @@ export const badge = (g: Game) =>
 export const cover = (g: Game) =>
 	/^\/art\/[a-z0-9_-]+\.webp$/.test(g.cover) ? g.cover : "/art/counter.webp";
 export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
-export const cards = (games: Game[]) =>
-	'<div class="grid">' +
+export const cards = (games: Game[], featured = false) =>
+	'<div class="grid' + (featured ? ' featured' : '') + '">' +
 	games
 		.map(
-			(g) =>
+			(g, index) =>
 				'<a class="game-card" href="' +
 				gameLink(g) +
 				'"><div class="thumb"><img src="' +
 				cover(g) +
-				'" alt="">' +
+				'" width="640" height="360" loading="' + (featured && index === 0 ? "eager" : "lazy") + '" alt="">' +
 				badge(g) +
 				'</div><div class="card-info"><div><h3>' +
 				html(g.title) +
@@ -111,11 +93,11 @@ export function home(games: Game[]) {
 			Number(a.category === "Диагностика") -
 			Number(b.category === "Диагностика"),
 	);
-	return `<div class="home-head"><h1>Игровая площадка</h1>
-	<a class="host-download" href="#download">${icon("download")} Скачать Host</a></div>
-	<section class="join-strip"><div class="strip-heading">${icon("ticket")}<div><h2>Есть код лобби?</h2><p>Присоединяйтесь из браузера.</p></div></div>${joinForm()}</section>
-	${section("Игры", "#catalog", "Весь каталог")}${cards(ordered)}
-	${section("Сейчас в эфире", "#streams", "Все эфиры")}${liveRegion()}`;
+	return `<div class="home-head"><h1>Игровая площадка</h1><a class="host-download" href="#download">${icon("download")} Скачать Host</a></div>
+ <div class="home-layout"><section class="discovery">${section("Игры", "#catalog", "Весь каталог")}${games.length ? cards(ordered,true) : "<p>В каталоге пока нет опубликованных игр.</p>"}</section>
+ <section class="join-strip"><div class="strip-heading">${icon("ticket")}<div><h2>Есть код лобби?</h2><p>Введите код из приглашения ведущего.</p></div></div>${joinForm()}</section></div>
+ ${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}`;
+
 }
 export function gamePage(g: Game, session: Session) {
 	const added = session.library.includes(g.id);
@@ -148,7 +130,7 @@ export function gamePage(g: Game, session: Session) {
 					: '<button class="button primary" id="acquire">Добавить в библиотеку ' +
 						icon("library") +
 						"</button>") +
-				'<a class="textlink" href="#download">Скачать Showbase Host ↗</a>'
+				'<a class="textlink" href="#download">Скачать Showbase Host</a>'
 			: "<p>" +
 				html(statusNames[g.status]) +
 				(g.status === "available"
@@ -239,6 +221,6 @@ export function developers() {
 		icon("developers") +
 		'</span><h2>Модуль запускается у организатора</h2><p>Опишите действия, роли и представления игры. Host сохранит прогресс, проверит команды и доставит каждому участнику его часть состояния.</p><a class="button secondary" href="/docs/game-sdk.md" target="_blank" rel="noopener">Открыть спецификацию SDK ' +
 		icon("external") +
-		'</a></section><div class="section-title"><h2>Что доступно в Alpha</h2></div><div class="dev-list"><div><b>Эталонный модуль</b><p>«Счётчик» демонстрирует роли, приватные проекции и восстановление сессии.</p><a href="#game/showbase.test-game">Страница модуля →</a></div><div><b>Публикация игр</b><p>Alpha запускает доверенные пакеты Showbase. Приём сторонних исполняемых модулей откроется после проверки изоляции.</p></div></div>'
+		'</a></section><div class="section-title"><h2>Что доступно в Alpha</h2></div><div class="dev-list"><div><b>Эталонный модуль</b><p>«Счётчик» демонстрирует роли, приватные проекции и восстановление сессии.</p><a href="#game/showbase.test-game">Страница модуля</a></div><div><b>Публикация игр</b><p>Alpha запускает доверенные пакеты Showbase. Приём сторонних исполняемых модулей откроется после проверки изоляции.</p></div></div>'
 	);
 }

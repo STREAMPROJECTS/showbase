@@ -1,5 +1,5 @@
 import { buildManifest } from "./build-manifest.mjs";
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { cp, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { catalog } from "../dist/apps/platform/catalog.js";
 export function releaseUrl(value) {
@@ -23,6 +23,7 @@ export function releaseUrl(value) {
 export async function writePortal(out, build = buildManifest(process.env.VERCEL_ENV === "production" ? "production" : process.env.VERCEL ? "preview" : "local")) {
 	await writeFile(join(out,"build-manifest.json"), JSON.stringify(build,null,2));
 	await rename(join(out, "index.html"), join(out, "play.html"));
+	await cp("apps/store/identity", join(out, "identity"), { recursive: true });
 	await mkdir(join(out, "art"), { recursive: true });
 	await mkdir(join(out, "docs"), { recursive: true });
 	for (const [source, dest] of [

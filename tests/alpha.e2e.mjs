@@ -350,6 +350,12 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		"https://www.twitch.tv/showbase_fixture",
 	);
 	assert.equal(await p.getByRole("link", { name: /Войти в лобби/ }).count(), 0);
+ await p.getByLabel("Найти эфир").fill("несуществующий");
+ await p.getByText("По этому запросу эфиры не найдены.").waitFor();
+ await p.getByLabel("Найти эфир").fill("showbase");
+ await p.getByRole("link", {name:fixture.name}).click();
+ await p.getByRole("heading", {level:1,name:fixture.name}).waitFor();
+ await p.getByRole("link", {name:"Все эфиры"}).click();
 	await p.unroute("**/api/streams");
 	await p.route("**/api/streams", (r) =>
 		r.fulfill({

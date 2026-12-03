@@ -1,4 +1,4 @@
-import { streamCards, streamFeed } from "./streams.js";
+import { channelProfile, streamCards, streamFeed, type StreamFeed } from "./streams.js";
 import {
 	auth,
 	confirmation,
@@ -189,11 +189,10 @@ function route() {
 function header(path: string) {
 	screen = path;
 	byId("navigation").innerHTML = menuItems
-		.filter(([id]) => id !== "library" || session.user)
 		.map(
 			([id, label, symbol]) =>
 				"<a " +
-				(path === id || (id === "catalog" && path.startsWith("game/"))
+				(path === id || (id === "streams" && path.startsWith("streamer/")) || (id === "catalog" && path.startsWith("game/"))
 					? 'aria-current="page" '
 					: "") +
 				'href="#' +
@@ -371,6 +370,30 @@ async function loadDevices(id: number) {
 }
 let streamTimer: number | undefined;
 let streamRequestId = 0;
+let lastFeed: StreamFeed | undefined;
+let lastStreamMarkup = "";
+function displayFeed(feed: StreamFeed, gameId?: string) {
+ const target = byId("streams-list");
+ if (!target) return;
+ const markup = screen.startsWith("streamer/")
+  ? channelProfile(feed, screen.slice(9), games, player)
+  : streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100, screen === "streams", byId<HTMLInputElement>("stream-query")?.value);
+ const active = document.activeElement;
+ if (lastStreamMarkup !== markup) {
+  const link = active instanceof HTMLAnchorElement && target.contains(active) ? active.getAttribute("href") : null;
+  const retry = active instanceof HTMLElement && target.contains(active) && active.hasAttribute("data-stream-retry");
+  target.innerHTML = markup;
+  lastStreamMarkup = markup;
+  if (link) Array.from(target.querySelectorAll("a")).find(anchor => anchor.getAttribute("href") === link)?.focus();
+  else if (retry) (target.querySelector<HTMLElement>("[data-stream-retry], a"))?.focus();
+ }
+ const retryButton = target.querySelector<HTMLButtonElement>("[data-stream-retry]");
+ if (retryButton) retryButton.disabled = false;
+ if (screen.startsWith("streamer/")) document.title = (target.querySelector("h1")?.textContent ?? "Профиль стримера") + " · Showbase";
+}
+main.addEventListener("input", (event) => {
+ if ((event.target as HTMLElement).id === "stream-query" && lastFeed) displayFeed(lastFeed);
+});
 async function loadStreams(id: number, gameId?: string) {
 	clearTimeout(streamTimer);
 	const serial = ++streamRequestId;
@@ -379,14 +402,8 @@ async function loadStreams(id: number, gameId?: string) {
 		streams: [],
 	}));
 	if (id !== epoch || serial !== streamRequestId) return;
-	byId("streams-list").innerHTML = streamCards(
-		feed,
-		games,
-		player,
-		gameId,
-		screen === "home" ? 3 : 100,
-		screen === "streams",
-	);
+	lastFeed = feed;
+	displayFeed(feed, gameId);
 	if (!document.hidden)
 		streamTimer = window.setTimeout(() => void loadStreams(id, gameId), 75000);
 }
@@ -395,6 +412,8 @@ function render() {
 	if (!initialized) return;
 	clearTimeout(streamTimer);
 	const id = ++epoch;
+	lastFeed = undefined;
+	lastStreamMarkup = "";
 	header(path);
 	main.setAttribute("aria-busy", "false");
 	if (path !== "catalog") search.value = "";
@@ -430,7 +449,9 @@ function render() {
 	} else if (path === "streams") {
 		page =
 			heading("Сейчас в эфире", "Трансляции ведущих Showbase на Twitch.") +
-			liveRegion();
+			'<label class="stream-search">Найти эфир<input type="search" id="stream-query" placeholder="Канал или название эфира" maxlength="100"></label>' + liveRegion();
+	} else if (/^streamer\/[a-z0-9_]{1,25}$/i.test(path)) {
+		page = liveRegion();
 	} else if (path === "lobbies") {
 		page =
 			heading(
@@ -439,7 +460,7 @@ function render() {
 			) +
 			'<div class="panel join-panel">' +
 			joinForm() +
-			'</div><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить ↻</button></div>' +
+			'</div><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить</button></div>' +
 			'<label class="genre">Игра <select id="lobby-game"><option value="">Все игры</option>' +
 			games
 				.map((g) => `<option value="${html(g.id)}">${html(g.title)}</option>`)
@@ -460,7 +481,7 @@ function render() {
 				: library.length
 					? '<div class="section-title"><p>Ваши игры · ' +
 						library.length +
-						'</p><a href="#download">Скачать Host ↗</a></div>' +
+						'</p><a href="#download">Скачать Host</a></div>' +
 						cards(library)
 					: empty(
 							"Здесь появятся ваши игры",
