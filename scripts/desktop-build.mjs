@@ -108,6 +108,7 @@ for (const path of [
 const { assets } = await import("../dist/apps/web/assets.js");
 for (const [file] of assets.values())
 	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
+copy("dist/games/lotomal/ui.js", join(runtime, "dist/games/lotomal/ui.js"));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);

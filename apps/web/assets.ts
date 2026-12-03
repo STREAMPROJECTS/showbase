@@ -7,6 +7,7 @@ export const assets = new Map([
 	["/strings.js", ["dist/apps/web/strings.js", "text/javascript"]],
 	["/registry.js", ["dist/apps/web/registry.js", "text/javascript"]],
 	["/games/test-game/ui.js", ["dist/games/test-game/ui.js", "text/javascript"]],
+	["/games/lotomal/ui.js", ["dist/games/lotomal/ui.js", "text/javascript"]],
 	["/tokens.css", ["apps/web/tokens.css", "text/css"]],
 	["/style.css", ["apps/web/style.css", "text/css"]],
 ] as const);

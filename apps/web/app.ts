@@ -87,7 +87,7 @@ function draw() {
 	}
 	render(el("game"), last.view, last.role, action, online && !saved.pending);
 }
-function action(kind: string) {
+function action(kind: string, payload: Record<string, unknown> = {}) {
 	if (
 		!online ||
 		!last ||
@@ -99,7 +99,7 @@ function action(kind: string) {
 		v: 1,
 		type: "command",
 		kind,
-		payload: {},
+		payload,
 		id: crypto.randomUUID(),
 		room,
 		expectedRevision: last.revision,

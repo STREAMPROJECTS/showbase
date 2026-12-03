@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { stand } from "./stand.mjs";
+
+test("Host and four browser roles share a manually entered barrel and restore a private mark", {timeout:90000}, async t => {
+	const lab = await stand({SHOWBASE_GAME_ID:"lotomal", SHOWBASE_EXPERIMENTAL_LOTOMAL:"1"});
+	t.after(()=>lab.close());
+	const device = await lab.setup("lotomal");
+	await lab.relay();
+	const host = await lab.host(device);
+	await host.ready("room_online");
+	const browser = await chromium.launch({channel:"chrome"});
+	t.after(()=>browser.close());
+	const errors = [];
+	async function enter(role) {
+		const ctx = await browser.newContext({viewport:role==="player"?{width:390,height:844}:{width:1200,height:800}});
+		const page = await ctx.newPage();
+		page.on("pageerror", err => errors.push(err.message));
+		await page.goto(host.links[role]);
+		if (role !== "overlay") {
+		await page.locator("#nick").fill(role);
+		await page.getByRole("button",{name:"Войти",exact:true}).click();
+		}
+		await page.locator("#game h1").getByText("Lotomal").waitFor();
+		return page;
+	}
+	const admin = await enter("admin"), player = await enter("player"),
+		spectator = await enter("spectator"), overlay = await enter("overlay");
+	await admin.getByRole("button",{name:"Начать раунд",exact:true}).click();
+	const table = player.getByRole("table",{name:"Ваша карточка Lotomal"});
+	await table.waitFor();
+	const n = await table.getByRole("button").first().innerText();
+	for (const page of [admin,overlay,spectator]) assert.equal(await page.locator("#game table").count(),0);
+	if (process.env.SHOWBASE_CAPTURE === "1") {
+		const folder="artifacts/screenshots/lotomal-local";
+		await mkdir(folder,{recursive:true});
+		for (const [name,page] of Object.entries({admin,player,spectator,overlay})) {
+			await page.locator("#game").screenshot({path:folder+"/"+name+".png", mask:[page.locator("#game table")]});
+		}
+	}
+	await admin.getByRole("spinbutton").fill(n);
+	await admin.getByRole("button",{name:"Объявить номер"}).click();
+	const cell=()=>player.getByRole("table").getByRole("button",{name:n,exact:true});
+	await cell().click();
+	await player.locator('table [aria-pressed="true"]').waitFor();
+	await player.reload();
+	await player.locator('table [aria-pressed="true"]').waitFor();
+	await spectator.getByText("Последний бочонок: "+n,{exact:true}).waitFor();
+	await overlay.getByText("Последний бочонок: "+n,{exact:true}).waitFor();
+	await admin.getByRole("button",{name:"Отменить выбранный номер"}).click();
+	await player.waitForFunction(()=>document.querySelector("table") && !document.querySelector('table [aria-pressed="true"]'));
+	assert.deepEqual(errors,[]);
+});
