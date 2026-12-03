@@ -1150,6 +1150,18 @@ namespace Showbase
         void Participants()
         {
             Head("Участники", "Игроки и зрители текущей комнаты");
+            if (Flag("running") && !Flag("guestOpen") && !Flag("publicPilot") && Value("gameId") == "lotomal")
+            {
+                Line(Flag("hasRoomPassword") ? "Общий пароль включён" : "Вход по персональным приглашениям", 11, 32, Muted);
+                Row(Button("Изменить общий пароль", 215, delegate {
+                    using (var dialog = new Form {Text="Пароль для новых игроков", Width=410, Height=143, StartPosition=FormStartPosition.CenterParent})
+                    using (var input = new TextBox {Dock=DockStyle.Top, UseSystemPasswordChar=true, MaxLength=60})
+                    using (var apply = new System.Windows.Forms.Button {Text="Сохранить (пустой — отключить)", Dock=DockStyle.Bottom, DialogResult=DialogResult.OK}) {
+                        dialog.Controls.Add(input); dialog.Controls.Add(apply); dialog.AcceptButton=apply;
+                        if (dialog.ShowDialog(this)==DialogResult.OK) Send(new {cmd="room-password", value=input.Text});
+                    }
+                }));
+            }
             object value;
             var choices = new List<KeyValuePair<string, string>>();
             if (Flag("running") && state.TryGetValue("participants", out value))

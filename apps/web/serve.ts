@@ -3,10 +3,20 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { assets } from "./assets.js";
 export function publicHtml(input: string, relay: string, local = false) {
 	// Both values are assigned by the installation, never by request parameters.
-	return input.replace(
-		'<meta name="showbase-relay" content="">',
-		`<meta name="showbase-relay" content="${relay}">${local ? '<meta name="showbase-local" content="1">' : ""}`,
-	);
+	const password =
+		!local &&
+		new URL(relay).hostname === "127.0.0.1" &&
+		process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
+		process.env.SHOWBASE_ALLOW_GUEST_CODES === "no";
+	return input
+		.replace(
+			'<meta name="showbase-guest-password" content="">',
+			`<meta name="showbase-guest-password" content="${password ? "yes" : ""}">`,
+		)
+		.replace(
+			'<meta name="showbase-relay" content="">',
+			`<meta name="showbase-relay" content="${relay}">${local ? '<meta name="showbase-local" content="1">' : ""}`,
+		);
 }
 export function site(host: string, relay: string, local = false) {
 	const routes = new Map<string, { body: Buffer | string; mime: string }>();

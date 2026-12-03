@@ -127,6 +127,15 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		const restored = room.attach({ ...req, resume: true });
 		expect(room.snapshot(restored).view.card).toEqual(original);
 		expect(room.apply(restored, win).changed).toBe(false);
+		expect(room.snapshot(owner).view.recentRounds).toMatchObject([
+			{
+				round: 1,
+				winner: player.name,
+				draws: new Set([...numbers, ...secondNums]).size,
+			},
+		]);
+		expect(room.snapshot(restored).view).not.toHaveProperty("recentRounds");
+		expect(room.snapshot(restored).view.chat).toHaveLength(2);
 		room.apply(admin, cmd("reset_numbers"));
 		expect(room.snapshot(restored).view.marked).toEqual([]);
 		room.apply(owner, cmd("start_game"));

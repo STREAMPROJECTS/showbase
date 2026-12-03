@@ -216,6 +216,19 @@ export function renderLotomal(
 			});
 		}
 	}
+	if (
+		role === "owner" &&
+		Array.isArray(view.recentRounds) &&
+		view.recentRounds.length
+	) {
+		text("h2", "Последние завершённые раунды");
+		for (const row of view.recentRounds) {
+			text(
+				"p",
+				`Раунд ${row.round} · ${row.winner} · бочонков: ${row.draws} · игроков: ${row.seats}`,
+			);
+		}
+	}
 	if (focus)
 		for (const input of root.querySelectorAll<HTMLInputElement>(
 			"input[data-draft]",

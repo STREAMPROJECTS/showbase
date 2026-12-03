@@ -2,7 +2,7 @@
 import deployment from "./deployment.json" with { type: "json" };
 import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, pbkdf2Sync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
 	copyFileSync,
@@ -156,7 +156,7 @@ function presenceKey(saved) {
 function readState() {
 	const saved = recent();
 	const key = presenceKey(saved);
-	let revision = null;
+	let revision = null, hasRoomPassword = false;
 	if (active && localReady) {
 		let db;
 		try {
@@ -165,6 +165,7 @@ function readState() {
 			});
 			const row = db.prepare("SELECT revision FROM room").get();
 			revision = row.revision;
+			if (game.id === "lotomal" && !allowGuests && !publicRoom) hasRoomPassword = Boolean(db.prepare("SELECT 1 FROM guest_access WHERE id=1").get());
 		} catch {
 		} finally {
 			db?.close();
@@ -172,6 +173,7 @@ function readState() {
 	}
 	return {
 		installed: installed(),
+		hasRoomPassword,
 		publicPilot: host ? publicRoom : !game.externalPackage && config.publicPilot === true,
 		pairingId,
 		presenceDevice: key ? createHash("sha256").update(key).digest("hex") : "",
@@ -508,6 +510,20 @@ async function action(m) {
 			mkdirSync(config.data, { recursive: true });
 			atomic(prefs, config);
 			break;
+		case "room-password": {
+			if (!host || !localReady || publicRoom || allowGuests || game.id !== "lotomal" ||
+				typeof m.value !== "string" || m.value.length > 60) throw Error("Требуется приватная локальная комната Lotomal");
+			const db = new DatabaseSync(join(roomDir(active),"room.sqlite"));
+			try {
+				db.exec("PRAGMA busy_timeout=2000");
+				if (m.value) {
+					const code = new URL(links.player).searchParams.get("room");
+					const verifier = pbkdf2Sync(m.value,"Showbase/guest/"+code,600000,32,"sha256");
+					db.prepare("INSERT OR REPLACE INTO guest_access VALUES(1,?)").run(verifier);
+				} else db.exec("DELETE FROM guest_access");
+			} finally {db.close();}
+			break;
+		}
 		case "kick": {
 			if (
 				!host?.connected ||

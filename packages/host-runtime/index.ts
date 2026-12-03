@@ -1,5 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+	createHash,
+	createHmac,
+	timingSafeEqual,
+	randomBytes,
+	randomUUID,
+} from "node:crypto";
 import type { GameModule, Actor } from "../sdk/index.js";
 import {
 	command,
@@ -37,6 +43,7 @@ export class Room<S, P> {
 		game: GameModule<S, P>,
 		private readonly maxSessions = sessionLimit,
 		private readonly allowGuestCodes = true,
+		private readonly sharedGuestAccess = false,
 	) {
 		if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 4096)
 			throw Error("Invalid session limit");
@@ -64,6 +71,14 @@ export class Room<S, P> {
 				if (row.module !== JSON.stringify(game.manifest))
 					reject("VERSION_MISMATCH");
 				game.state.parse(JSON.parse(String(row.state)));
+				if (this.sharedGuestAccess)
+					this.db.exec(
+						"CREATE TABLE IF NOT EXISTS guest_access(id INTEGER PRIMARY KEY CHECK(id=1), verifier BLOB NOT NULL)",
+					);
+				if (game.roundEvent)
+					this.db.exec(`CREATE TABLE IF NOT EXISTS round_log (
+					round INTEGER PRIMARY KEY, started INTEGER, finished INTEGER, winner_id TEXT,
+					winner TEXT, draws INTEGER, seats INTEGER)`);
 				// Additive for v1 databases. After a restart every saved participant may reconnect.
 				this.db.exec(
 					`CREATE TABLE IF NOT EXISTS departures (session TEXT PRIMARY KEY, since INTEGER NOT NULL);
@@ -168,7 +183,24 @@ export class Room<S, P> {
 						audience === "local" ? `local/${req.role}` : req.role,
 						Date.now(),
 					);
-				if (!used.changes) reject("FORBIDDEN");
+				if (!used.changes) {
+					if (
+						!this.sharedGuestAccess ||
+						audience !== "relay" ||
+						!["player", "spectator"].includes(req.role) ||
+						!req.invite
+					)
+						return reject("FORBIDDEN");
+					const verifier = this.db
+						.prepare("SELECT verifier FROM guest_access WHERE id=1")
+						.get()?.verifier;
+					if (!(verifier instanceof Uint8Array)) return reject("FORBIDDEN");
+					const expected = createHmac("sha256", verifier)
+						.update([this.code, req.role, req.proof].join("/"))
+						.digest();
+					if (!timingSafeEqual(expected, Buffer.from(req.invite, "hex")))
+						reject("FORBIDDEN");
+				}
 			}
 			this.reserveSlot(req.role, true);
 			if (this.game.admit) {
@@ -269,6 +301,13 @@ export class Room<S, P> {
 	snapshot(actor: Actor<P>) {
 		const row = this.current();
 		const state = this.game.state.parse(JSON.parse(String(row.state)));
+		const view = { ...this.game.view(state, actor) };
+		if (actor.role === "owner" && this.game.roundEvent)
+			view.recentRounds = this.db
+				.prepare(
+					"SELECT round,started,finished,winner,draws,seats FROM round_log WHERE finished IS NOT NULL ORDER BY round DESC LIMIT 5",
+				)
+				.all();
 		return {
 			v: 1,
 			type: "snapshot",
@@ -278,7 +317,7 @@ export class Room<S, P> {
 			gameVersion: this.game.manifest.version,
 			role: actor.role,
 			name: actor.name,
-			view: this.game.view(state, actor),
+			view,
 		};
 	}
 	apply(actor: Actor<P>, input: Command) {
@@ -312,6 +351,30 @@ export class Room<S, P> {
 			const next = this.game.state.parse(
 				this.game.reduce(state, req.kind, payload, actor),
 			);
+			const event = this.game.roundEvent?.(state, next, actor);
+			if (event?.type === "started") {
+				this.db
+					.prepare("INSERT INTO round_log(round,started) VALUES(?,?)")
+					.run(event.round, Date.now());
+			} else if (event?.type === "finished") {
+				const seats = this.db
+					.prepare(`SELECT count(*) AS n FROM sessions
+					WHERE role IN ('owner','player') AND id NOT IN (SELECT session FROM archived_sessions)
+					AND id NOT IN (SELECT session FROM removed_guests)`)
+					.get();
+				this.db
+					.prepare(`INSERT INTO round_log(round,finished,winner_id,winner,draws,seats) VALUES(?,?,?,?,?,?)
+					ON CONFLICT(round) DO UPDATE SET finished=excluded.finished,winner_id=excluded.winner_id,
+					winner=excluded.winner,draws=excluded.draws,seats=excluded.seats`)
+					.run(
+						event.round,
+						Date.now(),
+						actor.id,
+						event.winner,
+						event.draws,
+						Number(seats?.n),
+					);
+			}
 			const revision = req.expectedRevision + 1;
 			this.db
 				.prepare("UPDATE room SET state=?, revision=? WHERE id=1")

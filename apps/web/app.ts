@@ -324,7 +324,16 @@ function connect() {
 		);
 	}
 }
-function begin() {
+const passwordField = el<HTMLInputElement>("guestPassword");
+const allowPassword =
+	!privileged &&
+	!invited &&
+	location.hostname === "127.0.0.1" &&
+	document
+		.querySelector('meta[name="showbase-guest-password"]')
+		?.getAttribute("content") === "yes";
+el("passwordLabel").hidden = !allowPassword;
+async function begin() {
 	room = code.value.trim().toUpperCase();
 	as = role.value as Role;
 	key = `showbase/${room}/${as}`;
@@ -338,6 +347,45 @@ function begin() {
 					n.toString(16).padStart(2, "0"),
 				).join(""),
 			};
+	if (!saved.joined && allowPassword && passwordField.value) {
+		const password = passwordField.value;
+		passwordField.value = "";
+		el<HTMLButtonElement>("enter").disabled = true;
+		try {
+			const enc = new TextEncoder();
+			const base = await crypto.subtle.importKey(
+				"raw",
+				enc.encode(password),
+				"PBKDF2",
+				false,
+				["deriveKey"],
+			);
+			const key = await crypto.subtle.deriveKey(
+				{
+					name: "PBKDF2",
+					salt: enc.encode("Showbase/guest/" + room),
+					iterations: 600000,
+					hash: "SHA-256",
+				},
+				base,
+				{ name: "HMAC", hash: "SHA-256", length: 256 },
+				false,
+				["sign"],
+			);
+			const tag = await crypto.subtle.sign(
+				"HMAC",
+				key,
+				enc.encode([room, as, saved.proof].join("/")),
+			);
+			saved.invite = Array.from(new Uint8Array(tag), (byte) =>
+				byte.toString(16).padStart(2, "0"),
+			).join("");
+		} catch {
+			el<HTMLButtonElement>("enter").disabled = false;
+			report("Не удалось подготовить вход по паролю.");
+			return;
+		}
+	}
 	if (!saved.joined) {
 		saved.name = nick.value.trim() || saved.name;
 		if (invited && params.get("room") === room && initialRole === as)

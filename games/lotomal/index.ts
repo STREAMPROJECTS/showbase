@@ -156,11 +156,35 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 			...s,
 			players: { ...s.players, [actor.id]: { name: actor.name, marked: next } },
 			finishers: finish ? [...s.finishers, actor.id] : s.finishers,
+			...(finish
+				? {
+						chatSeq: s.chatSeq + 1,
+						chat: [
+							...s.chat.slice(-99),
+							{
+								id: s.chatSeq + 1,
+								name: actor.name,
+								text: `🏆 ${s.finishers.length + 1}-е место — карточка закрыта!`,
+							},
+						],
+					}
+				: {}),
 			phase: winner ? "finished" : s.phase,
 			points: winner
 				? { ...s.points, [actor.id]: (s.points[actor.id] ?? 0) + 100 }
 				: s.points,
 		};
+	},
+	roundEvent(before, after, actor) {
+		if (after.round > before.round)
+			return { type: "started", round: after.round };
+		if (before.phase === "playing" && after.phase === "finished")
+			return {
+				type: "finished",
+				round: after.round,
+				winner: actor.name,
+				draws: after.drawn.length,
+			};
 	},
 	view(s, actor) {
 		const leaders = Object.entries(s.players)

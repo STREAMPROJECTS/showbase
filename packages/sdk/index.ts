@@ -33,5 +33,14 @@ export interface GameModule<S, P> {
 		payload: unknown,
 		actor: Readonly<Actor<P>>,
 	): S;
+	// Optional, first-party lifecycle events committed atomically with the command.
+	roundEvent?(
+		before: Readonly<S>,
+		after: Readonly<S>,
+		actor: Readonly<Actor<P>>,
+	):
+		| { type: "started"; round: number }
+		| { type: "finished"; round: number; winner: string; draws: number }
+		| undefined;
 	view(state: Readonly<S>, actor: Readonly<Actor<P>>): Record<string, unknown>;
 }
