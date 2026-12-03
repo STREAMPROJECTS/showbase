@@ -8,7 +8,23 @@ export function renderLotomal(
 	const drawn = view.drawn;
 	if (!Array.isArray(drawn) || !Array.isArray(view.leaders))
 		throw Error("INVALID_PAYLOAD");
+	const drafts = new Map<string, string>();
+	const focus =
+		document.activeElement instanceof HTMLInputElement
+			? document.activeElement.dataset.draft
+			: undefined;
+	for (const input of root.querySelectorAll<HTMLInputElement>(
+		"input[data-draft]",
+	)) {
+		if (input.dataset.draft && input.value !== input.defaultValue)
+			drafts.set(input.dataset.draft, input.value);
+	}
 	root.replaceChildren();
+	const draft = (input: HTMLInputElement, key: string, initial = "") => {
+		input.dataset.draft = key;
+		input.defaultValue = initial;
+		input.value = drafts.get(key) ?? initial;
+	};
 	const text = (tag: string, value: string) => {
 		const el = document.createElement(tag);
 		el.textContent = value;
@@ -29,6 +45,50 @@ export function renderLotomal(
 		return el;
 	};
 	text("h1", "Lotomal");
+	const config = view.settings as {
+		name: string;
+		mode: string;
+		maxPlayers: number;
+	};
+	if (config) {
+		text(
+			"p",
+			`${config.name} · ${config.mode} · до ${config.maxPlayers} игроков`,
+		);
+		if (role === "owner" && view.phase === "waiting") {
+			const box = document.createElement("fieldset");
+			root.append(box);
+			const field = (caption: string, value: string) => {
+				const label = document.createElement("label"),
+					input = document.createElement("input");
+				draft(input, caption, value);
+				input.disabled = !enabled;
+				label.append(caption, input);
+				box.append(label);
+				return input;
+			};
+			const name = field("Название комнаты", config.name),
+				mode = field("Режим", config.mode),
+				limit = field("Число игроков", String(config.maxPlayers));
+			name.maxLength = 60;
+			mode.maxLength = 20;
+			limit.type = "number";
+			limit.min = "2";
+			limit.max = "1000";
+			button(
+				"Сохранить настройки",
+				() => {
+					if (limit.reportValidity())
+						act("settings", {
+							name: name.value,
+							mode: mode.value,
+							maxPlayers: limit.valueAsNumber,
+						});
+				},
+				box,
+			);
+		}
+	}
 	text("p", view.round ? `Раунд ${view.round}` : "Ожидание начала игры");
 	text(
 		"output",
@@ -51,6 +111,7 @@ export function renderLotomal(
 		const label = document.createElement("label");
 		label.append("Номер бочонка из мешка ");
 		const input = document.createElement("input");
+		draft(input, "barrel");
 		input.type = "number";
 		input.min = "1";
 		input.max = "90";
@@ -67,8 +128,11 @@ export function renderLotomal(
 		form.append(draw);
 		form.onsubmit = (e) => {
 			e.preventDefault();
-			if (form.reportValidity())
-				act("draw_number", { number: input.valueAsNumber });
+			if (form.reportValidity()) {
+				const number = input.valueAsNumber;
+				input.value = "";
+				act("draw_number", { number });
+			}
 		};
 		if (drawn.length) {
 			const select = document.createElement("select");
@@ -121,4 +185,42 @@ export function renderLotomal(
 		}
 		root.append(list);
 	}
+	if (role !== "overlay" && Array.isArray(view.chat)) {
+		text("h2", "Чат комнаты");
+		for (const row of view.chat) {
+			const line = text("p", row.name + " · " + row.text);
+			if (role === "owner")
+				button(
+					"Удалить",
+					() => act("delete_chat_message", { id: row.id }),
+					line,
+				);
+		}
+		if (role === "owner" && view.chat.length)
+			button("Очистить чат", () => {
+				if (window.confirm("Удалить сообщения комнаты?")) act("clear_chat");
+			});
+		if (role === "player" || role === "owner") {
+			const input = document.createElement("input");
+			draft(input, "chat");
+			input.maxLength = 500;
+			input.setAttribute("aria-label", "Сообщение");
+			input.disabled = !enabled;
+			root.append(input);
+			button("Отправить", () => {
+				const text = input.value.trim();
+				if (text) {
+					input.value = "";
+					act("chat_message", { text });
+				}
+			});
+		}
+	}
+	if (focus)
+		for (const input of root.querySelectorAll<HTMLInputElement>(
+			"input[data-draft]",
+		)) {
+			if (input.dataset.draft === focus && !input.disabled)
+				input.focus({ preventScroll: true });
+		}
 }

@@ -171,6 +171,20 @@ export class Room<S, P> {
 				if (!used.changes) reject("FORBIDDEN");
 			}
 			this.reserveSlot(req.role, true);
+			if (this.game.admit) {
+				const counts = this.db
+					.prepare(
+						"SELECT role, count(*) AS n FROM sessions WHERE id NOT IN (SELECT session FROM archived_sessions) AND id NOT IN (SELECT session FROM removed_guests) GROUP BY role",
+					)
+					.all();
+				const seats = Object.fromEntries(
+					counts.map((row) => [String(row.role), Number(row.n)]),
+				);
+				const state = this.game.state.parse(
+					JSON.parse(String(this.current().state)),
+				);
+				this.game.admit(state, req.role, seats);
+			}
 			const actor = {
 				id: randomUUID(),
 				role: req.role,

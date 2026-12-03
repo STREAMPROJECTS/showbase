@@ -65,7 +65,21 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 			room: room.code,
 			expectedRevision: room.snapshot(owner).revision,
 		});
+		room.apply(
+			owner,
+			cmd("settings", { name: "Тест", mode: "classic", maxPlayers: 3 }),
+		);
+		expect(() => room.attach(request("player"))).toThrow("ROOM_FULL");
+		room.apply(player, cmd("chat_message", { text: "Проверка" }));
+		expect(room.snapshot(second).view.chat).toMatchObject([
+			{ id: 1, text: "Проверка" },
+		]);
+		expect(room.snapshot(overlay).view).not.toHaveProperty("chat");
+		expect(() => room.apply(second, cmd("clear_chat"))).toThrow("FORBIDDEN");
+		room.apply(owner, cmd("delete_chat_message", { id: 1 }));
+		expect(room.snapshot(player).view.chat).toEqual([]);
 		room.apply(owner, cmd("start_game"));
+		expect(() => room.attach(request("player"))).toThrow("ROUND_STARTED");
 		const original = room.snapshot(player).view.card as (number | null)[][];
 		const numbers = original.flat().filter((n) => n !== null);
 		const secondNums = (room.snapshot(second).view.card as (number | null)[][])
@@ -81,7 +95,8 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		expect(() => room.apply(admin, cmd("draw_number", { number: 91 }))).toThrow(
 			"INVALID_PAYLOAD",
 		);
-		const n = numbers[0]!;
+		const n = numbers[0];
+		if (!n) throw Error("Empty card");
 		expect(() => room.apply(player, cmd("mark_cell", { number: n }))).toThrow(
 			"NOT_DRAWN",
 		);

@@ -4,8 +4,8 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { stand } from "./stand.mjs";
 
-test("Host and four browser roles share a manually entered barrel and restore a private mark", {timeout:90000}, async t => {
-	const lab = await stand({SHOWBASE_GAME_ID:"lotomal", SHOWBASE_EXPERIMENTAL_LOTOMAL:"1"});
+for (const transport of ["protected", "direct-only"]) test(`Four Lotomal roles, manual barrel, restored mark (${transport})`, {timeout:90000}, async t => {
+	const lab = await stand({SHOWBASE_GAME_ID:"lotomal", SHOWBASE_EXPERIMENTAL_LOTOMAL:"1", SHOWBASE_TRANSPORT:transport, SHOWBASE_ACCEPT_IP_EXPOSURE:transport==="direct-only"?"yes":""});
 	t.after(()=>lab.close());
 	const device = await lab.setup("lotomal");
 	await lab.relay();
@@ -31,9 +31,10 @@ test("Host and four browser roles share a manually entered barrel and restore a 
 	await admin.getByRole("button",{name:"Начать раунд",exact:true}).click();
 	const table = player.getByRole("table",{name:"Ваша карточка Lotomal"});
 	await table.waitFor();
+	if(transport==="direct-only") await player.locator("#transport").getByText(/Прямой WebRTC/).waitFor();
 	const n = await table.getByRole("button").first().innerText();
 	for (const page of [admin,overlay,spectator]) assert.equal(await page.locator("#game table").count(),0);
-	if (process.env.SHOWBASE_CAPTURE === "1") {
+	if (process.env.SHOWBASE_CAPTURE === "1" && transport === "protected") {
 		const folder="artifacts/screenshots/lotomal-local";
 		await mkdir(folder,{recursive:true});
 		for (const [name,page] of Object.entries({admin,player,spectator,overlay})) {

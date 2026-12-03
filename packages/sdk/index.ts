@@ -18,6 +18,11 @@ export interface GameModule<S, P> {
 	state: z.ZodType<S>;
 	privateData: z.ZodType<P>;
 	initial(): S;
+	admit?(
+		state: Readonly<S>,
+		role: Role,
+		seats: Readonly<Partial<Record<Role, number>>>,
+	): void;
 	createPrivate(role: Role, randomSecret: () => string): P;
 	actions: Readonly<
 		Record<string, { roles: readonly Role[]; payload: z.ZodType<unknown> }>

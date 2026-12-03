@@ -13,24 +13,33 @@ export function ticket(seed: string, round: number) {
 					.digest();
 				offset = 0;
 			}
-			const n = bytes[offset++]!;
+			const n = bytes.readUInt8(offset++);
 			if (n < 256 - (256 % size)) return n % size;
 		}
+	}
+	return generateTicket(index);
+}
+
+export function generateTicket(index: (size: number) => number) {
+	function at<T>(items: T[], i: number): T {
+		const value = items[i];
+		if (value === undefined) throw RangeError("Invalid ticket index");
+		return value;
 	}
 	function shuffle(values: number[]) {
 		for (let i = values.length - 1; i > 0; i--) {
 			const j = index(i + 1);
-			[values[i], values[j]] = [values[j]!, values[i]!];
+			[values[i], values[j]] = [at(values, j), at(values, i)];
 		}
 		return values;
 	}
 	const columns = Array.from({ length: 9 }, (_, i) => i);
 	for (let attempt = 0; attempt < 2000; attempt++) {
-		const used = [new Set<number>(), new Set<number>(), new Set<number>()];
-		const counts = Array<number>(9).fill(1);
-		shuffle([...columns]).forEach((col, i) =>
-			used[Math.floor(i / 3)]!.add(col),
+		const order = shuffle([...columns]);
+		const used = [0, 3, 6].map(
+			(start) => new Set(order.slice(start, start + 3)),
 		);
+		const counts = Array<number>(9).fill(1);
 		for (const row of used) {
 			const available = columns.filter((c) => !row.has(c) && counts[c] === 1);
 			for (const c of shuffle(available).slice(0, 2)) {
@@ -49,7 +58,7 @@ export function ticket(seed: string, round: number) {
 				.sort((a, b) => a - b);
 			let i = 0;
 			used.forEach((row, r) => {
-				if (row.has(c)) card[r]![c] = numbers[i++]!;
+				if (row.has(c)) at(card, r)[c] = at(numbers, i++);
 			});
 		}
 		return card;

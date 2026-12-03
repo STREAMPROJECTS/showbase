@@ -15,8 +15,24 @@ const privateData = z
 	.string()
 	.regex(/^[a-f0-9]{32}$/)
 	.nullable();
+const settings = z.strictObject({
+	name: z.string().trim().min(1).max(60),
+	mode: z.string().trim().min(1).max(20),
+	maxPlayers: z.number().int().min(2).max(1000),
+});
+const message = z.strictObject({ text: z.string().trim().min(1).max(500) });
+const messageId = z.strictObject({ id: z.number().int().positive() });
+const storedMessage = z.strictObject({
+	id: z.number().int().positive(),
+	name: z.string().max(40),
+	text: message.shape.text,
+});
+const defaults = { name: "Lotomal", mode: "classic", maxPlayers: 10 };
 const state = z.strictObject({
 	round: z.number().int().nonnegative(),
+	settings: settings.default(defaults),
+	chat: z.array(storedMessage).max(100).default([]),
+	chatSeq: z.number().int().nonnegative().default(0),
 	phase: z.enum(["waiting", "playing", "finished"]),
 	drawn: z.array(barrel).max(90),
 	players: z.record(
@@ -41,15 +57,31 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 	privateData,
 	initial: () => ({
 		round: 0,
+		settings: defaults,
+		chat: [],
+		chatSeq: 0,
 		phase: "waiting",
 		drawn: [],
 		players: {},
 		finishers: [],
 		points: {},
 	}),
+	admit(s, role, seats) {
+		if (role !== "player") return;
+		if (s.phase !== "waiting") reject("ROUND_STARTED");
+		if (
+			(seats.player ?? 0) + Math.max(1, seats.owner ?? 0) >=
+			s.settings.maxPlayers
+		)
+			reject("ROOM_FULL");
+	},
 	createPrivate: (role, entropy) =>
 		role === "player" || role === "owner" ? entropy() : null,
 	actions: {
+		settings: { roles: ["owner"], payload: settings },
+		chat_message: { roles: players, payload: message },
+		delete_chat_message: { roles: ["owner"], payload: messageId },
+		clear_chat: { roles: ["owner"], payload: empty },
 		start_game: { roles: operators, payload: empty },
 		draw_number: { roles: operators, payload: pick },
 		undo_number: { roles: operators, payload: undo },
@@ -57,10 +89,35 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 		mark_cell: { roles: players, payload: mark },
 	},
 	reduce(s, kind, payload, actor) {
+		if (kind === "chat_message") {
+			const { text } = message.parse(payload);
+			return {
+				...s,
+				chatSeq: s.chatSeq + 1,
+				chat: [
+					...s.chat.slice(-99),
+					{ id: s.chatSeq + 1, name: actor.name, text },
+				],
+			};
+		}
+		if (kind === "delete_chat_message") {
+			const { id } = messageId.parse(payload);
+			if (!s.chat.some((row) => row.id === id))
+				return reject("MESSAGE_NOT_FOUND");
+			return { ...s, chat: s.chat.filter((row) => row.id !== id) };
+		}
+		if (kind === "clear_chat") return { ...s, chat: [] };
+		if (kind === "settings") {
+			if (s.phase !== "waiting") return reject("INVALID_PHASE");
+			return { ...s, settings: settings.parse(payload) };
+		}
 		if (kind === "start_game")
 			return {
 				...this.initial(),
 				round: s.round + 1,
+				settings: s.settings,
+				chat: s.chat,
+				chatSeq: s.chatSeq,
 				phase: "playing",
 				points: s.points,
 			};
@@ -118,6 +175,8 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 					b.progress - a.progress,
 			);
 		const view = {
+			settings: s.settings,
+			...(actor.role === "overlay" ? {} : { chat: s.chat.slice(-4) }),
 			phase: s.phase,
 			round: s.round,
 			drawn: s.drawn,
