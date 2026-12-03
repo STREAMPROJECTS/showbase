@@ -17,12 +17,25 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { freePort } from "../tests/stand.mjs";
 
-const external = process.argv.includes("--external");
-const { lotomal } = await import("../dist/games/lotomal/index.js");
-const moduleFile = resolve(
-	`artifacts/lotomal-${lotomal.manifest.version}.showbase`,
+const liveDownload = process.argv.includes("--release-download");
+const fixture = process.argv.includes("--release-fixture");
+const fromStore = liveDownload || fixture;
+const external = fromStore || process.argv.includes("--external");
+if (
+	fromStore &&
+	((liveDownload && fixture) || process.argv.includes("--upgrade-from"))
+)
+	throw Error("Choose one release acquisition mode without --upgrade-from");
+const installerArg = process.argv.indexOf("--installer");
+const installer = installerArg < 0 ? undefined : process.argv[installerArg + 1];
+if (
+	installerArg >= 0 &&
+	(!external || !installer?.toLowerCase().endsWith(".exe"))
+)
+	throw Error("--installer requires the path to a Windows Host EXE");
+const root = await mkdtemp(
+	resolve(process.env.SHOWBASE_INSTALL_TEST_TEMP || "dist", "lotomal-install-"),
 );
-const root = await mkdtemp(resolve(process.env.SHOWBASE_INSTALL_TEST_TEMP || "dist", "lotomal-install-"));
 const upgradeArg = process.argv.indexOf("--upgrade-from");
 const prior = upgradeArg === -1 ? undefined : process.argv[upgradeArg + 1];
 if (upgradeArg !== -1 && (!external || !prior))
@@ -45,7 +58,7 @@ async function installHost(exe, target, localLab = false) {
 const current = await installHost(
 	resolve(
 		external
-			? "artifacts/Showbase-Alpha-Setup.exe"
+			? installer || "artifacts/Showbase-Alpha-Setup.exe"
 			: "artifacts/Showbase-lotomal-lab-Setup.exe",
 	),
 	root,
@@ -57,22 +70,52 @@ const previous =
 		resolve(prior, "Showbase-Alpha-Setup.exe"),
 		join(root, "previous"),
 	));
+const modules = JSON.parse(
+	await readFile(join(current, "packages/manifest.json"), "utf8"),
+);
+const game = modules.find((row) => row.id === "lotomal");
+const moduleFile = resolve("artifacts", game.externalPackage.filename);
 const firstFile = prior ? resolve(prior, "lotomal-0.1.0.showbase") : moduleFile;
+if (fromStore) {
+	const build = JSON.parse(
+		await readFile(join(current, "..", "build-manifest.json"), "utf8"),
+	);
+	assert.equal(
+		build.channel,
+		"release",
+		"Store verification requires the tagged release EXE",
+	);
+	assert.equal(build.dirty, false);
+	assert.equal(game.externalPackage.releaseTag, "v" + build.version);
+	assert.equal(
+		game.externalPackage.filename,
+		"lotomal-" + game.version + ".showbase",
+	);
+}
 // Exercise the tagged installer offline with the exact asset produced alongside it.
 const fixtureArgs = [];
-if (process.argv.includes("--release-fixture")) {
-	if (!external || previous) throw Error("--release-fixture requires a single tagged external installer");
-	const modules = JSON.parse(await readFile(join(current, "packages/manifest.json"), "utf8"));
-	const {releaseTag, filename} = modules.find(row => row.id === "lotomal").externalPackage;
+if (fixture) {
+	const { releaseTag, filename } = game.externalPackage;
 	assert.match(releaseTag, /^v\d+\.\d+\.\d+$/);
-	const assetUrl = "https://github.com/STREAMPROJECTS/showbase/releases/download/" + releaseTag + "/" + filename;
+	const assetUrl =
+		"https://github.com/STREAMPROJECTS/showbase/releases/download/" +
+		releaseTag +
+		"/" +
+		filename;
 	const preload = join(root, "release-fixture.mjs");
-	await writeFile(preload, [
-		'import {readFile} from "node:fs/promises";',
-		'const request = globalThis.fetch;',
-		'globalThis.fetch = async (url, opts) => url === ' + JSON.stringify(assetUrl) +
-			' ? new Response(await readFile(' + JSON.stringify(moduleFile) + ')) : request(url, opts);',
-	].join("\n"), {flag:"wx"});
+	await writeFile(
+		preload,
+		[
+			'import {readFile} from "node:fs/promises";',
+			"const request = globalThis.fetch;",
+			"globalThis.fetch = async (url, opts) => {",
+			`  if (url === ${JSON.stringify(assetUrl)}) return new Response(await readFile(${JSON.stringify(moduleFile)}));`,
+			'  if (new URL(url).hostname === "127.0.0.1") return request(url, opts);',
+			'  throw Error("Unexpected external request in offline release fixture");',
+			"};",
+		].join("\n"),
+		{ flag: "wx" },
+	);
 	fixtureArgs.push("--import", pathToFileURL(preload).href);
 }
 let next, state, error, link, child, done, lines;
@@ -83,6 +126,7 @@ async function open(runtime) {
 		windowsHide: true,
 		env: {
 			...process.env,
+			...(liveDownload && { NODE_OPTIONS: "" }),
 			SHOWBASE_PROFILE: join(root, "profile"),
 			SHOWBASE_PLATFORM_PORT: String(await freePort()),
 		},
@@ -112,7 +156,10 @@ await open(previous || current);
 async function command(cmd, value) {
 	error = undefined;
 	await new Promise((ok, fail) => {
-		const timer = setTimeout(() => fail(Error("Timed out: " + cmd)), 20000);
+		const timer = setTimeout(
+			() => fail(Error("Timed out: " + cmd)),
+			fromStore && cmd === "install" ? 30000 : 20000,
+		);
 		next = () => {
 			clearTimeout(timer);
 			ok();
@@ -131,6 +178,8 @@ try {
 		await assert.rejects(
 			access(join(previous || current, "packages", "lotomal", "index.js")),
 		);
+	}
+	if (external && !fromStore) {
 		const manifest = JSON.parse(
 			await readFile(
 				join(previous || current, "packages/manifest.json"),
@@ -146,11 +195,20 @@ try {
 		await assert.rejects(command("install", wrong), /целостност/);
 		assert.equal(state.installed, false);
 	}
-	if (fixtureArgs.length) assert.equal(state.catalog.find(row => row.id === "lotomal").status, "available");
-	await command("install", external && !fixtureArgs.length ? firstFile : undefined);
-	if (fixtureArgs.length) console.log("PASS tagged installed Host acquired its pinned module through install IPC using a local response fixture");
+	if (fromStore) {
+		assert.equal(state.installed, false);
+		assert.equal(
+			state.catalog.find((row) => row.id === "lotomal").status,
+			"available",
+		);
+	}
+	await command("install", external && !fromStore ? firstFile : undefined);
 	assert.equal(state.installed, true);
-	if (external && !previous) {
+	if (fromStore)
+		console.log(
+			`PASS install without a file: ${fixture ? "local response fixture" : "GitHub Releases"} ${game.externalPackage.releaseTag} ${game.externalPackage.filename} sha256=${game.externalPackage.sha256}`,
+		);
+	if (external && !previous && !fromStore) {
 		const installedDir = join(current, "dist/games/lotomal");
 		await close();
 		await rename(installedDir, installedDir + ".previous");
@@ -267,12 +325,21 @@ try {
 					"PASS ordinary installed Host: 0.1.0 → 0.1.1 → 0.1.0 → 0.1.1, same protected room, winner and 15 marks",
 				);
 			}
+			if (fromStore) {
+				await close();
+				await open(current);
+				await command("select", "lotomal");
+			}
 			await command("recover");
 			assert.ok(state.hasRoomPassword && state.code === code);
 			await player.reload();
 			await player
 				.getByRole("heading", { name: "Победитель: Player" })
 				.waitFor();
+			assert.equal(
+				await player.locator('table [aria-pressed="true"]').count(),
+				15,
+			);
 			await command("stop");
 			await command("start");
 			assert.notEqual(state.code, code);
@@ -330,7 +397,7 @@ try {
 	await command("stop");
 	await command("remove");
 	assert.equal(state.installed, false);
-	await command("install", external ? moduleFile : undefined);
+	await command("install", external && !fromStore ? moduleFile : undefined);
 	await command("recover");
 	assert.equal(state.code, code);
 	await command("stop");
