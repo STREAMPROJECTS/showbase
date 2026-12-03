@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -99,8 +99,8 @@ namespace Showbase
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(HostWindow.Paper);
-            int split = Width / 2;
+            g.Clear(HostWindow.Side);
+            int split = Width * 2 / 5;
             var art = new Rectangle(split, 0, Width - split, Height);
             if (Photo != null)
             {
@@ -112,7 +112,7 @@ namespace Showbase
             }
             else
             {
-                using (var brush = new SolidBrush(HostWindow.Lime))
+                using (var brush = new SolidBrush(HostWindow.Card))
                     g.FillRectangle(brush, art);
                 using (var pen = new Pen(HostWindow.Bg, Math.Max(4, Height / 16)))
                     for (int i = 0; i < 3; i++)
@@ -121,12 +121,12 @@ namespace Showbase
 
             int pad = Math.Max(12, Height / 9);
             var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
-            using (var small = new Font("Consolas", 10, FontStyle.Bold))
-            using (var title = new Font("Segoe UI", Math.Min(38, Math.Max(22, split / 13)), FontStyle.Bold))
+            using (var small = new Font("Segoe UI", 10))
+            using (var title = new Font("Segoe UI", Math.Min(22, Math.Max(16, split / 14)), FontStyle.Bold))
             {
-                TextRenderer.DrawText(g, category.ToUpperInvariant(), small, new Rectangle(pad, pad / 2, split - 2 * pad, Height / 5), HostWindow.Bg, flags);
-                TextRenderer.DrawText(g, gameTitle, title, new Rectangle(pad, Height / 4, split - pad, Height / 2), HostWindow.Bg, flags);
-                TextRenderer.DrawText(g, moduleVersion.Length == 0 ? "" : "v" + moduleVersion, small, new Rectangle(pad, Height * 3 / 4, split - pad, Height / 6), HostWindow.Bg, flags);
+                TextRenderer.DrawText(g, category, small, new Rectangle(pad, pad / 2, split - 2 * pad, Height / 5), HostWindow.Paper, flags);
+                TextRenderer.DrawText(g, gameTitle, title, new Rectangle(pad, Height / 4, split - pad, Height / 2), HostWindow.Paper, flags);
+                TextRenderer.DrawText(g, moduleVersion.Length == 0 ? "" : "v" + moduleVersion, small, new Rectangle(pad, Height * 3 / 4, split - pad, Height / 6), HostWindow.Paper, flags);
             }
         }
     }
@@ -173,7 +173,7 @@ namespace Showbase
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            int radius = Math.Min(Height - 1, Math.Max(8, Height / 2));
+            int radius = Math.Min(Height - 1, Math.Max(8, Height / 3));
             g.Clear(Parent == null ? HostWindow.Bg : Parent.BackColor);
             using (var path = new GraphicsPath())
             {
@@ -193,15 +193,24 @@ namespace Showbase
             var textRect = Rectangle.Inflate(rect, -6, -1);
             var align = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
             if (align == TextFormatFlags.Left)
-                textRect.X += Padding.Left;
+            {
+                int inset = Padding.Left;
+                if (Image != null)
+                {
+                    g.DrawImage(Image, inset, (Height - Image.Height)/2, Image.Width, Image.Height);
+                    inset += Image.Width + 6;
+                }
+                textRect.X += inset;
+                textRect.Width -= inset;
+            }
             TextRenderer.DrawText(g, Text, Font, textRect, Enabled ? ForeColor : SystemColors.GrayText, align | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
         }
     }
 
     class HostWindow : Form
     {
-        internal static readonly Color Bg = Color.FromArgb(23, 21, 27), Paper = Color.FromArgb(250, 245, 232), Lime = Color.FromArgb(214, 242, 75);
-        static readonly Color Side = Color.FromArgb(36, 33, 40), Card = Color.FromArgb(54, 49, 60), Ink = Paper, Muted = Color.FromArgb(195, 189, 198), Lilac = Color.FromArgb(199, 179, 255);
+        internal static readonly Color Bg = Color.FromArgb(17, 17, 19), Paper = Color.FromArgb(244, 244, 245), Lime = Color.FromArgb(198, 243, 107);
+        internal static readonly Color Side = Color.FromArgb(24, 24, 27), Card = Color.FromArgb(41, 41, 46), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
         readonly FlowLayoutPanel body = new FlowLayoutPanel(), nav = new FlowLayoutPanel(), shelf = new FlowLayoutPanel();
         readonly Panel rail = new Panel();
         readonly TextBox search = new TextBox();
@@ -214,7 +223,7 @@ namespace Showbase
         readonly List<Button> navigation = new List<Button>();
         readonly List<string> history = new List<string>
         {
-            "library"
+            "home"
         };
         int historyIndex, originGeneration;
         readonly float dpiScale;
@@ -276,8 +285,9 @@ namespace Showbase
 
         Process broker;
         Dictionary<string, object> state = new Dictionary<string, object>();
-        string tab = "library", lastState = "", notice = "";
+        string tab = "home", lastState = "", notice = "";
         bool busy = true, closing = false, acknowledged = false;
+        readonly Dictionary<string, Image> shelfArt = new Dictionary<string, Image>();
         readonly HashSet<string> entitlements = new HashSet<string>();
         bool acquired
         {
@@ -311,10 +321,10 @@ namespace Showbase
             var top = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = D(66),
+                Height = D(54),
                 WrapContents = false,
                 BackColor = Side,
-                Padding = new Padding(D(12), D(10), 0, 0),
+                Padding = new Padding(D(12), D(5), 0, 0),
                 AutoScroll = true
             };
             var brand = new PictureBox
@@ -326,18 +336,11 @@ namespace Showbase
                 Margin = new Padding(0, D(4), 0, 0)
             };
             top.Controls.Add(brand);
-            var logo = new Label
-            {
-                Text = "SHOWBASE",
-                AutoSize = false,
-                Width = D(116),
-                Height = D(40),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI", 13, FontStyle.Bold),
-                BackColor = Side,
-                ForeColor = Ink,
-                Margin = new Padding(0, D(2), D(8), 0)
-            };
+            var logo = Button("Showbase", 121, delegate { Jump("home"); });
+            logo.Font = new Font("Segoe UI", 12, FontStyle.Bold);
+            logo.Tag = "home";
+            logo.AccessibleName = "Showbase — главная";
+            navigation.Add(logo);
             top.Controls.Add(logo);
             back = Button("‹", 34, delegate
             {
@@ -376,7 +379,7 @@ namespace Showbase
                 Dock = DockStyle.Top,
                 Height = D(29),
                 ForeColor = Muted,
-                Font = new Font("Consolas", 10, FontStyle.Bold)
+                Font = new Font("Segoe UI", 10)
             };
             search.Name = "GameSearch";
             search.AccessibleName = "Поиск игр";
@@ -501,7 +504,7 @@ namespace Showbase
 
         void Navigation(string key, string label)
         {
-            var b = Button(label, label == "Библиотека" ? 117 : 96, delegate
+            var b = Button(label, label == "Библиотека" ? 107 : 83, delegate
             {
                 Jump(key);
             });
@@ -517,7 +520,7 @@ namespace Showbase
                 Text = label,
                 AccessibleName = label,
                 Width = D(width),
-                Height = D(39),
+                Height = D(36),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? Lime : Card,
                 ForeColor = primary ? Bg : Ink,
@@ -527,7 +530,7 @@ namespace Showbase
                 UseVisualStyleBackColor = false
             };
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(229, 255, 124) : Color.FromArgb(78, 71, 84);
+            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(212, 248, 143) : Color.FromArgb(59, 59, 66);
             b.Click += delegate
             {
                 try
@@ -569,7 +572,7 @@ namespace Showbase
 
         void Head(string title, string text)
         {
-            Line(title, 25, 48, Ink, true);
+            Line(title, 20, 40, Ink, true);
             if (text.Length != 0)
                 Line(text, 10, 30, Muted);
         }
@@ -586,6 +589,39 @@ namespace Showbase
                 }
 
             return null;
+        }
+
+        string CoverAsset(Dictionary<string, object> game)
+        {
+            var match = Regex.Match(FieldValue(game, "cover"), @"\A/art/([a-z0-9_-]+)\.webp\z");
+            return match.Success ? match.Groups[1].Value + ".jpg" : "";
+        }
+
+        Image ShelfImage(string asset)
+        {
+            Image thumbnail;
+            if (asset.Length == 0) return null;
+            if (!shelfArt.TryGetValue(asset, out thumbnail))
+            {
+                var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "art", asset);
+                if (File.Exists(path))
+                    using (var photo = Image.FromFile(path))
+                    {
+                        int side = Math.Min(photo.Width, photo.Height);
+                        thumbnail = new Bitmap(D(26), D(26));
+                        using (var graphics = Graphics.FromImage(thumbnail))
+                            graphics.DrawImage(photo, new Rectangle(0, 0, thumbnail.Width, thumbnail.Height),
+                                new Rectangle((photo.Width-side)/2, (photo.Height-side)/2, side, side), GraphicsUnit.Pixel);
+                    }
+                shelfArt[asset] = thumbnail;
+            }
+            return thumbnail;
+        }
+
+        void GameInfo(string id)
+        {
+            storeSelection = id;
+            Jump("game");
         }
 
         void Hero()
@@ -633,10 +669,12 @@ namespace Showbase
                         else if (id != Value("gameId"))
                             Send(new { cmd = "select", value = id });
                     });
+                    btn.Image = ShelfImage(CoverAsset(CatalogItem(id)));
                     btn.TextAlign = ContentAlignment.MiddleLeft;
                     btn.Padding = new Padding(D(12), 0, 0, 0);
-                    btn.Margin = new Padding(0, D(12), 0, 0);
+                    btn.Margin = new Padding(0, D(4), 0, 0);
                     btn.ForeColor = id == (tab == "store" && storeSelection != "" ? storeSelection : Value("gameId")) ? Lime : Ink;
+                    btn.BackColor = btn.ForeColor == Lime ? Card : Side;
                     btn.Enabled = id == Value("gameId") || FieldValue(game, "status") == "development" || FieldValue(game, "status") == "soon" || (!busy && !Flag("running"));
                     shelf.Controls.Add(btn);
                 }
@@ -682,11 +720,11 @@ namespace Showbase
                 switch (Value("mode"))
                 {
                     case "direct-only":
-                        return "Прямой WebRTC";
+                        return "Прямое соединение";
                     case "prefer-direct":
-                        return "WebRTC с резервом";
+                        return "Прямое соединение с резервом";
                     default:
-                        return "Защищённый relay";
+                        return "Через сервер Showbase";
                 }
             }
         }
@@ -781,12 +819,30 @@ namespace Showbase
             foreach (var item in navigation)
             {
                 bool on = (string)item.Tag == tab;
-                item.BackColor = on ? Paper : Side;
-                item.ForeColor = on ? Bg : Muted;
-                item.FlatAppearance.MouseOverBackColor = on ? Lime : Card;
+                item.BackColor = on ? Card : Side;
+                item.ForeColor = on ? Ink : Muted;
+                item.FlatAppearance.MouseOverBackColor = Card;
             }
 
-            if (tab == "library")
+            if (tab == "home")
+            {
+                Head("Главная", "");
+                if (!acknowledged)
+                    Line("Загружаем библиотеку…", 11, 34, Muted);
+                else
+                {
+                    Hero();
+                    Line(Flag("running") ? "Игра идёт" : Flag("recover") ? "Сохранённое лобби" : "Выбранная игра", 14, 34, Ink, true);
+                    Line(Value("summary"), 11, 64, Muted);
+                    if (Flag("running"))
+                        Row(Button("Управление лобби", 190, delegate { Jump("lobby"); }, true));
+                    else if (Flag("installed"))
+                        Row(Cmd(Flag("recover") ? "Продолжить лобби" : "Создать лобби", 190, Flag("recover") ? "recover" : "start", true, true));
+                    else
+                        Row(Button("Открыть магазин", 170, delegate { storeSelection = Value("gameId"); Jump("store"); }, true));
+                }
+            }
+            else if (tab == "library")
             {
                 Head("Библиотека", "");
                 Hero();
@@ -804,7 +860,7 @@ namespace Showbase
                     Line(Value("summary"), 11, 70, Muted);
                     var details = CatalogItem(Value("gameId"));
                     if (details != null)
-                        Line(FieldValue(details, "developer") + "    /    " + FieldValue(details, "players"), 11, 34, Lilac);
+                        Line(FieldValue(details, "developer") + "    /    " + FieldValue(details, "players"), 11, 34, DetailText);
                     Row(Button("Управление файлами", 190, delegate
                     {
                         storeSelection = Value("gameId");
@@ -820,16 +876,37 @@ namespace Showbase
                     }, true));
                 }
             }
+            else if (tab == "game")
+            {
+                var item = CatalogItem(storeSelection);
+                if (item == null)
+                    Head("Игра недоступна", "Обновите каталог в магазине.");
+                else
+                {
+                    var title = FieldValue(item, "title");
+                    var version = FieldValue(item, "version");
+                    body.Controls.Add(new ModuleArt(title, FieldValue(item, "category"), version, CoverAsset(item))
+                        { Width = Span, Height = D(174), AccessibleName = title });
+                    Head("Об игре", FieldValue(item, "tagline"));
+                    Line(FieldValue(item, "description"), 11, 72, Ink);
+                    Line(FieldValue(item, "developer") + "   /   " + FieldValue(item, "players"), 10, 32, Muted);
+                    bool selected = Value("gameId") == storeSelection;
+                    if (selected && Flag("installed"))
+                        Row(Button("Открыть библиотеку", 200, delegate { Jump("library"); }, true));
+                    else
+                        Row(Button("Открыть магазин", 176, delegate { Jump("store"); }));
+                }
+            }
             else if (tab == "store")
             {
                 Head("Магазин", "");
                 var listing = CatalogItem(storeSelection);
-                if (listing != null && FieldValue(listing, "status") != "available")
+                if (listing != null && (FieldValue(listing, "status") != "available" || FieldValue(listing,"id") != Value("gameId")))
                 {
                     var title = FieldValue(listing, "title");
-                    string art = FieldValue(listing, "id") == "lotomal" ? "lotomal.jpg" : FieldValue(listing, "id") == "wheel-show" ? "wheel.jpg" : "";
+                    string art = CoverAsset(listing);
                     body.Controls.Add(new ModuleArt(title, FieldValue(listing, "category"), "", art) { Width = Span, Height = D(164), AccessibleName = title });
-                    Line(FieldValue(listing, "status") == "development" ? "В разработке" : "Скоро", 14, 38, Lilac, true);
+                    Line(FieldValue(listing, "status") == "available" ? "Доступно" : FieldValue(listing, "status") == "development" ? "В разработке" : "Скоро", 14, 38, DetailText, true);
                     Line(FieldValue(listing, "description"), 11, 78, Ink);
                     if (Value("gameId") == "lotomal" && FieldValue(listing, "id") == "lotomal" && !Flag("running"))
                     {
@@ -905,9 +982,9 @@ namespace Showbase
                 }
                 else
                 {
-                    Line(Flag("online") ? "●  На связи с relay" : "●  Локальное управление", 11, 27, Lime, true);
-                    Line("КОД КОМНАТЫ", 10, 24, Muted, true);
-                    Line(showRoomCode ? Value("code") : "•••• ••••", 27, 48, Lilac, true);
+                    Line(Flag("online") ? "Участники могут подключиться" : "Доступно локальное управление", 11, 27, Lime, true);
+                    Line("Код комнаты", 10, 24, Muted, true);
+                    Line(showRoomCode ? Value("code") : "•••• ••••", 27, 48, DetailText, true);
                     Row(Button(showRoomCode ? "Скрыть код" : "Показать код", 135, delegate
                     {
                         showRoomCode = !showRoomCode;
@@ -958,7 +1035,7 @@ namespace Showbase
                         {
                             Open(new Uri(new Uri(PublicSite), "/#profile").AbsoluteUri);
                         }));
-                    Line(Mode + "   ·   Ревизия " + Value("revision"), 11, 32, Muted);
+                    Line("Подключение: " + Mode, 11, 32, Muted);
                     Row(Link("Управление игрой", "local_owner", true, 184, true), Link("Открыть как игрок", "player", true, 169));
                     Line(Flag("guestOpen") ? "Приглашения" : "Одноразовые приглашения · 5 минут", 15, 37, Ink, true);
                     Row(Link("Ссылка игрока", "player", false, 145), Link("Для зрителя", "spectator", false, 130), Link("Для оператора", "admin", false, 142));
@@ -1003,7 +1080,7 @@ namespace Showbase
                     Margin = new Padding(0, 2, 0, 8),
                     Enabled = !Flag("running") && !busy
                 };
-                select.Items.AddRange(new string[] { "Защищённый relay", "Прямой WebRTC без резерва", "WebRTC с резервным relay" });
+                select.Items.AddRange(new string[] { "Через сервер Showbase", "Прямой WebRTC без резерва", "WebRTC с резервным relay" });
                 select.SelectedIndex = Value("mode") == "prefer-direct" ? 2 : Value("mode") == "direct-only" ? 1 : 0;
                 select.SelectionChangeCommitted += delegate
                 {
@@ -1068,7 +1145,7 @@ namespace Showbase
                 }
                 Line("Showbase Host", 18, 43, Ink, true);
                 Line("Установлена версия " + Updates.Current, 12, 33, Muted);
-                Line(updating ? updateStatus : "Активных загрузок нет", 14, 44, Lilac, true);
+                Line(updating ? updateStatus : "Активных загрузок нет", 14, 44, DetailText, true);
                 var updateButton = Button("Проверить обновления", 185, async delegate
                 {
                     try
@@ -1135,6 +1212,12 @@ namespace Showbase
                 Account();
             }
 
+            if ((tab == "library" || tab == "store") && acknowledged)
+            {
+                var id = tab == "store" && storeSelection.Length > 0 ? storeSelection : Value("gameId");
+                if (CatalogItem(id) != null)
+                    Row(Button("Страница игры", 155, delegate { GameInfo(id); }));
+            }
             if (busy && tab != "account" && tab != "streams")
                 Line("Выполняется…", 10, 28, Muted);
             if (notice != "")
@@ -1743,9 +1826,9 @@ namespace Showbase
             }
 
             if (streamStatus != "ok")
-                Line("Не удалось проверить эфиры", 17, 65, Lilac, true);
+                Line("Не удалось проверить эфиры", 17, 65, DetailText, true);
             else if (streams.Length == 0)
-                Line("Сейчас никто не в эфире", 17, 65, Lilac, true);
+                Line("Сейчас никто не в эфире", 17, 65, DetailText, true);
             else
             {
                 StreamGroup(true, "Ведут открытую игру");
@@ -1774,7 +1857,7 @@ namespace Showbase
                 StreamImage(media, FieldValue(row, "avatar"), 64, 64);
                 if (media.Controls.Count == 0)
                     media.Dispose();
-                Line(FieldValue(row, "name"), 14, 32, Lilac, true);
+                Line(FieldValue(row, "name"), 14, 32, DetailText, true);
                 Line(FieldValue(row, "title"), 17, 46, Ink, true);
                 string game = FieldValue(row, "gameId");
                 Line(FieldValue(row, "viewers") + " зрителей   /   " + FieldValue(row, "language").ToUpperInvariant() + "   /   " + (game.Length == 0 ? "Showbase открыт" : game == Value("gameId") ? Value("gameTitle") : game), 11, 32, Muted);
@@ -2242,6 +2325,7 @@ namespace Showbase
             tray.Dispose();
             http.Dispose();
             images.Dispose();
+            foreach (var thumbnail in shelfArt.Values) if (thumbnail != null) thumbnail.Dispose();
             if (broker != null && !broker.HasExited)
             {
                 try
