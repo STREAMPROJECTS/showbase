@@ -36,11 +36,11 @@ export const catalog = gameSchema.array().parse([
 		title: "Lotomal",
 		tagline: "Числа, карточки и живой ведущий.",
 		description:
-			"Планируемый модуль для очных и онлайн-игр с карточками. Версия для Showbase готовится отдельно от действующего Lotomal. Установка станет доступна после проверки публичной сети и игрового процесса.",
+			"Настольное лото с живым ведущим. Установите модуль в Showbase Host, чтобы проводить локальные раунды с карточками, ручным вводом чисел и экраном для OBS. Публичные комнаты проходят закрытую проверку.",
 		status: "development",
 		free: false,
 		category: "Лото",
-		version: "",
+		version: "0.1.1",
 		cover: "/art/lotomal.webp",
 		developer: "Showbase",
 		players: "Игроки и зрители",
