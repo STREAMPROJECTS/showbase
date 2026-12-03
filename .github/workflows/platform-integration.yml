@@ -1,0 +1,34 @@
+name: Platform database integration
+on:
+  push:
+    branches: [main, codex/product-integration, codex/field-verification]
+    paths: &platform_paths
+      - '.github/workflows/platform-integration.yml'
+      - 'apps/platform/**'
+      - 'tests/platform-supabase.mjs'
+      - 'tests/fixtures/platform-directory.mjs'
+      - 'tests/fixtures/twitch-directory.mjs'
+  pull_request:
+    paths: *platform_paths
+permissions:
+  contents: read
+jobs:
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.13.1'
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Prepare the images used by the isolated database fixture
+        run: |
+          for image in node:24-alpine postgres:17 supabase/gotrue:v2.199.0 postgrest/postgrest:v14.18; do
+            docker pull "$image"
+          done
+      - run: node tests/platform-supabase.mjs

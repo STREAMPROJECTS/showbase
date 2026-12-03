@@ -1,5 +1,71 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
+import { TwitchFlow } from "../../dist/apps/platform/twitch-flow.js";
+import { TwitchDirectory } from "../../dist/apps/platform/twitch-streams.js";
+
+// GoTrue, PostgREST, leases and the shared cache are real in this local fixture.
+// Only the external Twitch responses are controlled here.
+async function checkLiveTransitions({ sql, adapter, key, account, devices }) {
+	let onAir = true;
+	const directory = new TwitchDirectory(
+		"local-client",
+		"fixture",
+		new TwitchFlow("https://showbase.test", key),
+		(name, body) => adapter.directoryRpc(name, body, key),
+		async (address) => {
+			const url = new URL(address);
+			if (url.href === "https://id.twitch.tv/oauth2/token")
+				return Response.json({
+					access_token: "fixture-token",
+					expires_in: 3600,
+				});
+			if (url.href === "https://id.twitch.tv/oauth2/validate")
+				return Response.json({ client_id: "local-client", expires_in: 3600 });
+			assert.equal(
+				url.origin + url.pathname,
+				"https://api.twitch.tv/helix/streams",
+			);
+			assert.ok(url.searchParams.getAll("user_id").includes("12345"));
+			const stream = {
+				user_id: "12345",
+				user_login: "fixture",
+				user_name: "Fixture",
+				type: "live",
+				title: "Fixture show",
+				viewer_count: 1,
+				language: "ru",
+				thumbnail_url: "",
+			};
+			return Response.json({ data: onAir ? [stream] : [] });
+		},
+	);
+	const refresh = async () => {
+		sql(
+			"update public.sb_twitch_cache set fresh_until=now()-interval '1 second'",
+		);
+		return directory.get("12345");
+	};
+	const live = await refresh();
+	assert.equal(live.profile?.twitchLive, true);
+	assert.equal(live.profile?.hostOnline, true);
+	assert.equal(live.streams.length, 1);
+	onAir = false;
+	const ended = await refresh();
+	assert.equal(ended.profile?.twitchLive, false);
+	assert.equal(ended.profile?.hostOnline, true);
+	assert.deepEqual(ended.streams, []);
+	onAir = true;
+	assert.equal((await refresh()).streams.length, 1);
+	for (const device of devices)
+		await adapter.hostPresence(device, false, account);
+	const closed = await directory.get("12345");
+	assert.equal(closed.status, "ok");
+	assert.equal(closed.profile, undefined);
+	assert.deepEqual(closed.streams, []);
+	console.log(
+		"PASS local directory: stream ended with Host still online; Host withdrawal hides a cached live stream and its public room",
+	);
+}
 
 export async function twitchDatabaseScenario({
 	sql,
@@ -83,6 +149,13 @@ export async function twitchDatabaseScenario({
 		(await read()).channels.find((c) => c.id === "12345").roomCode,
 		"AAAA1111",
 	);
+	await checkLiveTransitions({
+		sql,
+		adapter,
+		key,
+		account: a,
+		devices: keys.slice(0, 2),
+	});
 	await adapter.discovery(false, a);
 	assert.deepEqual(
 		(await read()).channels.map((c) => c.id),
