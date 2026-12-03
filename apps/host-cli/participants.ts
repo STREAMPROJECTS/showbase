@@ -39,10 +39,13 @@ export class Participants<S, P> {
 	kick(id: string) {
 		const peer = this.sessions.get(id);
 		const entry = peer && this.peers.get(peer);
+		const revision = this.room.game.rosterRoles && this.room.revision;
 		if (!peer || !entry || !this.room.removeGuest(id)) return false;
 		this.peers.delete(peer);
 		this.sessions.delete(id);
 		entry.client.drop("FORBIDDEN");
+		if (revision !== undefined && revision !== this.room.revision)
+			this.broadcast();
 		return true;
 	}
 	detach(peer: string) {
@@ -53,6 +56,20 @@ export class Participants<S, P> {
 		}
 		this.peers.delete(peer);
 	}
+	admit(req: Join, audience: "local" | "relay" = "relay") {
+		const revision = this.room.game.rosterRoles && this.room.revision;
+		const actor = this.room.attach(req, audience);
+		if (revision !== undefined && revision !== this.room.revision)
+			this.broadcast();
+		return actor;
+	}
+	private broadcast() {
+		for (const p of this.peers.values()) {
+			const next = this.room.snapshot(p.actor, p.page);
+			p.client.deliver(p.previous ? update(p.previous, next) : next);
+			if (p.previous) p.previous = next;
+		}
+	}
 	attach(
 		peer: string,
 		req: Join,
@@ -60,7 +77,7 @@ export class Participants<S, P> {
 		audience: "local" | "relay" = "relay",
 	) {
 		try {
-			const actor = this.room.attach(req, audience);
+			const actor = this.admit(req, audience);
 			const snapshot = this.room.snapshot(actor);
 			const old = this.sessions.get(actor.id);
 			if (old && old !== peer) {
@@ -114,12 +131,7 @@ export class Participants<S, P> {
 				id: action.id,
 				revision: result.revision,
 			});
-			if (result.changed)
-				for (const p of this.peers.values()) {
-					const next = this.room.snapshot(p.actor, p.page);
-					p.client.deliver(p.previous ? update(p.previous, next) : next);
-					if (p.previous) p.previous = next;
-				}
+			if (result.changed) this.broadcast();
 		} catch (e) {
 			client.deliver({
 				v: 1,

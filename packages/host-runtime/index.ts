@@ -138,6 +138,19 @@ export class Room<S, P> {
 		});
 		return token;
 	}
+	get revision() {
+		return Number(
+			this.db.prepare("SELECT revision FROM room WHERE id=1").get()?.revision,
+		);
+	}
+	private rosterChanged(role: Role, displaced?: Role) {
+		const roles = this.game.rosterRoles;
+		if (
+			roles &&
+			(roles.includes(role) || (displaced && roles.includes(displaced)))
+		)
+			this.db.exec("UPDATE room SET revision=revision+1 WHERE id=1");
+	}
 	attach(input: Join, audience: "local" | "relay" = "relay"): Actor<P> {
 		const req = parse(join, input);
 		if (req.room !== this.code) reject("ROOM_NOT_FOUND");
@@ -168,7 +181,7 @@ export class Room<S, P> {
 						.prepare("DELETE FROM archived_sessions WHERE session=?")
 						.run(String(prior.id)).changes
 				)
-					this.reserveSlot(req.role, false);
+					this.rosterChanged(req.role, this.reserveSlot(req.role, false));
 				this.db
 					.prepare("DELETE FROM departures WHERE session=?")
 					.run(String(prior.id));
@@ -212,7 +225,7 @@ export class Room<S, P> {
 						reject("FORBIDDEN");
 				}
 			}
-			this.reserveSlot(req.role, true);
+			const displaced = this.reserveSlot(req.role, true);
 			if (this.game.admit) {
 				const counts = this.db
 					.prepare(
@@ -250,20 +263,22 @@ export class Room<S, P> {
 				this.db
 					.prepare("INSERT INTO local_profiles VALUES(?,?)")
 					.run(actor.id, hash(req.localProfile));
+			this.rosterChanged(req.role, displaced);
 			return actor;
 		});
 	}
 	removeGuest(id: string) {
 		return this.transaction(() => {
-			if (
-				!this.db
-					.prepare(
-						"SELECT 1 FROM sessions WHERE id=? AND role IN ('player','spectator')",
-					)
-					.get(id)
-			)
-				return false;
-			this.db.prepare("INSERT OR IGNORE INTO removed_guests VALUES(?)").run(id);
+			const guest = this.db
+				.prepare(
+					"SELECT role FROM sessions WHERE id=? AND role IN ('player','spectator')",
+				)
+				.get(id);
+			if (!guest) return false;
+			const removed = this.db
+				.prepare("INSERT OR IGNORE INTO removed_guests VALUES(?)")
+				.run(id);
+			if (removed.changes) this.rosterChanged(roles.parse(guest.role));
 			this.db
 				.prepare("INSERT OR IGNORE INTO archived_sessions VALUES(?)")
 				.run(id);
@@ -304,13 +319,14 @@ export class Room<S, P> {
 		if (count < capacity || (!creating && count === capacity)) return;
 		const expired = this.db
 			.prepare(
-				`SELECT id FROM sessions JOIN departures ON session=id WHERE ${seated} AND since <= ? ORDER BY since, id LIMIT 1`,
+				`SELECT id,role FROM sessions JOIN departures ON session=id WHERE ${seated} AND since <= ? ORDER BY since, id LIMIT 1`,
 			)
 			.get(...args, Date.now() - reconnectGrace);
 		if (!expired) reject("ROOM_FULL");
 		const id = String(expired.id);
 		this.db.prepare("DELETE FROM departures WHERE session=?").run(id);
 		this.db.prepare("INSERT INTO archived_sessions VALUES(?)").run(id);
+		return roles.parse(expired.role);
 	}
 	snapshot(actor: Actor<P>, page?: { name: string; cursor: number }) {
 		if (
@@ -324,7 +340,18 @@ export class Room<S, P> {
 			reject("FORBIDDEN");
 		const row = this.current();
 		const state = this.game.state.parse(JSON.parse(String(row.state)));
-		const view = { ...this.game.view(state, actor, page) };
+		const roles = this.game.rosterRoles;
+		const roster = roles?.length
+			? this.db
+					.prepare(
+						`SELECT id,name FROM sessions WHERE role IN (${roles.map(() => "?").join(",")})
+			AND id NOT IN (SELECT session FROM archived_sessions)
+			AND id NOT IN (SELECT session FROM removed_guests)`,
+					)
+					.all(...roles)
+					.map((row) => ({ id: String(row.id), name: String(row.name) }))
+			: undefined;
+		const view = { ...this.game.view(state, actor, page, roster) };
 		if (actor.role === "owner" && this.game.roundEvent)
 			view.recentRounds = this.db
 				.prepare(

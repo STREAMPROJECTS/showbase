@@ -28,6 +28,8 @@ for (const transport of ["protected", "direct-only"]) test(`Four Lotomal roles, 
 	}
 	const admin = await enter("admin"), player = await enter("player"),
 		spectator = await enter("spectator"), overlay = await enter("overlay");
+	await admin.getByText("player · 0/15",{exact:true}).waitFor();
+	await spectator.getByText("player · 0/15",{exact:true}).waitFor();
 	for(let i=1;i<=6;i++) {
 		await player.getByRole("textbox",{name:"Сообщение"}).fill("message-"+i);
 		await player.getByRole("button",{name:"Отправить"}).click();
@@ -58,11 +60,13 @@ for (const transport of ["protected", "direct-only"]) test(`Four Lotomal roles, 
 	const cell=()=>player.getByRole("table").getByRole("button",{name:n,exact:true});
 	await cell().click();
 	await player.locator('table [aria-pressed="true"]').waitFor();
+	await spectator.getByText("player · 1/15",{exact:true}).waitFor();
 	await player.reload();
 	await player.locator('table [aria-pressed="true"]').waitFor();
 	await spectator.getByText("Последний бочонок: "+n,{exact:true}).waitFor();
 	await overlay.getByText("Последний бочонок: "+n,{exact:true}).waitFor();
 	await admin.getByRole("button",{name:"Отменить выбранный номер"}).click();
 	await player.waitForFunction(()=>document.querySelector("table") && !document.querySelector('table [aria-pressed="true"]'));
+	await spectator.getByText("player · 0/15",{exact:true}).waitFor();
 	assert.deepEqual(errors,[]);
 });

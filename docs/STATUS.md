@@ -1,5 +1,9 @@
 # Showbase — состояние на 3 декабря 2026 года
 
+## 3 декабря · игровая ветка codex/host-gameplay
+
+От b38ac41 исправлен список Lotomal. Все игровые места видны до первой отметки, порядок после восстановления совпадает с исходником. Проверены страницы по десять участников и состав данных для пяти ролей. OBS получает только состояние розыгрыша. Локально прошли `pnpm lint`, `pnpm typecheck`, `pnpm test` (38), `pnpm run build:site`, `pnpm run network` (4) и `node --test tests/lotomal.e2e.mjs` (2). Обычный установщик собирается командой `pnpm run build:desktop`; в отдельном профиле сценарий `node scripts/lotomal-installed.mjs --external` проверяет импорт файла игры и восстановление закрытой комнаты. Полевой интернет и реальный OBS требуют отдельных испытаний. Следующий шаг — проверить поздний вход с обеих транспортных ветвей при уже начатом раунде.
+
 ## Кандидат Windows от 3 декабря
 
 [Черновик GitHub Release для сопровождающих](https://github.com/STREAMPROJECTS/showbase/releases/tag/untagged-ab14dd3807884656e0c4) собран из чистой ревизии `748bc14e4d15145b41d18ba9d759fa7040a0b5ec`. [Windows CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47106501873) прошёл. После повторного скачивания сверены SHA-256 всех трёх файлов.

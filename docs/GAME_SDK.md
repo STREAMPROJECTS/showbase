@@ -108,6 +108,8 @@ Later CLI commands (proposed names, not implemented): `showbase init`, `showbase
 
 Adding Wheel Show after Lotomal should require new module files and normal catalog registration, not game-specific branches in relay, auth, runtime, launcher or web join flow. If a reusable primitive is missing, add a game-agnostic SDK capability with tests and ADR. Core should not import card number ranges, wheel sectors, words, scoring rules or mafia roles. Cross-game test: two modules use same create/join/reconnect/overlay flow and separate state without leakage. When SDK changes break existing module tests, implement compatibility or explicit migration; never silently break running rooms.
 
+Модуль может указать `rosterRoles`. Четвёртый аргумент `view` тогда содержит локальные ID и имена допущенных сессий этих ролей. Игра сама выбирает поля публичной проекции. [Решение о списке участников](adr/0018-room-roster.md)
+
 ## Локальные модули Alpha 0.4
 
 Из корня проекта запустите `node scripts/new-game.mjs example-game`. Команда создаёт `games/example-game/index.ts` и `ui.ts` на базе работающего «Счётчика». Экспорт правил — `game`, браузерного представления — `renderGame`. Существующий каталог защищён от перезаписи. `pnpm build` проверяет созданный модуль. Шаблон предназначен для доверенной локальной разработки. Для встраивания в Host нужны явная регистрация фиксированного загрузчика и версии браузерного представления, запись списка публичных файлов и манифест пакета с контрольными суммами. Пакет стороннего разработчика не получает автоматического исполнения.

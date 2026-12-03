@@ -186,37 +186,59 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 				draws: after.drawn.length,
 			};
 	},
-	pages: { chat: ["owner", "admin", "spectator", "player"] },
-	view(s, actor, page) {
-		const messages = page?.cursor
-			? s.chat.filter((m) => m.id < page.cursor)
-			: s.chat;
+	rosterRoles: players,
+	pages: {
+		chat: ["owner", "admin", "spectator", "player"],
+		leaders: ["owner", "admin", "spectator", "player"],
+	},
+	view(s, actor, page, roster = []) {
+		if (actor.role === "overlay")
+			return { phase: s.phase, round: s.round, drawn: s.drawn };
+		const messages =
+			page?.name === "chat" && page.cursor
+				? s.chat.filter((m) => m.id < page.cursor)
+				: s.chat;
 		const chat = messages.slice(-4);
-		const leaders = Object.entries(s.players)
-			.map(([id, p]) => ({
-				name: p.name,
-				progress: p.marked.length,
-				rank: s.finishers.indexOf(id) + 1,
-			}))
-			.sort(
-				(a, b) =>
-					(a.rank || Infinity) - (b.rank || Infinity) ||
-					b.progress - a.progress,
-			);
+		const names = new Map(roster.map(({ id, name }) => [id, name]));
+		const ranks = new Map(s.finishers.map((id, i) => [id, i + 1]));
+		for (const id of s.finishers) {
+			const player = s.players[id];
+			if (player && !names.has(id)) names.set(id, player.name);
+		}
+		const leaders = Array.from(names, ([id, name]) => ({
+			id,
+			name,
+			progress: s.players[id]?.marked.length ?? 0,
+			rank: ranks.get(id) ?? 0,
+		})).sort(
+			(a, b) =>
+				(a.rank || Infinity) - (b.rank || Infinity) ||
+				b.progress - a.progress ||
+				a.id.localeCompare(b.id),
+		);
+		const pageSize = 10;
+		const lastOffset = Math.max(
+			0,
+			Math.floor((leaders.length - 1) / pageSize) * pageSize,
+		);
+		const offset =
+			page?.name === "leaders"
+				? Math.min(lastOffset, Math.floor(page.cursor / pageSize) * pageSize)
+				: 0;
 		const view = {
 			settings: s.settings,
-			...(actor.role === "overlay"
-				? {}
-				: {
-						chat,
-						chatBefore: messages.length > chat.length ? chat[0]?.id : 0,
-						chatHistory: Boolean(page?.cursor),
-					}),
+			chat,
+			chatBefore: messages.length > chat.length ? chat[0]?.id : 0,
+			chatHistory: page?.name === "chat" && Boolean(page.cursor),
 			phase: s.phase,
 			round: s.round,
 			drawn: s.drawn,
 			winner: s.players[s.finishers[0] ?? ""]?.name ?? null,
-			leaders: leaders.slice(0, 10),
+			leaders: leaders
+				.slice(offset, offset + pageSize)
+				.map(({ name, progress, rank }) => ({ name, progress, rank })),
+			leadersOffset: offset,
+			leadersTotal: leaders.length,
 		};
 		if (!actor.privateData || !s.round) return view;
 		return {
