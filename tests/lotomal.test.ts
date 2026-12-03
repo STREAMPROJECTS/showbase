@@ -253,6 +253,12 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		room.apply(owner, cmd("start_game"));
 		expect(() => room.attach(request("player"))).toThrow("ROUND_STARTED");
 		const original = room.snapshot(player).view.card as (number | null)[][];
+		const project = room.prepareSnapshots();
+		for (const actor of [player, owner, second, admin, spectator, overlay])
+			expect(project(actor)).toEqual(room.snapshot(actor));
+		expect(() => project(overlay, { name: "leaders", cursor: 0 })).toThrow(
+			"FORBIDDEN",
+		);
 		const numbers = original.flat().filter((n) => n !== null);
 		const secondNums = (room.snapshot(second).view.card as (number | null)[][])
 			.flat()

@@ -45,6 +45,58 @@ const state = z.strictObject({
 	points: z.record(z.uuid(), z.number().int().nonnegative()),
 });
 type State = z.infer<typeof state>;
+type Roster = NonNullable<
+	Parameters<GameModule<State, string | null>["view"]>[3]
+>;
+type Leader = {
+	name: string;
+	progress: number;
+	rank: number;
+	online?: boolean;
+};
+const rankings = new WeakMap<
+	Roster,
+	{ state: Readonly<State>; rows: Leader[] }
+>();
+function leaderboard(s: Readonly<State>, roster: Roster): Leader[] {
+	const cached = rankings.get(roster);
+	if (cached?.state === s) return cached.rows;
+	const seats = new Map(
+		roster.map((seat) => [
+			seat.id,
+			{ ...seat, progress: s.players[seat.id]?.marked.length ?? 0 },
+		]),
+	);
+	const ranks = new Map(s.finishers.map((id, i) => [id, i + 1]));
+	for (const id of s.finishers) {
+		const player = s.players[id];
+		if (player && !seats.has(id))
+			seats.set(id, { id, name: player.name, online: false, progress: 15 });
+	}
+	const leaders = Array.from(
+		seats.values(),
+		({ id, name, online, progress }) => ({
+			id,
+			name,
+			...(online !== undefined && { online }),
+			progress,
+			rank: ranks.get(id) ?? 0,
+		}),
+	).sort(
+		(a, b) =>
+			(a.rank || Infinity) - (b.rank || Infinity) ||
+			b.progress - a.progress ||
+			a.id.localeCompare(b.id),
+	);
+	const rows = leaders.map(({ name, progress, rank, online }) => ({
+		name,
+		progress,
+		rank,
+		...(online !== undefined && { online }),
+	}));
+	rankings.set(roster, { state: s, rows });
+	return rows;
+}
 const operators = ["owner", "admin"] as const;
 const players = ["player", "owner"] as const;
 export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
@@ -219,33 +271,7 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 				? s.chat.filter((m) => m.id < page.cursor)
 				: s.chat;
 		const chat = messages.slice(-4);
-		const seats = new Map(
-			roster.map((seat) => [
-				seat.id,
-				{ ...seat, progress: s.players[seat.id]?.marked.length ?? 0 },
-			]),
-		);
-		const ranks = new Map(s.finishers.map((id, i) => [id, i + 1]));
-		for (const id of s.finishers) {
-			const player = s.players[id];
-			if (player && !seats.has(id))
-				seats.set(id, { id, name: player.name, online: false, progress: 15 });
-		}
-		const leaders = Array.from(
-			seats.values(),
-			({ id, name, online, progress }) => ({
-				id,
-				name,
-				...(online !== undefined && { online }),
-				progress,
-				rank: ranks.get(id) ?? 0,
-			}),
-		).sort(
-			(a, b) =>
-				(a.rank || Infinity) - (b.rank || Infinity) ||
-				b.progress - a.progress ||
-				a.id.localeCompare(b.id),
-		);
+		const leaders = leaderboard(s, roster);
 		const pageSize = 10;
 		const lastOffset = Math.max(
 			0,
@@ -264,14 +290,7 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 			round: s.round,
 			drawn: s.drawn,
 			winner: s.players[s.finishers[0] ?? ""]?.name ?? null,
-			leaders: leaders
-				.slice(offset, offset + pageSize)
-				.map(({ name, progress, rank, online }) => ({
-					name,
-					progress,
-					rank,
-					...(online !== undefined && { online }),
-				})),
+			leaders: leaders.slice(offset, offset + pageSize),
 			leadersOffset: offset,
 			leadersTotal: leaders.length,
 		};

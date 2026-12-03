@@ -339,15 +339,11 @@ export class Room<S, P> {
 		page?: { name: string; cursor: number },
 		connected?: { has(id: string): boolean },
 	) {
-		if (
-			page &&
-			!(
-				this.game.pages &&
-				Object.hasOwn(this.game.pages, page.name) &&
-				this.game.pages[page.name]?.includes(actor.role)
-			)
-		)
-			reject("FORBIDDEN");
+		return this.prepareSnapshots(connected)(actor, page);
+	}
+	// One synchronous broadcast can share its source revision and admitted roster.
+	// Each recipient still runs its own role/page projection with its own private data.
+	prepareSnapshots(connected?: { has(id: string): boolean }) {
 		const row = this.current();
 		const state = this.game.state.parse(JSON.parse(String(row.state)));
 		const roles = this.game.rosterRoles;
@@ -365,23 +361,34 @@ export class Room<S, P> {
 						...(connected && { online: connected.has(String(row.id)) }),
 					}))
 			: undefined;
-		const view = { ...this.game.view(state, actor, page, roster) };
-		if (actor.role === "owner" && this.game.roundEvent)
-			view.recentRounds = this.db
-				.prepare(
-					"SELECT round,started,finished,winner,draws,seats FROM round_log WHERE finished IS NOT NULL ORDER BY round DESC LIMIT 5",
+		return (actor: Actor<P>, page?: { name: string; cursor: number }) => {
+			if (
+				page &&
+				!(
+					this.game.pages &&
+					Object.hasOwn(this.game.pages, page.name) &&
+					this.game.pages[page.name]?.includes(actor.role)
 				)
-				.all();
-		return {
-			v: 1,
-			type: "snapshot",
-			room: this.code,
-			revision: Number(row.revision),
-			game: this.game.manifest.id,
-			gameVersion: this.game.manifest.version,
-			role: actor.role,
-			name: actor.name,
-			view,
+			)
+				reject("FORBIDDEN");
+			const view = { ...this.game.view(state, actor, page, roster) };
+			if (actor.role === "owner" && this.game.roundEvent)
+				view.recentRounds = this.db
+					.prepare(
+						"SELECT round,started,finished,winner,draws,seats FROM round_log WHERE finished IS NOT NULL ORDER BY round DESC LIMIT 5",
+					)
+					.all();
+			return {
+				v: 1,
+				type: "snapshot",
+				room: this.code,
+				revision: Number(row.revision),
+				game: this.game.manifest.id,
+				gameVersion: this.game.manifest.version,
+				role: actor.role,
+				name: actor.name,
+				view,
+			};
 		};
 	}
 	apply(actor: Actor<P>, input: Command) {
