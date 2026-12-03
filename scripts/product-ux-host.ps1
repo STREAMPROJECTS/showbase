@@ -1,4 +1,4 @@
-﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux")
+﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -183,8 +183,15 @@ try {
   Capture 1280 720 'host-home.png'
   Invoke-Button 'Магазин'
   Capture 1280 720 'host-store.png'
+  if ($LibraryInstall) {
+    Invoke-Button 'Библиотека'
+    Invoke-Button 'Lotomal'
+    if ((Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero) {throw 'Missing module release in library'}
+    Capture 1280 720 'host-module-release.png'
+    Invoke-Button 'Счётчик'
+  }
   if (!$render -or ((Find-Button 'Установить Счётчик') -ne [IntPtr]::Zero)) {Invoke-Button 'Установить Счётчик'}
-  elseif ((Find-Button 'В библиотеку') -eq [IntPtr]::Zero) {throw 'Expected the verified installed module'}
+  elseif ((Find-Button 'В библиотеку') -eq [IntPtr]::Zero -and (Find-Button 'Создать лобби') -eq [IntPtr]::Zero) {throw 'Expected the verified installed module'}
   Invoke-Button 'Библиотека'
   Capture 1280 720 'host-library-1280.png'
   Capture 1920 1080 'host-library-1920.png'

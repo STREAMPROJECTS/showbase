@@ -69,6 +69,7 @@ run(csc, [
 	`/out:${join(payload, "ShowbaseHost.exe")}`,
 	buildInfo,
 	resolve("apps/desktop/Host.cs"),
+	`/resource:${resolve("apps/desktop/assets/navigation.png")},navigation.png`,
 	resolve("apps/desktop/Updates.cs"),
 	`/resource:${resolve("apps/desktop/assets/release-public.xml")},release-public.xml`,
 ]);
