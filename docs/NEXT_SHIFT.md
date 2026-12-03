@@ -1,5 +1,18 @@
 # Рабочий журнал Showbase
 
+## Кандидат Windows от 3 декабря
+
+[Черновик GitHub Release для сопровождающих](https://github.com/STREAMPROJECTS/showbase/releases/tag/untagged-ab14dd3807884656e0c4) собран из чистой ревизии `748bc14e4d15145b41d18ba9d759fa7040a0b5ec`. [Windows CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47106501873) прошёл. После повторного скачивания сверены SHA-256 всех трёх файлов.
+
+| Файл | SHA-256 |
+| --- | --- |
+| Showbase-Alpha-Setup.exe | ba32ab78f4cf83892a5bc7360fad9686a0882b6d1e2bf7e19c50ebd38fb67bf5 |
+| lotomal-0.1.0.showbase | ee7adba00d2bfb0e31f555eed1a6a5c973416e8c9d2317c8fb37b489dc4f58c0 |
+| build-manifest.json | c042847d189ca15b1b21ce0d7e2782e79d87569f78b79471ccdb793f389b81d7 |
+
+Установка 0.2 → 0.3 → 0.2 на Windows сохранила комнату и счёт при каждом запуске через Chrome. Локальные GoTrue и PostgREST прошли проверки изоляции, отзыва устройства и согласия на каталог с тестовыми Twitch-идентичностями. Три прежние дизайн-концепции отклонены владельцем. Следующий визуальный срез начинается с отдельного Component Lab.
+
+
 3 декабря 2026. История локальной Alpha 0.4 до 0db3e1a отправлена в STREAMPROJECTS/showbase, настроен upstream. Аккаунт GitHub API — STREAMPROJECTS. В main e99a0dd, в preview 1be0546. Публичный выпуск v0.2.0 помечен prerelease. Сайт отвечает 200 и указывает на установщик этого тега (38 256 640 байт, SHA-256 26a90b3e6913b7f7f7cede8174311c0be3d7dcfce99de8658d223ba04466236b). Каталог отдаёт доступный Счётчик 0.1.0, Lotomal в разработке и анонс Wheel Show. Worker health — 200. Вход без учётных данных на Vercel preview — 302. Twitch config в production — 404, Supabase authorize — 302. Пользовательская OAuth-сессия остаётся непроверенной.
 
 GitHub принял также закрытый черновик lab-0db3e1a с ранее проверенным лабораторным EXE, десятью снимками и архивом подписанного кандидата 0.3. Внешний подписанный манифест 0.2 скачан и проверен по ключу Showbase; хеш загрузки совпал. Установка из скачанного EXE в отдельную папку завершилась успешно. Windows сообщала FileVersion 0.0.0.0 для установленного Host 0.2. В сборку нового клиента добавлена явная FileVersion. Новый build-manifest.json содержит версию, коммит, дату UTC, канал и состояние рабочей копии. В магазине он доступен через «О сборке», в Host — через «Настройки».
