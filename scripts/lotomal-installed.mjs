@@ -269,21 +269,51 @@ try {
 			await owner.goto(link);
 			await owner.locator("#nick").fill("Owner");
 			await owner.locator("#enter").click();
-			await owner
-				.getByRole("button", { name: "Начать раунд", exact: true })
-				.click();
+			async function joinRole(role, name) {
+				await command("link", role);
+				const page = await browser.newPage();
+				await page.goto(link);
+				if (role !== "local_overlay") {
+					await page.locator("#nick").fill(name);
+					await page.locator("#enter").click();
+				}
+				await page.locator("#game h1").waitFor();
+				return page;
+			}
+			const operator = fromStore ? await joinRole("admin", "Operator") : owner;
+			const reader = fromStore && await joinRole("spectator", "Viewer");
+			const overlay = fromStore && await joinRole("local_overlay", "OBS");
+			const other = fromStore && await joinRole("player", "Second");
+			await owner.getByRole("button", { name: "Начать раунд", exact: true }).click();
 			const cells = player.getByRole("table").getByRole("button");
 			await cells.first().waitFor();
+			if (fromStore) {
+				const otherCells = other.getByRole("table").getByRole("button");
+				await otherCells.first().waitFor();
+				assert.notDeepEqual(await cells.allTextContents(), await otherCells.allTextContents());
+				for (const page of [reader, overlay, operator]) assert.equal(await page.getByRole("table").count(), 0);
+				const wrong = await cells.first().textContent();
+				await operator.getByRole("spinbutton").fill(wrong);
+				await operator.getByRole("button", {name:"Объявить номер"}).click();
+				await overlay.getByText("Последний бочонок: " + wrong, {exact:true}).waitFor();
+				await cells.first().click();
+				await reader.getByText("Player · 1/15", {exact:true}).waitFor();
+				await operator.getByRole("button", {name:"Отменить выбранный номер"}).click();
+				await overlay.getByText("Бочонки ещё не объявлены", {exact:true}).waitFor();
+				await reader.getByText("Player · 0/15", {exact:true}).waitFor();
+				assert.equal(await player.locator('table [aria-pressed="true"]').count(), 0);
+				console.log("PASS five roles, distinct tickets and manual operator correction observed by player, spectator and overlay");
+			}
 			for (const number of await cells.allTextContents()) {
 				const expected = await player.locator("#revision").textContent();
-				await owner.waitForFunction(
+				await operator.waitForFunction(
 					(rev) => document.querySelector("#revision")?.textContent === rev,
 					expected,
 				);
 				// The manual operator stays below the normal per-participant command rate.
 				await new Promise((resolve) => setTimeout(resolve, 160));
-				await owner.getByRole("spinbutton").fill(number);
-				await owner.getByRole("button", { name: "Объявить номер" }).click();
+				await operator.getByRole("spinbutton").fill(number);
+				await operator.getByRole("button", { name: "Объявить номер" }).click();
 				await player
 					.getByRole("table")
 					.getByRole("button", { name: number, exact: true })
