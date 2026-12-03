@@ -48,6 +48,6 @@ export interface GameModule<S, P> {
 		state: Readonly<S>,
 		actor: Readonly<Actor<P>>,
 		page?: { name: string; cursor: number },
-		roster?: readonly { id: string; name: string }[],
+		roster?: readonly { id: string; name: string; online?: boolean }[],
 	): Record<string, unknown>;
 }

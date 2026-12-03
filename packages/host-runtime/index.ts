@@ -328,7 +328,11 @@ export class Room<S, P> {
 		this.db.prepare("INSERT INTO archived_sessions VALUES(?)").run(id);
 		return roles.parse(expired.role);
 	}
-	snapshot(actor: Actor<P>, page?: { name: string; cursor: number }) {
+	snapshot(
+		actor: Actor<P>,
+		page?: { name: string; cursor: number },
+		connected?: { has(id: string): boolean },
+	) {
 		if (
 			page &&
 			!(
@@ -349,7 +353,11 @@ export class Room<S, P> {
 			AND id NOT IN (SELECT session FROM removed_guests)`,
 					)
 					.all(...roles)
-					.map((row) => ({ id: String(row.id), name: String(row.name) }))
+					.map((row) => ({
+						id: String(row.id),
+						name: String(row.name),
+						...(connected && { online: connected.has(String(row.id)) }),
+					}))
 			: undefined;
 		const view = { ...this.game.view(state, actor, page, roster) };
 		if (actor.role === "owner" && this.game.roundEvent)

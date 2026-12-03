@@ -50,22 +50,32 @@ export class Participants<S, P> {
 	}
 	detach(peer: string) {
 		const entry = this.peers.get(peer);
+		this.peers.delete(peer);
 		if (entry && this.sessions.get(entry.actor.id) === peer) {
 			this.sessions.delete(entry.actor.id);
 			this.room.detach(entry.actor.id);
+			if (this.room.game.rosterRoles?.includes(entry.actor.role))
+				this.broadcast();
 		}
-		this.peers.delete(peer);
 	}
 	admit(req: Join, audience: "local" | "relay" = "relay") {
 		const revision = this.room.game.rosterRoles && this.room.revision;
 		const actor = this.room.attach(req, audience);
+		// Signaling may finish without ever opening a data channel.
+		if (!this.sessions.has(actor.id)) this.room.detach(actor.id);
 		if (revision !== undefined && revision !== this.room.revision)
 			this.broadcast();
 		return actor;
 	}
-	private broadcast() {
-		for (const p of this.peers.values()) {
-			const next = this.room.snapshot(p.actor, p.page);
+	private broadcast(except?: string) {
+		for (const [peer, p] of this.peers) {
+			if (peer === except) continue;
+			const next = this.room.snapshot(p.actor, p.page, this.sessions);
+			if (
+				p.previous?.revision === next.revision &&
+				JSON.stringify(p.previous.view) === JSON.stringify(next.view)
+			)
+				continue;
 			p.client.deliver(p.previous ? update(p.previous, next) : next);
 			if (p.previous) p.previous = next;
 		}
@@ -77,8 +87,8 @@ export class Participants<S, P> {
 		audience: "local" | "relay" = "relay",
 	) {
 		try {
-			const actor = this.admit(req, audience);
-			const snapshot = this.room.snapshot(actor);
+			const revision = this.room.game.rosterRoles && this.room.revision;
+			const actor = this.room.attach(req, audience);
 			const old = this.sessions.get(actor.id);
 			if (old && old !== peer) {
 				const replaced = this.peers.get(old);
@@ -86,6 +96,7 @@ export class Participants<S, P> {
 				replaced?.client.drop("REPLACED");
 			}
 			this.sessions.set(actor.id, peer);
+			const snapshot = this.room.snapshot(actor, undefined, this.sessions);
 			this.peers.set(peer, {
 				actor,
 				client,
@@ -94,6 +105,11 @@ export class Participants<S, P> {
 				previous: req.delta ? snapshot : undefined,
 			});
 			client.deliver(snapshot);
+			if (
+				(revision !== undefined && this.room.revision !== revision) ||
+				(!old && this.room.game.rosterRoles?.includes(actor.role))
+			)
+				this.broadcast(peer);
 		} catch (e) {
 			client.drop(errorCode(e));
 		}
@@ -118,7 +134,7 @@ export class Participants<S, P> {
 			if (action.type === "page") {
 				if (action.room !== this.room.code) reject("ROOM_NOT_FOUND");
 				const page = { name: action.name, cursor: action.cursor };
-				const snapshot = this.room.snapshot(entry.actor, page);
+				const snapshot = this.room.snapshot(entry.actor, page, this.sessions);
 				entry.page = page;
 				if (entry.previous) entry.previous = snapshot;
 				client.deliver(snapshot);
