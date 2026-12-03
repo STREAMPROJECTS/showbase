@@ -1,0 +1,3 @@
+# Рабочий журнал Showbase
+
+3 декабря 2026. История локальной Alpha 0.4 до 0db3e1a отправлена в STREAMPROJECTS/showbase, настроен upstream. Аккаунт GitHub API — STREAMPROJECTS. В main e99a0dd, в preview 1be0546. Публичный выпуск v0.2.0 помечен prerelease. Сайт отвечает 200 и указывает на установщик этого тега (38 256 640 байт, SHA-256 26a90b3e6913b7f7f7cede8174311c0be3d7dcfce99de8658d223ba04466236b). Каталог отдаёт доступный Счётчик 0.1.0, Lotomal в разработке и анонс Wheel Show. Worker health — 200. Вход без учётных данных на Vercel preview — 302. Twitch config в production — 404, Supabase authorize — 302. Пользовательская OAuth-сессия остаётся непроверенной.
