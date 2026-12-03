@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile, access } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { createInterface } from "node:readline";
 import { freePort } from "../tests/stand.mjs";
 
+const external=process.argv.includes("--external");
+const moduleFile=resolve("artifacts/lotomal-0.1.0.showbase");
 const root=await mkdtemp(resolve("dist/lotomal-install-"));
-execFileSync(resolve("artifacts/Showbase-lotomal-lab-Setup.exe"),["--verify-install"],{env:{...process.env,SHOWBASE_INSTALL_TEST_ROOT:root},timeout:60000,windowsHide:true});
-const scope=join(root,"lotomal-lab");
+execFileSync(resolve(external?"artifacts/Showbase-Alpha-Setup.exe":"artifacts/Showbase-lotomal-lab-Setup.exe"),["--verify-install"],{env:{...process.env,SHOWBASE_INSTALL_TEST_ROOT:root},timeout:60000,windowsHide:true});
+const scope=external?root:join(root,"lotomal-lab");
 const dirs=await readdir(scope,{withFileTypes:true});
 const build=dirs.find(d=>d.isDirectory() && /^\d+\.\d+\.\d+-/.test(d.name));
 assert.ok(build);
@@ -36,7 +38,16 @@ async function command(cmd,value) {
 try {
 	await command("select","lotomal");
 	assert.equal(state.gameId,"lotomal");
-	await command("install");
+	if (external) {
+		await assert.rejects(access(join(runtime,"packages","lotomal","index.js")));
+		await assert.rejects(command("install"),/файл/);
+		const wrong=join(root,"altered.showbase"), bytes=await readFile(moduleFile);
+		bytes[bytes.length-1]^=1;
+		await writeFile(wrong,bytes);
+		await assert.rejects(command("install",wrong),/целостност/);
+		assert.equal(state.installed,false);
+	}
+	await command("install",external?moduleFile:undefined);
 	assert.equal(state.installed,true);
 	await command("guests",false);
 	await command("start");
@@ -44,7 +55,7 @@ try {
 	const code=state.code;
 	await command("stop"); await command("recover"); assert.equal(state.code,code);
 	await command("stop"); await command("remove"); assert.equal(state.installed,false);
-	await command("install"); await command("recover"); assert.equal(state.code,code);
+	await command("install",external?moduleFile:undefined); await command("recover"); assert.equal(state.code,code);
 	await command("stop");
 	await command("remove");
 	await assert.rejects(command("public-pilot",true),/локальн/);

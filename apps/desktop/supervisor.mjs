@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
 	copyFileSync,
+	statSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -63,8 +64,23 @@ function roomDir(id) {
 function mayChange() {
 	if (host || relay) throw Error("Сначала остановите лобби");
 }
-function install() {
+function install(packageFile) {
 	mayChange();
+	let contents;
+	if (packageFile !== undefined) {
+		const expected = game.externalPackage;
+		if (!expected || typeof packageFile !== "string" || !/^[a-z]:[\\/]/i.test(packageFile) || !packageFile.endsWith(".showbase"))
+			throw Error("Выберите файл пакета Showbase на локальном диске");
+		const info = statSync(packageFile);
+		if (!info.isFile() || info.size !== expected.bytes || info.size > 1024 * 1024)
+			throw Error("Размер пакета не соответствует манифесту Host");
+		const bytes = readFileSync(packageFile);
+		if (createHash("sha256").update(bytes).digest("hex") !== expected.sha256)
+			throw Error("Нарушена целостность пакета");
+		contents = JSON.parse(bytes).files;
+	} else if (game.externalPackage && deployment.scope !== "lotomal-lab") {
+		throw Error("Выберите отдельный файл игры в магазине");
+	}
 	const parent = dirname(modulePath);
 	mkdirSync(parent, { recursive: true });
 	const old = `${modulePath}.previous`,
@@ -84,7 +100,8 @@ function install() {
 	try {
 		for (const f of game.files) {
 			const target = join(next, f.name);
-			copyFileSync(join(bundle, "packages", game.directory, f.name), target);
+			if (contents) writeFileSync(target, contents[f.name], {flag:"wx"});
+			else copyFileSync(join(bundle, "packages", game.directory, f.name), target);
 			if (hash(target) !== f.sha256) throw Error("Нарушена целостность пакета");
 		}
 		if (existsSync(modulePath)) renameSync(modulePath, old);
@@ -155,7 +172,7 @@ function readState() {
 	}
 	return {
 		installed: installed(),
-		publicPilot: host ? publicRoom : config.publicPilot === true,
+		publicPilot: host ? publicRoom : !game.externalPackage && config.publicPilot === true,
 		pairingId,
 		presenceDevice: key ? createHash("sha256").update(key).digest("hex") : "",
 		platformReady,
@@ -221,7 +238,7 @@ function envFor(dir) {
 		SHOWBASE_ALLOW_GUEST_CODES: allowGuests ? "yes" : "no",
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
 		SHOWBASE_GAME_ID: game.id,
-		SHOWBASE_EXPERIMENTAL_LOTOMAL: deployment.scope === "lotomal-lab" && !publicRoom ? "1" : "0",
+		SHOWBASE_EXPERIMENTAL_LOTOMAL: game.id === "lotomal" && !publicRoom ? "1" : "0",
 		SHOWBASE_TRANSPORT: config.mode,
 		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
 	};
@@ -345,9 +362,9 @@ async function start(recover) {
 	active = id;
 	publicRoom = recover
 		? saved.publicPilot === true
-		: config.publicPilot === true;
+		: !game.externalPackage && config.publicPilot === true;
 	allowGuests = recover ? saved.guests !== false : config.guests !== false;
-	if (publicRoom && deployment.scope === "lotomal-lab") throw Error("Публичные комнаты в локальной сборке отключены");
+	if (publicRoom && (deployment.scope === "lotomal-lab" || game.externalPackage)) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(recover ? saved.port : 4317);
 	const env = envFor(dir);
 	// The local device registry belongs to this desktop installation. Never send
@@ -438,7 +455,7 @@ async function action(m) {
 		case "state":
 			break;
 		case "install":
-			install();
+			install(m.value);
 			break;
 		case "remove":
 			remove();
@@ -462,7 +479,7 @@ async function action(m) {
 		case "public-pilot":
 			mayChange();
 			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
-			if (deployment.scope === "lotomal-lab" && m.value) throw Error("Эта сборка предназначена для локальных комнат");
+			if ((deployment.scope === "lotomal-lab" || game.externalPackage) && m.value) throw Error("Эта сборка предназначена для локальных комнат");
 			config.publicPilot = m.value;
 			atomic(prefs, config);
 			break;

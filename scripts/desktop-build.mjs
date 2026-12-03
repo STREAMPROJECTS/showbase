@@ -166,23 +166,31 @@ const modules = JSON.parse(
 	readFileSync("apps/desktop/first-party.json", "utf8"),
 );
 const lab = deployment.scope === "lotomal-lab";
-if (lab) modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", files:["index.js","card.js","ui.js"]});
+modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", files:["index.js","card.js","ui.js"]});
 for (const m of modules) {
 	const listing = catalog.find(
-		(row) => row.id === m.id && (row.status === "available" || (lab && m.id === "lotomal")),
+		(row) => row.id === m.id && (row.status === "available" || m.id === "lotomal"),
 	);
 	if (!listing)
 		throw Error("Playable module is missing from the available catalog");
 	Object.assign(m, {
-		version: lab && m.id === "lotomal" ? "0.1.0" : listing.version,
+		version: m.id === "lotomal" ? "0.1.0" : listing.version,
 		title: listing.title,
-		summary: lab && m.id === "lotomal" ? "Локальное испытание ручного розыгрыша и приватных карточек." : listing.description,
+		summary: m.id === "lotomal" ? "Локальное испытание ручного розыгрыша и приватных карточек." : listing.description,
 		category: listing.category,
 	});
 	copy(join("apps/desktop/assets", m.art), join(payload, "art", m.art));
+	if (m.id === "lotomal") {
+		const {lotomal} = await import("../dist/games/lotomal/index.js");
+		const files = Object.fromEntries(m.files.map(name => [name, readFileSync(join("dist/games",m.directory,name),"utf8")]));
+		const archive = Buffer.from(JSON.stringify({format:1,manifest:lotomal.manifest,files}));
+		const filename = "lotomal-" + lotomal.manifest.version + ".showbase";
+		writeFileSync(join(out,filename),archive);
+		m.externalPackage = {filename,bytes:archive.length,sha256:createHash("sha256").update(archive).digest("hex")};
+	}
 	m.files = m.files.map((name) => {
 		const src = join("dist", "games", m.directory, name);
-		copy(src, join(runtime, "packages", m.directory, name));
+		if (!m.externalPackage || lab) copy(src, join(runtime, "packages", m.directory, name));
 		return {
 			name,
 			sha256: createHash("sha256").update(readFileSync(src)).digest("hex"),

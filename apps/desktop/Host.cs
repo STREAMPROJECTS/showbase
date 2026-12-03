@@ -625,7 +625,7 @@ namespace Showbase
                         if (tab == "store")
                         {
                             storeSelection = id;
-                            if (FieldValue(game, "status") == "available" && id != Value("gameId"))
+                            if ((FieldValue(game, "status") == "available" || id == "lotomal") && !Flag("running") && id != Value("gameId"))
                                 Send(new { cmd = "select", value = id });
                             else
                                 Render();
@@ -831,6 +831,17 @@ namespace Showbase
                     body.Controls.Add(new ModuleArt(title, FieldValue(listing, "category"), "", art) { Width = Span, Height = D(164), AccessibleName = title });
                     Line(FieldValue(listing, "status") == "development" ? "В разработке" : "Скоро", 14, 38, Lilac, true);
                     Line(FieldValue(listing, "description"), 11, 78, Ink);
+                    if (Value("gameId") == "lotomal" && FieldValue(listing, "id") == "lotomal" && !Flag("running"))
+                    {
+                        if (Flag("installed"))
+                            Row(Button("В библиотеку", 165, delegate { Jump("library"); }), Cmd("Удалить модуль", 155, "remove", true));
+                        else
+                            Row(Button("Установить из файла", 205, delegate {
+                                using (var picker = new OpenFileDialog { Filter = "Пакет Showbase (*.showbase)|*.showbase", CheckFileExists = true })
+                                    if (picker.ShowDialog(this) == DialogResult.OK)
+                                        Send(new { cmd = "install", value = picker.FileName });
+                            }, true));
+                    }
                     Line(FieldValue(listing, "developer") + "   /   " + FieldValue(listing, "players"), 11, 37, Muted);
                 }
                 else
@@ -971,7 +982,7 @@ namespace Showbase
                 {
                     Text = "Публичный пилот Showbase",
                     Checked = Flag("publicPilot"),
-                    Enabled = !LotomalLab && !Flag("running") && !busy,
+                    Enabled = !LotomalLab && Value("gameId") != "lotomal" && !Flag("running") && !busy,
                     Width = Span,
                     Height = 34
                 };
