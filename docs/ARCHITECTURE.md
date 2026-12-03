@@ -1,10 +1,8 @@
-# Architecture — Showbase
+# Архитектура Showbase
 
-Публичная Alpha 0.2 использует Vercel для витрины и API аккаунтов, Supabase для каталога, аккаунтов и разрешений устройств, Cloudflare Workers и Durable Objects для signaling и разрешённого WSS-резерва. Авторитетное состояние каждой игры хранится на компьютере организатора. Развёртывание, ограничения пилота, подпись обновлений и порядок полевого испытания описаны в [ADR 0008](adr/0008-public-infrastructure.md).
+В публичной Alpha авторитет игры находится в Showbase Host на компьютере организатора. Vercel обслуживает витрину и короткие запросы платформы. Supabase хранит профили, права на игры и регистрации устройств. Cloudflare Worker и Durable Objects обеспечивают поиск соединений и разрешённый WSS-транспорт. [Границы публичной инфраструктуры](adr/0008-public-infrastructure.md)
 
-Status: initial design; validate by spikes. Non-negotiable invariants in AGENTS.md override provisional choices here. Record meaningful deviations as ADRs. Do not confuse host-first architecture with serverless or fully peer-to-peer.
-
-Alpha 0.3 добавляет единую учётную запись организатора через Supabase Auth и Twitch. Для включённой пользователем публикации каталог сверяет идентичность Twitch, свежий heartbeat Host и ответ Helix. Участники остаются гостями, приватные комнаты не раскрывают код через каталог. Контракты профиля, веб-входа, нативного handoff, привязки preview и допуска к инфраструктуре описаны в [ADR 0010](adr/0010-twitch-identity-discovery.md), [ADR 0011](adr/0011-native-library.md) и [ADR 0012](adr/0012-public-admission-and-release.md).
+Открытие игры и восстановление сессии используют одни роли и ревизии на WSS и WebRTC Data Channels. Для прямого подключения организатор даёт согласие. Локальное управление и OBS получают состояние у Host. Публичность стримера зависит от его согласия, свежего присутствия Host и данных Twitch Helix. Фактическая доступность провайдера и полевые результаты приведены в [статусе](STATUS.md). [Аккаунт Twitch](adr/0010-twitch-identity-discovery.md) · [Библиотека Host](adr/0011-native-library.md) · [Допуск и выпуск](adr/0012-public-admission-and-release.md)
 
 ## Обязательные границы реализации
 
