@@ -152,8 +152,19 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 			drawn: [],
 		});
 		expect(() => room.apply(second, cmd("clear_chat"))).toThrow("FORBIDDEN");
+		for (const guest of [player, second, admin, spectator, overlay]) {
+			expect(() =>
+				room.apply(guest, cmd("delete_chat_message", { id: 1 })),
+			).toThrow("FORBIDDEN");
+			expect(() => room.apply(guest, cmd("clear_chat"))).toThrow("FORBIDDEN");
+		}
 		room.apply(owner, cmd("delete_chat_message", { id: 1 }));
 		expect(room.snapshot(player).view.chat).toEqual([]);
+		room.apply(player, cmd("chat_message", { text: "До очистки" }));
+		room.apply(owner, cmd("clear_chat"));
+		expect(
+			room.snapshot(spectator, { name: "chat", cursor: 100 }).view.chat,
+		).toEqual([]);
 		room.apply(owner, cmd("start_game"));
 		expect(() => room.attach(request("player"))).toThrow("ROUND_STARTED");
 		const original = room.snapshot(player).view.card as (number | null)[][];
@@ -178,6 +189,30 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		);
 		room.apply(admin, cmd("draw_number", { number: n }));
 		room.apply(owner, cmd("draw_number", { number: n }));
+		const offCard = Array.from({ length: 90 }, (_, i) => i + 1).find(
+			(value) => !numbers.includes(value),
+		);
+		if (!offCard) throw Error("Missing off-card barrel");
+		room.apply(admin, cmd("draw_number", { number: offCard }));
+		const batch = cmd("mark_cell", {
+			cells: [String(n), n, numbers[1], offCard, 91],
+		});
+		room.apply(player, batch);
+		expect(room.snapshot(player).view.marked).toEqual([n]);
+		expect(room.apply(player, batch).changed).toBe(false);
+		expect(room.snapshot(second).view.marked).toEqual([]);
+		expect(() =>
+			room.apply(spectator, cmd("mark_cell", { cells: [] })),
+		).toThrow("FORBIDDEN");
+		expect(() =>
+			room.apply(player, cmd("mark_cell", { cells: Array(91).fill(n) })),
+		).toThrow("INVALID_PAYLOAD");
+		room.apply(player, cmd("mark_cell", { cell: String(n), marked: false }));
+		expect(room.snapshot(player).view.marked).toEqual([]);
+		room.apply(player, cmd("mark_cell", { cell: n }));
+		room.apply(player, cmd("mark_cell", { cells: [] }));
+		expect(room.snapshot(player).view.marked).toEqual([]);
+		room.apply(admin, cmd("undo_number", { number: offCard }));
 		room.apply(player, cmd("mark_cell", { number: n }));
 		expect(room.snapshot(player).view.drawn).toEqual([n]);
 		for (const actor of [owner, admin, player, second, spectator])
@@ -192,7 +227,7 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 			room.apply(owner, cmd("draw_number", { number }));
 		for (const number of numbers.slice(0, -1))
 			room.apply(player, cmd("mark_cell", { number }));
-		const win = cmd("mark_cell", { number: numbers.at(-1) });
+		const win = cmd("mark_cell", { cells: numbers });
 		room.apply(player, win);
 		expect(room.apply(player, win).changed).toBe(false);
 		for (const number of secondNums)

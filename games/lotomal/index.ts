@@ -7,10 +7,12 @@ const barrel = z.number().int().min(1).max(90);
 const empty = z.strictObject({});
 const pick = z.strictObject({ number: barrel });
 const undo = z.strictObject({ number: barrel.optional() });
-const mark = z.strictObject({
-	number: barrel,
-	marked: z.boolean().default(true),
-});
+const legacyNumber = z.union([z.number(), z.string().max(12)]);
+const mark = z.union([
+	z.strictObject({ number: barrel, marked: z.boolean().default(true) }),
+	z.strictObject({ cell: legacyNumber, marked: z.boolean().default(true) }),
+	z.strictObject({ cells: z.array(legacyNumber).max(90) }),
+]);
 const privateData = z
 	.string()
 	.regex(/^[a-f0-9]{32}$/)
@@ -141,16 +143,33 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 		}
 		if (kind !== "mark_cell" || !actor.privateData || !s.round)
 			return reject("INVALID_PHASE");
-		const { number, marked } = mark.parse(payload);
-		if (!ticket(actor.privateData, s.round).flat().includes(number))
-			return reject("NOT_ON_CARD");
-		if (marked && !s.drawn.includes(number)) return reject("NOT_DRAWN");
+		const input = mark.parse(payload);
+		const card = ticket(actor.privateData, s.round).flat();
 		const current = s.players[actor.id]?.marked ?? [];
-		if (current.includes(number) === marked) return s;
-		const next = marked
-			? [...current, number]
-			: current.filter((n) => n !== number);
-		const finish = next.length === 15 && !s.finishers.includes(actor.id);
+		let next: number[];
+		let completed: boolean;
+		if ("cells" in input) {
+			// Original clients add legal new marks before removing omitted ones.
+			const desired = new Set(input.cells.map(Number));
+			const additions = [...desired].filter(
+				(n) => card.includes(n) && s.drawn.includes(n) && !current.includes(n),
+			);
+			const withAdditions = [...current, ...additions];
+			completed = additions.length > 0 && withAdditions.length === 15;
+			next = withAdditions.filter((n) => desired.has(n));
+			if (!additions.length && next.length === current.length) return s;
+		} else {
+			const number = "cell" in input ? Number(input.cell) : input.number;
+			if (!barrel.safeParse(number).success) return reject("INVALID_PAYLOAD");
+			if (!card.includes(number)) return reject("NOT_ON_CARD");
+			if (input.marked && !s.drawn.includes(number)) return reject("NOT_DRAWN");
+			if (current.includes(number) === input.marked) return s;
+			next = input.marked
+				? [...current, number]
+				: current.filter((n) => n !== number);
+			completed = next.length === 15;
+		}
+		const finish = completed && !s.finishers.includes(actor.id);
 		const winner = finish && s.phase === "playing";
 		return {
 			...s,
