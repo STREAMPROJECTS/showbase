@@ -175,10 +175,19 @@ async function round(account, beforeRevoke) {
 		const revoked = once(final.client.ws, "close", {
 			signal: AbortSignal.timeout(30000),
 		});
-		await api("/api/device", { ...enrollment, revoke: true });
+		if (scenario === "--owners") {
+			await api("/api/devices", { device: enrollment.device });
+		} else {
+			await api("/api/device", { ...enrollment, revoke: true });
+		}
 		const [closeCode] = await revoked;
 		assert.equal(closeCode, 4003);
 		registration = undefined;
+		if (scenario === "--owners") {
+			const inventory = await api("/api/devices");
+			assert.ok(inventory.devices.every((d) => d.device !== enrollment.device));
+			console.log("PASS owner device API removed the revoked registration");
+		}
 		console.log(
 			`PASS public ${target} WSS, recovered score 1 at revision ${ack.revision}, duplicate ACK, revocation 4003`,
 		);
