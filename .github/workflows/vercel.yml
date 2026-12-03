@@ -49,7 +49,7 @@ jobs:
               ':(exclude)docs/FIELD_TEST.md' ':(exclude)docs/adr/**' ':(exclude)docs/product-ux/**' \
               ':(exclude)README.md' ':(exclude)docs/ARCHITECTURE.md' ':(exclude)docs/ACCEPTANCE.md' \
               ':(exclude)docs/ROADMAP.md' ':(exclude)docs/STATUS-ARCHIVE.md' \
-              ':(exclude).github/workflows/**' ':(exclude)tests/**'; then
+              ':(exclude)scripts/twitch-eventsub.mjs' ':(exclude).github/workflows/**' ':(exclude)tests/**'; then
               echo "Published product tree unchanged ($live_sha). Test, report or CI update only." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi

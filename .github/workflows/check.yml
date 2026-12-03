@@ -42,6 +42,7 @@ jobs:
           if (!$hostTask) { throw 'Installed client missing' }
           & ./scripts/desktop-handoff-test.ps1 -Executable $hostTask.FullName -ExpectedSite https://showbase-swart.vercel.app -ExpectedRelay wss://showbase-relay.showbase-streamprojects.workers.dev
       - run: pnpm run alpha:test
+      - run: node --test tests/twitch-eventsub-operator.mjs
       - run: pnpm run test:signaling
       - run: New-Item -ItemType Directory -Force test-results/turn-tools
       - run: go build -mod=readonly -o ../../../test-results/turn-tools/loopback-turn.exe .
