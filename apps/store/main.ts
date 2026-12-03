@@ -509,6 +509,7 @@ function render() {
 			authMessage,
 		);
 	} else if (path === "developers") page = developers();
+	else if (path === "settings") page = heading("О сборке") + `<p class="panel">${html(meta("showbase-build") || "Данные сборки недоступны")}</p><a class="textlink" href="/build-manifest.json">Манифест сборки</a>`;
 	else if (path === "download") page = download(meta("alpha-installer"));
 	else
 		page = empty(

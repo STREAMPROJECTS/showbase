@@ -1,3 +1,4 @@
+import { buildManifest } from "./build-manifest.mjs";
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { catalog } from "../dist/apps/platform/catalog.js";
@@ -19,7 +20,8 @@ export function releaseUrl(value) {
 		throw Error("Expected a tagged GitHub Releases installer URL");
 	return u.href;
 }
-export async function writePortal(out) {
+export async function writePortal(out, build = buildManifest(process.env.VERCEL_ENV === "production" ? "production" : process.env.VERCEL ? "preview" : "local")) {
+	await writeFile(join(out,"build-manifest.json"), JSON.stringify(build,null,2));
 	await rename(join(out, "index.html"), join(out, "play.html"));
 	await mkdir(join(out, "art"), { recursive: true });
 	await mkdir(join(out, "docs"), { recursive: true });
@@ -59,6 +61,6 @@ export async function writePortal(out) {
 		.join("");
 	await writeFile(
 		join(out, "index.html"),
-		page.replace("<!-- published-games -->", list),
+		page.replace("<!-- build-info -->", `<meta name="showbase-build" content="${build.version} · ${build.channel} · ${build.commit} · ${build.builtAt}${build.dirty ? " · рабочая копия" : ""}">`).replace("<!-- published-games -->", list),
 	);
 }

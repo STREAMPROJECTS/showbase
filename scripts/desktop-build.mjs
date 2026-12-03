@@ -1,3 +1,4 @@
+import { buildManifest } from "./build-manifest.mjs";
 import { desktopDeployment } from "../dist/apps/desktop/deployment.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -38,13 +39,15 @@ function run(command, args) {
 	if (p.error) throw p.error;
 	if (p.status !== 0) throw Error(`Build command failed: ${command}`);
 }
-const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+const build = buildManifest(deployment.scope === "lotomal-lab" ? "local" : deployment.scope ? "preview" : process.env.GITHUB_REF_TYPE === "tag" ? "release" : "candidate");
+const version = build.version;
+writeFileSync(join(payload,"build-manifest.json"),JSON.stringify(build,null,2));
 if (!/^\d+\.\d+\.\d+$/.test(version))
 	throw Error("Expected a numeric release version");
 const buildInfo = join(stage, "ReleaseInfo.cs");
 writeFileSync(
 	buildInfo,
-	`[assembly: System.Reflection.AssemblyVersion("${version}.0")]\nnamespace Showbase { internal static class ReleaseInfo { internal const string Version = "${version}"; internal const string Site = "${deployment.site}"; internal const string Scope = "${deployment.scope}"; } }\n`,
+	`[assembly: System.Reflection.AssemblyVersion("${version}.0")]\n[assembly: System.Reflection.AssemblyFileVersion("${version}.0")]\nnamespace Showbase { internal static class ReleaseInfo { internal const string Version = "${version}"; internal const string Build = "${build.channel} · ${build.commit} · ${build.builtAt}${build.dirty ? " · рабочая копия" : ""}"; internal const string Site = "${deployment.site}"; internal const string Scope = "${deployment.scope}"; } }\n`,
 );
 const base = [
 	"/r:System.Security.dll",

@@ -59,7 +59,7 @@ jobs:
             "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID" | \
             jq -e --arg org "$VERCEL_ORG_ID" --arg prj "$VERCEL_PROJECT_ID" '.accountId==$org and .id==$prj and .name=="showbase"' >/dev/null
           url=$(vercel deploy --yes --target=preview --scope showbase \
-            --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1)
+            --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1 --build-env "SHOWBASE_BUILD_SHA=$GITHUB_SHA")
           [[ "$url" =~ ^https://showbase-[a-z0-9]+-showbase\.vercel\.app$ ]]
           printf '%s\n' "$url"
           vercel curl "$url/" --scope showbase > "$RUNNER_TEMP/index.html"

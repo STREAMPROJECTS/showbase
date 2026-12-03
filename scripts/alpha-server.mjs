@@ -40,6 +40,7 @@ const installer = resolve(
 	download = "/download/Showbase-Alpha-Setup.exe";
 const types = {
 	".html": "text/html; charset=utf-8",
+	".json": "application/json; charset=utf-8",
 	".js": "text/javascript; charset=utf-8",
 	".css": "text/css; charset=utf-8",
 	".svg": "image/svg+xml",
@@ -52,6 +53,7 @@ for (const rel of await readdir(root, { recursive: true })) {
 	if (
 		relative(root, file).startsWith(`..${sep}`) ||
 		!types[extname(file)] ||
+		(extname(file) === ".json" && rel !== "build-manifest.json") ||
 		!(await stat(file)).isFile()
 	)
 		continue;

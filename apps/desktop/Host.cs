@@ -966,6 +966,7 @@ namespace Showbase
             else if (tab == "settings")
             {
                 Head("Настройки", "Подключение игроков и хранение комнат на компьютере.");
+                Line("Host " + ReleaseInfo.Version + " · " + ReleaseInfo.Build, 10, 42, Muted);
                 var publicPilot = new CheckBox
                 {
                     Text = "Публичный пилот Showbase",

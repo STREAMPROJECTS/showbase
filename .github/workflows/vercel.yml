@@ -27,7 +27,7 @@ jobs:
           latest=$(git ls-remote origin refs/heads/main | cut -f1)
           test -n "$latest"
           if [ "$(git rev-parse HEAD)" = "$latest" ]; then
-            vercel deploy --prod --yes --scope showbase
+            vercel deploy --prod --yes --scope showbase --build-env "SHOWBASE_BUILD_SHA=$latest"
           else
             echo "A newer commit is already on main."
           fi
