@@ -172,3 +172,6 @@ footer .brand { margin-right:auto; font-size:18px }
  footer { gap:12px } footer .brand { width:100% }
 }
 @media(prefers-reduced-motion:reduce) { .thumb img { transition:none } .game-card:hover .thumb img,.button:active { transform:none } }
+
+.channel-status { display:flex; align-items:center; gap:12px; margin:16px 0 }
+.channel-status img { border-radius:50% }
