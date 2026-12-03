@@ -1,4 +1,4 @@
-import { channelProfile, streamCards, streamFeed, type StreamFeed } from "./streams.js";
+import { channelProfile, publicChannel, streamCards, streamFeed, type PublicChannel, type StreamFeed } from "./streams.js";
 import {
 	auth,
 	confirmation,
@@ -372,12 +372,9 @@ let streamTimer: number | undefined;
 let streamRequestId = 0;
 let lastFeed: StreamFeed | undefined;
 let lastStreamMarkup = "";
-function displayFeed(feed: StreamFeed, gameId?: string) {
+function updateStreamsRegion(markup: string) {
  const target = byId("streams-list");
  if (!target) return;
- const markup = screen.startsWith("streamer/")
-  ? channelProfile(feed, screen.slice(9), games, player)
-  : streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100, screen === "streams", byId<HTMLInputElement>("stream-query")?.value);
  const active = document.activeElement;
  if (lastStreamMarkup !== markup) {
   const link = active instanceof HTMLAnchorElement && target.contains(active) ? active.getAttribute("href") : null;
@@ -391,19 +388,41 @@ function displayFeed(feed: StreamFeed, gameId?: string) {
  if (retryButton) retryButton.disabled = false;
  if (screen.startsWith("streamer/")) document.title = (target.querySelector("h1")?.textContent ?? "Профиль стримера") + " · Showbase";
 }
+function displayFeed(feed: StreamFeed, gameId?: string) {
+ updateStreamsRegion(streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100, screen === "streams", byId<HTMLInputElement>("stream-query")?.value));
+}
+async function loadChannel(key: string): Promise<PublicChannel | undefined> {
+ let channelId = key;
+ if (!/^[1-9][0-9]{0,21}$/.test(key)) {
+  const feed = await request(streamFeed, "streams");
+  if (feed.status !== "ok") throw Error("Каталог недоступен");
+  const found = feed.streams.find(s => s.login.toLowerCase() === key.toLowerCase());
+  if (!found || !/^[1-9][0-9]{0,21}$/.test(found.id)) return undefined;
+  channelId = found.id;
+ }
+ const data = await request(publicChannel, "streamer?id=" + encodeURIComponent(channelId));
+ if (data.profile.id !== channelId) throw Error("Некорректный ответ профиля");
+ return data.profile;
+}
 main.addEventListener("input", (event) => {
  if ((event.target as HTMLElement).id === "stream-query" && lastFeed) displayFeed(lastFeed);
 });
 async function loadStreams(id: number, gameId?: string) {
 	clearTimeout(streamTimer);
 	const serial = ++streamRequestId;
-	const feed = await request(streamFeed, "streams").catch(() => ({
-		status: "unavailable" as const,
-		streams: [],
-	}));
-	if (id !== epoch || serial !== streamRequestId) return;
-	lastFeed = feed;
-	displayFeed(feed, gameId);
+ if (screen.startsWith("streamer/")) {
+  let channel: PublicChannel | undefined;
+  let unavailable = false;
+  try { channel = await loadChannel(screen.slice(9)); }
+  catch (error) { unavailable = !(error instanceof ApiError && error.status === 404); }
+  if (id !== epoch || serial !== streamRequestId || document.hidden) return;
+  updateStreamsRegion(channelProfile(channel, unavailable, games, player));
+ } else {
+  const feed = await request(streamFeed, "streams").catch(() => ({ status: "unavailable" as const, streams: [] }));
+  if (id !== epoch || serial !== streamRequestId) return;
+  lastFeed = feed;
+  displayFeed(feed, gameId);
+ }
 	if (!document.hidden)
 		streamTimer = window.setTimeout(() => void loadStreams(id, gameId), 75000);
 }
@@ -819,7 +838,13 @@ window.addEventListener("hashchange", async () => {
 	window.scrollTo(0, 0);
 });
 document.addEventListener("visibilitychange", () => {
-	if (document.hidden) clearTimeout(streamTimer);
+	if (document.hidden) {
+  clearTimeout(streamTimer);
+  if (screen.startsWith("streamer/")) {
+   ++streamRequestId;
+   updateStreamsRegion('<p>Проверяем доступность профиля…</p>');
+  }
+ }
 	else if (byId("streams-list"))
 		void loadStreams(
 			epoch,

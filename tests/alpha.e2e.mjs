@@ -353,8 +353,24 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
  await p.getByLabel("Найти эфир").fill("несуществующий");
  await p.getByText("По этому запросу эфиры не найдены.").waitFor();
  await p.getByLabel("Найти эфир").fill("showbase");
+ let profileStatus = 200;
+ let twitchLive = true;
+ await p.route("**/api/streamer?id=42", r => r.fulfill({status:profileStatus, json: profileStatus === 200
+  ? {profile:{...fixture,hostOnline:true,twitchLive}} : {error:"unavailable"}}));
  await p.getByRole("link", {name:fixture.name}).click();
  await p.getByRole("heading", {level:1,name:fixture.name}).waitFor();
+ assert.equal(new URL(p.url()).hash,"#streamer/42");
+ twitchLive = false;
+ await p.reload();
+ await p.getByText("На Twitch сейчас нет эфира.").waitFor();
+ assert.equal(await p.getByText("В эфире",{exact:true}).count(),0);
+ profileStatus = 404;
+ await p.reload();
+ await p.getByText("Канал сейчас не представлен в открытом каталоге.").waitFor();
+ assert.equal(await p.getByText(fixture.name).count(),0);
+ profileStatus = 503;
+ await p.getByRole("button",{name:"Обновить"}).click();
+ await p.getByText("Не удалось проверить эфиры этого канала.").waitFor();
  await p.getByRole("link", {name:"Все эфиры"}).click();
 	await p.unroute("**/api/streams");
 	await p.route("**/api/streams", (r) =>

@@ -53,7 +53,7 @@ try {
  for (const [route,title,name] of [
   ["catalog","Каталог игр","catalog"],["game/showbase.test-game","Счётчик","game"],
   ["lobbies","Лобби","lobbies"],["streams","Сейчас в эфире","streams"],
-  ["streamer/absent","Профиль стримера","streamer-unlisted"],
+  ["streamer/42","Профиль стримера","streamer-unlisted"],
   ["login","Вход в Showbase","login"],["developers","Разработчикам","developers"]
  ]) {
   await visit(route,title);

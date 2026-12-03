@@ -3,6 +3,7 @@ import { html, icon, type Game } from "./view.js";
 interface Stream {
 	id: string;
 	login: string;
+	hostOnline?: boolean;
 	name: string;
 	thumbnail: string;
 	avatar: string;
@@ -94,7 +95,7 @@ export function streamCards(
 				const title = games.find((g) => g.id === s.gameId)?.title;
 				return `<article class="stream-card">
 			<div class="stream-preview">${thumbnail ? `<img src="${thumbnail}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon("streams")}<span class="on-air">В эфире</span><span class="viewer-count">${html(s.viewers.toLocaleString("ru"))} смотрят</span></div>
-			<div class="stream-info"><div class="stream-byline">${avatar ? `<img width="32" height="32" alt="" src="${avatar}" referrerpolicy="no-referrer">` : ""}<a href="#streamer/${encodeURIComponent(s.login)}"><strong>${html(s.name)}</strong></a></div>
+			<div class="stream-info"><div class="stream-byline">${avatar ? `<img width="32" height="32" alt="" src="${avatar}" referrerpolicy="no-referrer">` : ""}<a href="#streamer/${encodeURIComponent(s.id)}"><strong>${html(s.name)}</strong></a>${s.hostOnline === true ? "<small>Host на связи</small>" : ""}</div>
 			<h3>${html(s.title)}</h3><p>${html(s.language.toUpperCase())}${title ? ` · ${html(title)}` : ""}</p>
 			<a class="button secondary" href="https://www.twitch.tv/${encodeURIComponent(s.login)}" target="_blank" rel="noopener noreferrer">Смотреть на Twitch ${icon("external")}</a>
 			${s.roomCode ? `<a class="textlink" href="${html(player(s.roomCode))}">Войти в лобби ${icon("arrow")}</a>` : "<small>Публичного лобби нет</small>"}</div></article>`;
@@ -110,14 +111,42 @@ export function streamCards(
 	return section("Ведут открытую игру", playing) + section("Другие эфиры", other);
 }
 
-export function channelProfile(feed: StreamFeed, login: string, games: Game[], player: (code: string) => string) {
+export interface PublicChannel {
+ id: string;
+ login: string | null;
+ name: string | null;
+ avatar: string;
+ hostOnline: true;
+ twitchLive: boolean | null;
+ gameId?: string;
+ roomCode?: string;
+}
+export function publicChannel(value: unknown): value is {profile: PublicChannel} {
+ if (!value || typeof value !== "object" || !("profile" in value)) return false;
+ const c = value.profile;
+ if (!c || typeof c !== "object") return false;
+ const row = c as Record<string, unknown>;
+ return typeof row.id === "string" && /^[1-9][0-9]{0,21}$/.test(row.id)
+  && (row.login === null || (typeof row.login === "string" && /^[a-z0-9_]{1,25}$/i.test(row.login)))
+  && (row.name === null || typeof row.name === "string") && typeof row.avatar === "string"
+  && row.hostOnline === true && (row.twitchLive === null || typeof row.twitchLive === "boolean")
+  && (row.gameId === undefined || typeof row.gameId === "string")
+  && (row.roomCode === undefined || (typeof row.roomCode === "string" && /^[a-f0-9]{8}$/i.test(row.roomCode)))
+  && (row.twitchLive !== true || streamFeed({status:"ok", streams:[row]}));
+}
+export function channelProfile(channel: PublicChannel | undefined, unavailable: boolean, games: Game[], player: (code: string) => string) {
  const back = '<a class="crumb" href="#streams">' + icon("back") + ' Все эфиры</a>';
- const channel = feed.status === "ok" && feed.streams.find(s => s.login.toLowerCase() === login.toLowerCase());
- if (!channel) {
-  return back + '<h1>Профиль стримера</h1><p class="notice">' + (feed.status === "ok"
-   ? "Канал сейчас не представлен в открытом каталоге."
-   : "Не удалось проверить эфиры этого канала.") + '</p><button class="button secondary" data-stream-retry>Обновить</button>';
- }
- return back + '<h1>' + html(channel.name) + '</h1>' + streamCards({status:"ok",streams:[channel]}, games, player) +
-  (channel.roomCode ? '<p>Ведущий открыл публичное лобби.</p>' : '');
+ if (!channel) return back + '<h1>Профиль стримера</h1><p class="notice">' +
+  (unavailable ? "Не удалось проверить эфиры этого канала." : "Канал сейчас не представлен в открытом каталоге.") +
+  '</p><button class="button secondary" data-stream-retry>Обновить</button>';
+ const heading = back + '<h1>' + html(channel.name || channel.login || "Ведущий Showbase") + '</h1>';
+ const live = {status:"ok", streams:[channel]};
+ if (channel.twitchLive === true && streamFeed(live)) return heading + streamCards(live,games,player);
+ const avatar = imageUrl(channel.avatar);
+ const game = games.find(item => item.id === channel.gameId);
+ return heading + '<section class="channel-status">' +
+  (avatar ? '<img width="48" height="48" alt="" src="' + avatar + '" referrerpolicy="no-referrer">' : "") +
+  '<div><h2>Host на связи</h2><p>' + (channel.twitchLive === false ? "На Twitch сейчас нет эфира." : "Статус эфира Twitch пока неизвестен.") + '</p>' +
+  (game ? '<p>' + html(game.title) + '</p>' : "") + '</div></section>' +
+  (channel.roomCode ? '<a class="button primary" href="' + html(player(channel.roomCode)) + '">Войти в лобби</a>' : '');
 }
