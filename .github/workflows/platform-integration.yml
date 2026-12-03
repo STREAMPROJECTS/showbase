@@ -1,7 +1,7 @@
 name: Platform database integration
 on:
   push:
-    branches: [codex/field-verification]
+    branches: [main, codex/product-integration, codex/field-verification]
     paths: &platform_paths
       - '.github/workflows/platform-integration.yml'
       - 'apps/platform/**'
