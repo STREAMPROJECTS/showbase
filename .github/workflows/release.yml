@@ -21,6 +21,7 @@ jobs:
       - run: pnpm test
       - run: pnpm run build:site
       - run: pnpm run build:desktop
+      - run: node scripts/lotomal-installed.mjs --external --release-fixture
       - run: node scripts/desktop-repair-test.mjs
       - run: node scripts/release-files.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
