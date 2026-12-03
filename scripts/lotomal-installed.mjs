@@ -16,24 +16,18 @@ import { basename, dirname, resolve, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { freePort } from "../tests/stand.mjs";
+import { withFieldOwner } from "../tests/fixtures/field-twitch-owner.mjs";
 
 const liveDownload = process.argv.includes("--release-download");
 const fixture = process.argv.includes("--release-fixture");
 const fromStore = liveDownload || fixture;
 const registerField = process.argv.includes("--register-field");
-const fieldTest = registerField || process.argv.includes("--closed-field");
-if (registerField && process.argv.includes("--closed-field"))
-	throw Error("Choose offline or registered field verification");
-let account;
-if (registerField) {
-	const email = process.env.SHOWBASE_PRIMARY_QA_EMAIL,
-		password = process.env.SHOWBASE_PRIMARY_QA_PASSWORD;
-	if (!email || !password)
-		throw Error("Dedicated primary QA account required for --register-field");
-	account = { email, password };
-	delete process.env.SHOWBASE_PRIMARY_QA_EMAIL;
-	delete process.env.SHOWBASE_PRIMARY_QA_PASSWORD;
-}
+const preflight = process.argv.includes("--preflight-field");
+const fieldModes = [registerField, preflight, process.argv.includes("--closed-field")].filter(Boolean);
+const fieldTest = fieldModes.length > 0;
+if (fieldModes.length > 1) throw Error("Choose one field verification mode");
+const playRound = process.argv.includes("--field-round");
+if (playRound && !registerField) throw Error("--field-round requires --register-field");
 const external = fieldTest || fromStore || process.argv.includes("--external");
 if (
 	fromStore &&
@@ -220,13 +214,13 @@ async function command(cmd, value) {
 	});
 	if (error) throw Error(error);
 }
-async function verifyField() {
+async function verifyField(api) {
 	const policy = JSON.parse(
 		await readFile(join(current, "deployment.json"), "utf8"),
 	);
 	assert.equal(policy.scope, fieldScope);
 	// Offline installation check can only contact its private loopback fixtures.
-	if (registerField) {
+	if (registerField || preflight) {
 		assert.equal(policy.site, "https://showbase-swart.vercel.app");
 		assert.equal(
 			policy.relay,
@@ -272,10 +266,11 @@ async function verifyField() {
 		);
 		await verifyFieldRegistration({
 			policy,
-			account,
+			api,
+			playRound,
 			enrollment: { code, device: state.pairingId },
-			invite: async () => {
-				await command("link", "player");
+			invite: async (role = "player") => {
+				await command("link", role);
 				return link;
 			},
 			readState: async () => {
@@ -630,7 +625,9 @@ async function verifyOrdinary() {
 	console.log(join(current, "..", "ShowbaseHost.exe"));
 }
 try {
-	if (fieldTest) await verifyField();
+	if (registerField) {
+		await withFieldOwner("https://showbase-swart.vercel.app", ({ api }) => verifyField(api));
+	} else if (fieldTest) await verifyField();
 	else await verifyOrdinary();
 } finally {
 	await close();

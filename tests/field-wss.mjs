@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { withFieldOwner } from "./fixtures/field-twitch-owner.mjs";
 import { openWire, stand } from "./stand.mjs";
 
 const [target = "preview", scenario] = process.argv.slice(2);
@@ -17,53 +18,12 @@ const site = primary
 const relay = primary
 	? "wss://showbase-relay.showbase-streamprojects.workers.dev"
 	: "wss://showbase-field-relay.showbase-streamprojects.workers.dev";
-const prefix = primary ? "SHOWBASE_PRIMARY_QA" : "SHOWBASE_FIELD";
 if (
 	scenario !== undefined &&
 	!["--owners", "--legacy-owners", "--chrome"].includes(scenario)
 )
 	throw Error("Unknown scenario");
-function credentials(prefix) {
-	const email = process.env[`${prefix}_EMAIL`];
-	const password = process.env[`${prefix}_PASSWORD`];
-	if (!email || !password) throw Error("Dedicated test account required");
-	delete process.env[`${prefix}_PASSWORD`];
-	delete process.env[`${prefix}_EMAIL`];
-	return { email, password };
-}
-const firstAccount = credentials(prefix);
-const secondAccount = scenario?.endsWith("owners")
-	? credentials(`${prefix}_SECOND`)
-	: undefined;
-if (secondAccount && firstAccount.email === secondAccount.email)
-	throw Error("Two distinct test owners required");
-async function round(account, beforeRevoke) {
-	let cookies = "";
-	async function api(path, body) {
-		const res = await fetch(new URL(path, site), {
-			method: body === undefined ? "GET" : "POST",
-			redirect: "error",
-			signal: AbortSignal.timeout(15000),
-			headers: {
-				Origin: site,
-				Cookie: cookies,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify(body),
-		});
-		if (
-			scenario === "--legacy-owners" &&
-			path === "/api/devices" &&
-			res.status === 404
-		)
-			return null;
-		assert.equal(res.status, 200, path);
-		const updated = res.headers.getSetCookie();
-		if (updated.length)
-			cookies = updated.map((c) => c.split(";")[0]).join("; ");
-		return res.json();
-	}
-	await api("/api/login", account);
+async function round({ api, id }, beforeRevoke) {
 	const lab = await stand({
 		SHOWBASE_WEB_ORIGIN: site,
 		SHOWBASE_RELAY_ORIGIN: relay,
@@ -82,8 +42,8 @@ async function round(account, beforeRevoke) {
 			code: host.code,
 			device: createHash("sha256").update(key.trim()).digest("hex"),
 		};
-		await api("/api/device", { ...enrollment, revoke: false });
 		registration = enrollment;
+		await api("/api/device", { ...enrollment, revoke: false });
 		await host.ready("room_online");
 		const local = new URL(host.links.local_owner);
 		assert.equal(local.hostname, "127.0.0.1");
@@ -166,10 +126,8 @@ async function round(account, beforeRevoke) {
 		assert.equal(final.snap.revision, ack.revision);
 		assert.equal(final.snap.view.score, 1);
 		if (beforeRevoke) {
-			const session = await api("/api/session");
-			assert.ok(session.user?.id);
 			await beforeRevoke({
-				accountId: session.user.id,
+				accountId: id,
 				enrollment,
 				devices: () => api("/api/devices"),
 				async incrementAgain() {
@@ -209,47 +167,63 @@ async function round(account, beforeRevoke) {
 		} finally {
 			owner?.ws.terminate();
 			await lab.close();
-			await api("/api/logout", {});
 		}
 	}
 }
-if (secondAccount) {
-	await round(firstAccount, async (first) => {
-		await round(secondAccount, async (second) => {
-			assert.ok(first.accountId !== second.accountId);
-			assert.ok(first.enrollment.code !== second.enrollment.code);
-			for (const [own, other] of [
-				[first, second],
-				[second, first],
-			]) {
-				const inventory = await own.devices();
-				if (inventory === null) {
-					console.log(
-						"NOT TESTED owner inventory over site: endpoint returned 404",
-					);
-					continue;
-				}
-				assert.ok(inventory.enabled);
-				assert.ok(
-					inventory.devices.some(
-						(d) =>
-							d.device === own.enrollment.device &&
-							d.code === own.enrollment.code,
-					),
-				);
-				assert.ok(
-					inventory.devices.every((d) => d.device !== other.enrollment.device),
-				);
-				console.log(
-					"PASS authenticated owner sees own registration only among two field devices",
-				);
-			}
-		});
-		await first.incrementAgain();
+const options = { allowMissingInventory: scenario === "--legacy-owners" };
+await withFieldOwner(
+	site,
+	async (firstOwner) => {
+		if (!scenario?.endsWith("owners")) return round(firstOwner);
 		console.log(
-			"PASS second owner revoked their room; first owner's existing guest socket committed another move, revision 3, score 2",
+			"Confirm the second dedicated Twitch owner in the system browser.",
 		);
-	});
-} else {
-	await round(firstAccount);
-}
+		await withFieldOwner(
+			site,
+			async (secondOwner) => {
+				if (firstOwner.id === secondOwner.id)
+					throw Error("Two distinct Twitch owners required");
+				await round(firstOwner, async (first) => {
+					await round(secondOwner, async (second) => {
+						assert.ok(first.accountId !== second.accountId);
+						assert.ok(first.enrollment.code !== second.enrollment.code);
+						for (const [own, other] of [
+							[first, second],
+							[second, first],
+						]) {
+							const inventory = await own.devices();
+							if (inventory === null) {
+								console.log(
+									"NOT TESTED owner inventory over site: endpoint returned 404",
+								);
+								continue;
+							}
+							assert.ok(inventory.enabled);
+							assert.ok(
+								inventory.devices.some(
+									(d) =>
+										d.device === own.enrollment.device &&
+										d.code === own.enrollment.code,
+								),
+							);
+							assert.ok(
+								inventory.devices.every(
+									(d) => d.device !== other.enrollment.device,
+								),
+							);
+							console.log(
+								"PASS authenticated owner sees own registration only among two field devices",
+							);
+						}
+					});
+					await first.incrementAgain();
+					console.log(
+						"PASS second owner revoked their room; first owner's existing guest socket committed another move, revision 3, score 2",
+					);
+				});
+			},
+			options,
+		);
+	},
+	options,
+);

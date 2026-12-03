@@ -49,6 +49,7 @@ export async function twitchRevocation(
 			subscription: z.object({
 				type: z.literal("user.authorization.revoke"),
 				version: z.literal("1"),
+				status: z.string().optional(),
 				condition: z.object({ client_id: z.literal(client) }),
 				transport: z.object({
 					method: z.literal("webhook"),
@@ -81,6 +82,19 @@ export async function twitchRevocation(
 		return;
 	}
 	if (type === "revocation") {
+		const status = data.data.subscription.status;
+		const known = [
+			"authorization_revoked",
+			"notification_failures_exceeded",
+			"user_removed",
+			"version_removed",
+		];
+		console.warn(
+			JSON.stringify({
+				event: "twitch_eventsub_subscription_revoked",
+				reason: status && known.includes(status) ? status : "other",
+			}),
+		);
 		res.writeHead(204);
 		res.end();
 		return;
