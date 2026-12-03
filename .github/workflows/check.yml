@@ -64,7 +64,14 @@ jobs:
           printf '%s\n' "$url"
           vercel curl "$url/" --scope showbase > "$RUNNER_TEMP/index.html"
           grep -Fq 'name="showbase-catalog-preview"' "$RUNNER_TEMP/index.html"
-          vercel curl "$url/api/catalog" --scope showbase | jq -e 'any(.games[]; .id=="showbase.test-game" and .status=="available")'
+          vercel curl "$url/api/catalog" --scope showbase > "$RUNNER_TEMP/catalog.json"
+          if ! jq -e '.games | type=="array"' "$RUNNER_TEMP/catalog.json" >/dev/null; then
+            grep -Eo 'FUNCTION_[A-Z_]+|NOT_FOUND|DEPLOYMENT_[A-Z_]+' "$RUNNER_TEMP/catalog.json" | head -4 || true
+            vercel logs --scope showbase --deployment "$url" --since 10m --json |
+              grep -Eo 'ERR_[A-Z_]+|Cannot find (package|module) [^ ]{1,180}|SyntaxError: [^"]{1,120}|ReferenceError: [^"]{1,120}' | head -10 || true
+            exit 1
+          fi
+          jq -e 'any(.games[]; .id=="showbase.test-game" and .status=="available")' "$RUNNER_TEMP/catalog.json"
           vercel curl "$url/api/twitch/config" --scope showbase | jq -e '.enabled==false'
           vercel curl "$url/api/streams" --scope showbase | jq -e '.status=="unavailable" and .streams==[]'
           vercel curl "$url/play.html" --scope showbase | grep -F 'Комнаты на этом стенде отключены' >/dev/null
