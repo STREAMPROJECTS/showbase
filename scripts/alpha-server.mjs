@@ -45,6 +45,7 @@ const types = {
 	".css": "text/css; charset=utf-8",
 	".svg": "image/svg+xml",
 	".webp": "image/webp",
+	".woff2": "font/woff2",
 	".md": "text/plain; charset=utf-8",
 };
 const files = new Map();
