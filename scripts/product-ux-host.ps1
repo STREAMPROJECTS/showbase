@@ -215,7 +215,13 @@ try {
   $env:SHOWBASE_BENCH_INVITES = $invite.FullName
   $driver = Start-Process -FilePath (Get-Command node).Source -ArgumentList 'scripts/product-ux-round.mjs' -PassThru -WindowStyle Hidden
   Invoke-Button 'Участники'
-  Start-Sleep -Seconds 3
+  $hasPlayer = $false
+  for ($i=0; $i -lt 80; $i++) {
+    $hasPlayer = (Find-Button 'Отключить участника') -ne [IntPtr]::Zero
+    if ($hasPlayer) {break}
+    Start-Sleep -Milliseconds 250
+  }
+  if (!$hasPlayer) {throw 'The guest did not appear in the installed Host roster'}
   Capture 1280 720 'host-participants.png'
   if (!$render) {$samples += Measure-Window 'installed-during-round' $proc}
   if (!$driver.WaitForExit(35000) -or $driver.ExitCode -ne 0) {throw 'Round verification failed'}

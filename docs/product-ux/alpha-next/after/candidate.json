@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "version": "0.4.0",
+  "commit": "ab55b426ec660d61c70ac501f9a3d2e5ebae0bc0",
+  "builtAt": "2026-12-03T17:51:21.730Z",
+  "channel": "candidate",
+  "dirty": false,
+  "installerBytes": 39025152,
+  "installerSHA256": "f0d00bf833568d4ef2fdf684cf150259b0fc7b7f7be8c22cf65cdddbaa2f33b6"
+}
