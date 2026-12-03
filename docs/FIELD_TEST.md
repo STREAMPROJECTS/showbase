@@ -1,5 +1,46 @@
 # Приёмка через домашнюю и мобильную сети
 
+## Проверка стенда 3 декабря 2026 года
+
+Проверен код `b38ac41` на Windows x64. Внешняя проверка завершена около 12:48 UTC с одного компьютера. Для проверки сайта использовался чистый профиль Chrome. Внешние игровые комнаты и учётные записи участников в этом прогоне не использовались.
+
+| Проверка | Фактический результат |
+| --- | --- |
+| Публичный пилот | Главная открылась в Chrome (HTTP 200). На сайте `/api/twitch/config` и `/api/streams` вернули 404. HTTPS `/health` у relay вернул 200. [Сайт](https://showbase-swart.vercel.app/) · [Relay](https://showbase-relay.showbase-streamprojects.workers.dev/health) |
+| Известный Vercel Preview | Анонимные запросы к главной, конфигурации Twitch и каталогу эфиров получили 302 на Vercel. Chrome дошёл до страницы входа Vercel. Последний успешный CI этой ветки проверял отключённый OAuth, недоступный каталог эфиров и выключенные комнаты на ревизии `1be0546`. [Витрина](https://showbase-oh373ba9r-showbase.vercel.app/) · [Проверки CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47081894658) |
+| Twitch у проекта публичного пилота | Запрос к `/auth/v1/authorize?provider=twitch` вернул 302 на `id.twitch.tv` с origin обратного адреса Supabase публичного пилота. Наблюдение заканчивается до экрана согласия. |
+| Доступ к инфраструктуре | Проверка проектных ключей через API подтвердила Vercel Hobby команды Showbase, организацию Supabase Free и namespace Workers `showbase-streamprojects`. У Cloudflare список подписок аккаунта пуст. Проверка сессий CLI по умолчанию ранее дала другой результат. Фактические начисления за период отдельно не сверялись. |
+| Реальные устройства и эфир | Вход человека в сайт и установленный Host, библиотека после привязки, появление и исчезновение LIVE, отзыв, публичный WSS-ход с ACK и переход Wi-Fi → мобильная сеть остаются открыты. Доступность HTTPS проверена только с рабочего компьютера. |
+
+### Что воспроизведено локально на этой ревизии
+
+После `pnpm install --frozen-lockfile` выполнены следующие команды.
+
+| Команда | Результат |
+| --- | --- |
+| `pnpm lint`, `pnpm typecheck`, `pnpm run build:site`, `pnpm test` | Успех, 37 unit-тестов. Пять сценариев Twitch включают имитацию GoTrue и Helix. |
+| `node --test tests/platform-api.mjs` и `node tests/platform-supabase.mjs` | 4 HTTP-теста и изолированный Docker-сценарий прошли. Реальные локальные GoTrue, PostgREST и PostgreSQL подтвердили изоляцию аккаунтов, согласие на каталог, истечение аренды и отзыв устройства с тестовыми Twitch identities. |
+| `pnpm run network` и `node --test tests/tls.e2e.mjs tests/rtc.e2e.mjs` | 4 сетевых и 6 браузерных тестов прошли. Проверены две комнаты, отзыв, восстановление WSS и повтор RTC-команды после потери ACK. |
+| `node scripts/desktop-build.mjs --preview https://studio.preview.invalid wss://rooms.preview.invalid` и `scripts/desktop-handoff-test.ps1` | Windows Host прошёл проверку origin сайта и relay, loopback callback, сохранения синтетической сессии через DPAPI и её очистки при выходе. Для повторения передайте скрипту `-Executable` с путём к собранному `dist/desktop-build/alpha-*/app/ShowbaseHost.exe`, а также `-ExpectedSite` и `-ExpectedRelay` со значениями из команды сборки. |
+
+### Выделенный полевой стенд
+
+С согласия владельца создан проект Vercel `showbase-field-preview`. Установочный пустой deployment получил служебную метку Production без назначения домена. Домен нового проекта обслуживает игровой deployment в окружении Preview на ревизии `593f5d7`. Vercel API подтвердил, что домен действующего пилота продолжает обслуживать прежний deployment `showbase-7ma7f26sy-showbase.vercel.app`. [Полевой сайт](https://showbase-field-preview.vercel.app/) · [Манифест сборки](https://showbase-field-preview.vercel.app/build-manifest.json)
+
+| Компонент | Проверка 3 декабря |
+| --- | --- |
+| Supabase | Создан отдельный проект Free `qduwhcwrqxclnsnosysu`. В пустой БД атомарно применены семь миграций и seed, каталог вернул 3 игры. Auth Site URL указывает на полевой сайт, allowlist содержит его точный `/api/twitch/callback`. |
+| Relay | Отдельный Worker `showbase-field-relay` и его SQLite Durable Objects используют полевую БД и новые ключи. Публичный health вернул протокол 1. Каталог комнат перед тестом был пуст. [Health](https://showbase-field-relay.showbase-streamprojects.workers.dev/health) |
+| Публичная игра через WSS | Синтетический пользователь вошёл по HTTPS и зарегистрировал временный Host. Клиент через внешний Worker получил полный снимок и ACK. После reconnect восстановились ревизия 2 и собственная проекция. Повтор команды с тем же ID и следующий вход сохранили счёт 1. Отзыв устройства закрыл сокет. Концы соединения работали на одном Windows-ПК. |
+| Windows Host | Отдельный preview EXE собран и установлен в тестовую папку. Проверены зашитые origin сайта и relay, привязка callback и DPAPI на синтетической сессии. SHA-256 установщика `2796ce9fb2addcf890361caab76253ed1d803843a182e3addcf0a128f73f7ab4`. |
+| Twitch и телефоны | Auth нового проекта сообщает `external.twitch=false`. Сайт возвращает `enabled=false`, а Live — `unavailable`. Реальный OAuth, проверка LIVE и отзыв приложения, гостевой ход через мобильного оператора, прямой RTC через разные сети и фактический биллинг остаются открыты. |
+
+Для повторения WSS-теста выполните `pnpm install --frozen-lockfile`, `pnpm build`, затем `node tests/field-wss.mjs` на Windows с Node 24. Передайте через окружение процесса `SHOWBASE_FIELD_EMAIL` и `SHOWBASE_FIELD_PASSWORD` выделенного тестового аккаунта этого стенда. Тест создаёт временную приватную комнату «Счётчика» и отзывает устройство после раунда. Для отдельной сборки Host используйте `node scripts/desktop-build.mjs --preview https://showbase-field-preview.vercel.app wss://showbase-field-relay.showbase-streamprojects.workers.dev`.
+
+Следующий шаг владельца — зарегистрировать отдельное Confidential-приложение Twitch для preview. Его OAuth Redirect URL — `https://qduwhcwrqxclnsnosysu.supabase.co/auth/v1/callback`. Реквизиты приложения нужны в Twitch provider этого Supabase и в серверном окружении Preview полевого проекта Vercel. После настройки проверить вход согласившегося пользователя и эфир. [Twitch Developer Console](https://dev.twitch.tv/console/apps) · [Настройка OAuth и Helix](TWITCH_SETUP.md)
+
+## Сценарий для участников полевого теста
+
 Используйте тестовую комнату «Счётчика», согласившихся участников и раздельные установки Host на компьютерах A и B. До начала запишите UTC, версию клиента, сайт и имя relay. Закройте демонстрацию комнаты для посторонних. Для локального OBS используйте отдельное приглашение overlay. Ссылки с приглашениями, токены, адреса устройств, ICE-кандидаты и SDP в отчёт не включайте.
 
 | Шаг | Действия | Что записать для приёмки |

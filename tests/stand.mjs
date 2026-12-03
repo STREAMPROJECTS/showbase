@@ -159,7 +159,7 @@ export async function stand(options = {}) {
 	}
 	return { dir, base, run, setup, host, relay, wire, enter, close };
 }
-async function openWire(ws) {
+export async function openWire(ws) {
 	const queue = [];
 	let waiter, closed, lastFrame = "none";
 	ws.once("close", (code) => {
