@@ -3,10 +3,59 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { Participants } from "../apps/host-cli/participants.js";
 import { ticket } from "../games/lotomal/card.js";
 import { lotomal } from "../games/lotomal/index.js";
 import { Room, secret } from "../packages/host-runtime/index.js";
 import type { Join, Role } from "../packages/protocol/index.js";
+
+test("roster presence follows an established connection, not admission or a replaced socket", () => {
+	const room = new Room(":memory:", lotomal);
+	try {
+		const peers = new Participants(room);
+		const request = (role: Role, name: string): Join => ({
+			v: 1,
+			type: "join",
+			room: room.code,
+			role,
+			name,
+			proof: secret(),
+			resume: false,
+		});
+		const player = request("player", "Player");
+		const snapshots: unknown[] = [];
+		const silent = { deliver: () => {}, drop: () => {} };
+		peers.attach("reader", request("spectator", "Spectator"), {
+			...silent,
+			deliver: (s) => snapshots.push(s),
+		});
+		const actor = peers.admit(player);
+		const revision = room.revision;
+		expect(
+			room.db
+				.prepare("SELECT since FROM departures WHERE session=?")
+				.get(actor.id),
+		).toBeDefined();
+		const expectPresence = (online: boolean) =>
+			expect(snapshots.at(-1)).toMatchObject({
+				revision,
+				view: { leaders: [{ name: "Player", progress: 0, online }] },
+			});
+		expectPresence(false);
+		peers.attach("rtc", player, silent);
+		expectPresence(true);
+		peers.attach("reconnected", { ...player, resume: true }, silent);
+		peers.detach("rtc");
+		expectPresence(true);
+		peers.detach("reconnected");
+		expectPresence(false);
+		peers.attach("restored", { ...player, resume: true }, silent);
+		expectPresence(true);
+		expect(room.revision).toBe(revision);
+	} finally {
+		room.close();
+	}
+});
 
 test("tickets match the original mask and column ranges, including 1 and 90", () => {
 	const seen = new Set<number>();

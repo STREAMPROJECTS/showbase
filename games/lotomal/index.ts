@@ -218,18 +218,28 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 				? s.chat.filter((m) => m.id < page.cursor)
 				: s.chat;
 		const chat = messages.slice(-4);
-		const names = new Map(roster.map(({ id, name }) => [id, name]));
+		const seats = new Map(
+			roster.map((seat) => [
+				seat.id,
+				{ ...seat, progress: s.players[seat.id]?.marked.length ?? 0 },
+			]),
+		);
 		const ranks = new Map(s.finishers.map((id, i) => [id, i + 1]));
 		for (const id of s.finishers) {
 			const player = s.players[id];
-			if (player && !names.has(id)) names.set(id, player.name);
+			if (player && !seats.has(id))
+				seats.set(id, { id, name: player.name, online: false, progress: 15 });
 		}
-		const leaders = Array.from(names, ([id, name]) => ({
-			id,
-			name,
-			progress: s.players[id]?.marked.length ?? 0,
-			rank: ranks.get(id) ?? 0,
-		})).sort(
+		const leaders = Array.from(
+			seats.values(),
+			({ id, name, online, progress }) => ({
+				id,
+				name,
+				...(online !== undefined && { online }),
+				progress,
+				rank: ranks.get(id) ?? 0,
+			}),
+		).sort(
 			(a, b) =>
 				(a.rank || Infinity) - (b.rank || Infinity) ||
 				b.progress - a.progress ||
@@ -255,7 +265,12 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 			winner: s.players[s.finishers[0] ?? ""]?.name ?? null,
 			leaders: leaders
 				.slice(offset, offset + pageSize)
-				.map(({ name, progress, rank }) => ({ name, progress, rank })),
+				.map(({ name, progress, rank, online }) => ({
+					name,
+					progress,
+					rank,
+					...(online !== undefined && { online }),
+				})),
 			leadersOffset: offset,
 			leadersTotal: leaders.length,
 		};
