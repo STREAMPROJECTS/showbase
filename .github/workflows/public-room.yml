@@ -6,6 +6,10 @@ on:
         description: Optional public guest room code (defaults to the protected test room)
         required: false
         type: string
+      private_lotomal:
+        description: Check the completed private Lotomal field round as a spectator
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -22,6 +26,12 @@ jobs:
       - run: npm install --global pnpm@11.15.1
       - run: pnpm install --frozen-lockfile
       - name: Join as spectator and reconnect in Chrome
+        if: ${{ !inputs.private_lotomal }}
         env:
           SHOWBASE_PUBLIC_ROOM: ${{ inputs.room || secrets.SHOWBASE_FIELD_GUEST_ROOM }}
         run: node tests/public-spectator.mjs
+      - name: Observe the private Lotomal round and reload in Chrome
+        if: ${{ inputs.private_lotomal }}
+        env:
+          SHOWBASE_FIELD_LOTOMAL_SPECTATOR: ${{ secrets.SHOWBASE_FIELD_LOTOMAL_SPECTATOR }}
+        run: node tests/private-lotomal-spectator.mjs
