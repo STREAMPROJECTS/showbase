@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
@@ -45,6 +46,16 @@ for (const transport of ["protected", "direct-only"]) test(`Four Lotomal roles, 
 	await admin.getByRole("button",{name:"Начать раунд",exact:true}).click();
 	const table = player.getByRole("table",{name:"Ваша карточка Lotomal"});
 	await table.waitFor();
+	const late = await lab.wire();
+	late.send({
+		v: 1, type: "join", room: host.code, role: "player", name: "Late player",
+		proof: randomBytes(32).toString("hex"), resume: false,
+		...(transport === "direct-only" ? {rtc: true} : {}),
+	});
+	const {m: grant} = await late.next();
+	assert.equal(grant.type, "grant");
+	late.send(grant);
+	assert.deepEqual((await late.next()).m, {v: 1, type: "reject", code: "ROUND_STARTED"});
 	if(transport==="direct-only") await player.locator("#transport").getByText(/Прямой WebRTC/).waitFor();
 	const n = await table.getByRole("button").first().innerText();
 	for (const page of [admin,overlay,spectator]) assert.equal(await page.locator("#game table").count(),0);
