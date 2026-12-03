@@ -170,6 +170,7 @@ footer .brand { margin-right:auto; font-size:18px }
 .jacket-title h3 { font:800 var(--jacket-title-size)/1.13 var(--display); letter-spacing:-.045em }
 .edition-info { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:8px; color:var(--secondary); font-size:12px }
 .edition-info .badge { padding:0; background:none; font-weight:500 }
+.edition-download { display:inline-flex; align-items:center; min-height:32px; color:var(--text); font-size:13px; text-decoration:underline; text-underline-offset:3px }
 .community { display:grid; grid-template-columns:1fr 1fr; gap:32px }
 .community .empty,.community .live-empty { min-height:96px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; border-bottom:none }
 .community .empty > span,.community .air-icon { display:none }
@@ -197,6 +198,7 @@ nav a[aria-current] { background:var(--active); box-shadow:inset 0 -2px var(--ac
  .game-jacket picture { aspect-ratio:1.25 }
  .jacket-title { justify-content:center; padding:8px 16px }
  .edition-info { margin-top:4px }
+ .edition-download { min-height:44px }
  .button,.section-title a,.crumb { min-height:44px }
  .community .section-title { margin:12px 0 0 }
 }
