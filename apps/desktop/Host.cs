@@ -99,32 +99,34 @@ namespace Showbase
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(HostWindow.Side);
-            int scaleUnit = Math.Max(1, (int)Math.Round(g.DpiX / 96.0));
-            int imageWidth = Math.Min(Width / 2, Height * 2);
-            var art = new Rectangle(0, 0, imageWidth, Height);
-            if (Photo != null)
+            var matte = HostWindow.Side;
+            g.Clear(matte);
+            int start = Width / 3;
+            if (Photo != null && Width > 0 && Height > 0)
             {
-                var scale = Math.Max((double)imageWidth / Photo.Width, (double)Height / Photo.Height);
-                int w = (int)Math.Ceiling(Photo.Width * scale), h = (int)Math.Ceiling(Photo.Height * scale);
-                g.SetClip(art);
-                g.DrawImage(Photo, (imageWidth - w) / 2, (Height - h) / 2, w, h);
-                g.ResetClip();
+                int width = Width - start;
+                var scale = Math.Max((double)width / Photo.Width, (double)Height / Photo.Height);
+                int sourceWidth = Math.Max(1, (int)(width / scale));
+                int sourceHeight = Math.Max(1, (int)(Height / scale));
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(Photo, new Rectangle(start, 0, width, Height),
+                    new Rectangle((Photo.Width-sourceWidth)/2, (Photo.Height-sourceHeight)/2, sourceWidth, sourceHeight), GraphicsUnit.Pixel);
+                var fade = new Rectangle(start, 0, Math.Max(1, Width/4), Height);
+                using (var scrim = new LinearGradientBrush(fade, matte, Color.FromArgb(0, matte), LinearGradientMode.Horizontal))
+                    g.FillRectangle(scrim, fade);
             }
-            int pad = Math.Max(12, Height / 9);
-            int x = Photo == null ? pad : imageWidth + pad;
-            int textWidth = Math.Max(1, Width - x - pad);
+
+            int pad = Math.Max(12, Height / 8);
+            int textWidth = Photo == null ? Width - pad * 2 : Width * 44 / 100 - pad;
             var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
-            using (var small = new Font("Segoe UI", 9.5f))
-            using (var title = new Font("Segoe UI", 23, FontStyle.Bold))
+            using (var small = new Font("Segoe UI", 10f))
+            using (var title = new Font("Segoe UI", 28f, FontStyle.Bold))
             {
-                TextRenderer.DrawText(g, category, small, new Rectangle(x, pad, textWidth, Height/5), HostWindow.Subtitle, flags);
-                TextRenderer.DrawText(g, gameTitle, title, new Rectangle(x, Height/3, textWidth, Height/3), HostWindow.Paper, flags);
-                TextRenderer.DrawText(g, moduleVersion.Length == 0 ? "" : "Версия " + moduleVersion, small,
-                    new Rectangle(x, Height*2/3, textWidth, Height/4), HostWindow.Subtitle, flags);
+                TextRenderer.DrawText(g, category, small, new Rectangle(pad, Height/5, textWidth, Height/6), HostWindow.Paper, flags);
+                TextRenderer.DrawText(g, gameTitle, title, new Rectangle(pad, Height/3, textWidth, Height/3), HostWindow.Paper, flags);
+                if (moduleVersion.Length > 0)
+                    TextRenderer.DrawText(g, "Версия " + moduleVersion, small, new Rectangle(pad, Height*2/3, textWidth, Height/6), HostWindow.Subtitle, flags);
             }
-            using (var line = new Pen(HostWindow.Card, scaleUnit))
-                g.DrawLine(line, 0, Height-1, Width, Height-1);
         }
     }
 
@@ -663,7 +665,7 @@ namespace Showbase
         {
             if (Value("gameId").Length == 0)
                 return;
-            body.Controls.Add(new ModuleArt(Value("gameTitle"), Value("category"), Value("version"), Value("art")) { Width = Span, Height = D(148), Margin = new Padding(0, D(6), 0, D(12)), AccessibleName = Value("gameTitle") });
+            body.Controls.Add(new ModuleArt(Value("gameTitle"), Value("category"), Value("version"), Value("art")) { Width = Span, Height = D(210), Margin = new Padding(0, D(6), 0, D(12)), AccessibleName = Value("gameTitle") });
         }
 
         int D(int pixels)
@@ -939,14 +941,16 @@ namespace Showbase
                 }
                 else
                 {
-                    Line("Игра ещё не установлена", 12, 34, Ink, true);
-                    Row(InstallAction());
+                    Line("Модуль не установлен", 12, 34, Ink, true);
+                    if (Value("gameId") == "lotomal")
+                        Row(InstallAction(), ModuleRelease());
+                    else
+                        Row(InstallAction());
+                    Line("Об игре", 16, 36, Ink, true);
+                    Line(Value("summary"), 11, 60, Muted);
                 }
-                if (Value("gameId") == "lotomal")
-                {
-                    Line("Пакет Lotomal " + Value("version"), 11, 30, Muted);
+                if (Flag("installed") && Value("gameId") == "lotomal")
                     Row(ModuleRelease());
-                }
             }
             else if (tab == "game")
             {

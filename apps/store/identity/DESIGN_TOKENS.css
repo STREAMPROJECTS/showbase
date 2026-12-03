@@ -10,8 +10,8 @@
   --s1:2px; --s2:4px; --s3:6px; --s4:8px; --s5:12px; --s6:16px;
   --s7:20px; --s8:24px; --s9:32px; --s10:40px;
   --small-radius:4px; --control-radius:6px; --cover-radius:8px; --dialog-radius:12px;
-  --jacket-paper:#e4e5e1; --jacket-ink:#202422;
-  --masthead-size:clamp(26px, 2.2vw, 34px); --jacket-title-size:clamp(22px,2vw,29px);
+  --cover-type:#fafafa;
+  --masthead-size:clamp(26px, 2.2vw, 34px);
   --reading-width:1248px; --button-height:38px; --header-height:56px; --sidebar:232px; --statusbar:32px;
   --motion:120ms; --dialog-motion:180ms;
 }
