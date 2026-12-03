@@ -4,7 +4,7 @@ import { join } from "node:path";
 import axe from "axe-core";
 import { chromium } from "playwright-core";
 
-const [expectedCommit, directory] = process.argv.slice(2);
+const [expectedCommit, directory, mode] = process.argv.slice(2);
 assert.match(expectedCommit ?? "", /^[0-9a-f]{40}$/);
 assert.ok(directory, "Pass an output directory");
 const origin = "https://showbase-swart.vercel.app";
@@ -49,6 +49,27 @@ try {
 			const result = await window.axe.run(document, { runOnly: { type: "tag", values: tags } });
 			return result.violations.map(({ id, impact, nodes }) => ({ id, impact, count: nodes.length }));
 		});
+	}
+	if (mode === "--twitch-only") {
+		const config = await page.request.get(origin + "/api/twitch/config");
+		assert.equal(config.status(), 200);
+		const { enabled } = await config.json();
+		assert.equal(typeof enabled, "boolean");
+		for (const route of ["login", "register", "confirm"]) {
+			await open(route, "Вход в Showbase");
+			await (enabled
+				? page.getByRole("link", { name: "Войти через Twitch" })
+				: page.getByRole("button", { name: "Проверить ещё раз" })).waitFor();
+			assert.equal(await page.locator('input[type=email],input[type=password]').count(), 0);
+			const retired = await page.request.post(origin + "/api/" + route, {
+				headers: { Origin: origin, "Content-Type": "application/json" },
+				data: {},
+			});
+			assert.equal(retired.status(), 410);
+			assert.equal(retired.headers()["set-cookie"], undefined);
+		}
+		await capture("twitch-account");
+		console.log("PASS three public account screens and retired account endpoints; Twitch enabled:", enabled);
 	}
 	await open("game/lotomal", "Lotomal");
 	await capture("game");
