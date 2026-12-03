@@ -1,4 +1,4 @@
-// Explicit external test against the field preview. Runs one private Counter room.
+// Runs one private Counter room on the selected Showbase deployment.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -7,13 +7,22 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { openWire, stand } from "./stand.mjs";
 
-const site = "https://showbase-field-preview.vercel.app";
-const relay = "wss://showbase-field-relay.showbase-streamprojects.workers.dev";
-const email = process.env.SHOWBASE_FIELD_EMAIL;
-const password = process.env.SHOWBASE_FIELD_PASSWORD;
-if (!email || !password) throw Error("Field test account required");
-delete process.env.SHOWBASE_FIELD_PASSWORD;
-delete process.env.SHOWBASE_FIELD_EMAIL;
+const [target = "preview"] = process.argv.slice(2);
+if (!["preview", "primary"].includes(target))
+	throw Error("Select preview or primary");
+const primary = target === "primary";
+const site = primary
+	? "https://showbase-swart.vercel.app"
+	: "https://showbase-field-preview.vercel.app";
+const relay = primary
+	? "wss://showbase-relay.showbase-streamprojects.workers.dev"
+	: "wss://showbase-field-relay.showbase-streamprojects.workers.dev";
+const prefix = primary ? "SHOWBASE_PRIMARY_QA" : "SHOWBASE_FIELD";
+const email = process.env[`${prefix}_EMAIL`];
+const password = process.env[`${prefix}_PASSWORD`];
+if (!email || !password) throw Error("Dedicated test account required");
+delete process.env[`${prefix}_PASSWORD`];
+delete process.env[`${prefix}_EMAIL`];
 let cookies = "";
 async function api(path, body) {
 	const res = await fetch(new URL(path, site), {
@@ -132,7 +141,7 @@ try {
 	await revoked;
 	registration = undefined;
 	console.log(
-		`PASS public field WSS, score 1, recovered revision ${ack.revision}, duplicate ACK, revocation`,
+		`PASS public ${target} WSS, score 1, recovered revision ${ack.revision}, duplicate ACK, revocation`,
 	);
 } finally {
 	try {
