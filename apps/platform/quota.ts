@@ -23,6 +23,7 @@ const groups = new Map([
 	["POST /api/discovery", "device"],
 	["POST /api/resolve", "join"],
 	["GET /api/streams", "streams"],
+	["GET /api/streamer", "streams"],
 ]);
 
 // Called at the Vercel function boundary. Never forward a visitor's IP to Postgres.

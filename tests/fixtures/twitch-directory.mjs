@@ -28,13 +28,16 @@ export async function twitchDatabaseScenario({
 			{ code, device: digest(secret), revoke: false },
 			ctx,
 		);
-		await adapter.hostPresence(secret, true, ctx);
 	}
 	const read = (lease = randomUUID()) =>
 		adapter.directoryRpc("sb_twitch_read", { p_lease: lease }, key);
 	assert.deepEqual((await read()).channels, []);
 	await adapter.discovery(true, a);
 	await adapter.discovery(true, b);
+	assert.deepEqual((await read()).channels, []);
+	for (const [i, [ctx]] of ownerDevices.entries()) {
+		await adapter.hostPresence(keys[i], true, ctx);
+	}
 	const lease = randomUUID();
 	const result = await read(lease);
 	assert.equal(result.state, "refresh");
@@ -58,6 +61,7 @@ export async function twitchDatabaseScenario({
 		true,
 	);
 	await assert.rejects(() => adapter.hostPresence(keys[0], true, b));
+	assert.deepEqual((await read()).checked.sort(), ["12345", "98765"]);
 	await assert.rejects(() => adapter.hostPresence(digest(keys[0]), true, a));
 	assert.throws(
 		() => sql("set role anon; select * from public.sb_twitch_cache"),
@@ -128,6 +132,7 @@ export async function twitchDatabaseScenario({
 	}));
 	for (const registration of extras.slice(0, 5))
 		await adapter.manageDevice(registration, a);
+	await adapter.discovery(true, a);
 	await adapter.hostPresence(keys[0], true, a);
 	const original = (await adapter.ownerDevices(a)).devices;
 	assert.equal(original.length, 8);

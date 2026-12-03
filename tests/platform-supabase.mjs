@@ -194,6 +194,7 @@ try {
 		"device-rotation",
 		"twitch",
 		"owner-devices",
+		"twitch-presence",
 	])
 		sql(
 			await readFile(

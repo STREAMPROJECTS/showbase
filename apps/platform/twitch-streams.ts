@@ -35,6 +35,11 @@ const stream = z.object({
 });
 const channel = z.object({
 	id,
+	login: z
+		.string()
+		.regex(/^[a-z0-9_]{1,25}$/)
+		.catch(""),
+	name: display.catch(""),
 	avatar: z.string().max(1000).transform(twitchImage),
 	roomCode: z
 		.string()
@@ -49,6 +54,7 @@ const snapshot = z.object({
 	state: z.enum(["fresh", "refresh", "busy", "backoff"]),
 	channels: z.array(channel).max(100),
 	streams: z.array(stream).max(100),
+	checked: z.array(id).max(100).default([]),
 	app: z.string().nullable(),
 });
 const appToken = z.object({
@@ -150,7 +156,7 @@ export class TwitchDirectory {
 			},
 		});
 	}
-	async get() {
+	async get(profileId?: string) {
 		try {
 			const lease = randomUUID();
 			const read = async () =>
@@ -198,7 +204,7 @@ export class TwitchDirectory {
 							.parse(await res.json());
 						rows = upstream.data.flatMap((s) => {
 							if (s.type !== "live" || !ids.includes(s.user_id)) return [];
-							const parsed = stream.safeParse({
+							const parsed = stream.parse({
 								id: s.user_id,
 								login: s.user_login,
 								name: s.user_name,
@@ -209,7 +215,7 @@ export class TwitchDirectory {
 								viewers: s.viewer_count,
 								language: s.language,
 							});
-							return parsed.success ? [parsed.data] : [];
+							return [parsed];
 						});
 					}
 				} catch (error) {
@@ -232,6 +238,8 @@ export class TwitchDirectory {
 					? [
 							{
 								...s,
+								twitchLive: true as const,
+								hostOnline: true as const,
 								avatar: c.avatar,
 								...(c.roomCode && c.gameId
 									? { roomCode: c.roomCode, gameId: c.gameId }
@@ -240,7 +248,23 @@ export class TwitchDirectory {
 						]
 					: [];
 			});
-			return { status: "ok" as const, streams };
+			const result = { status: "ok" as const, streams };
+			if (!profileId) return result;
+			const active = channels.get(profileId);
+			const profile =
+				streams.find((s) => s.id === profileId) ??
+				(active && {
+					id: active.id,
+					login: active.login || null,
+					name: active.name || active.login || null,
+					avatar: active.avatar,
+					hostOnline: true,
+					twitchLive: data.checked.includes(profileId) ? false : null,
+					...(active.roomCode && active.gameId
+						? { roomCode: active.roomCode, gameId: active.gameId }
+						: {}),
+				});
+			return { ...result, profile };
 		} catch {
 			return unavailable();
 		}
