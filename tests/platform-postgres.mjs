@@ -57,7 +57,10 @@ const boot = docker([
 assert.equal(boot.status, 0, boot.stderr);
 try {
 	for (let i = 0; ; i++) {
-		if (docker(["exec", name, "pg_isready", "-U", "postgres"]).status === 0)
+		if (
+			docker(["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"])
+				.status === 0
+		)
 			break;
 		if (i >= 60) throw Error("PostgreSQL failed to start");
 		await delay(250);

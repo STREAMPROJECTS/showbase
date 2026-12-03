@@ -170,6 +170,12 @@ try {
 	console.log(
 		"PASS: local Supabase Realtime with RLS, HTTPS adapter contract, browser command and durable view.",
 	);
+} catch (error) {
+	const raw=(await compose("logs","--no-color","--tail","120","realtime").catch(()=>({stdout:""}))).stdout;
+	const codes=[...new Set(raw.match(/(?:Invalid[A-Z][A-Za-z]+|UnableTo[A-Z][A-Za-z]+|[A-Za-z]+Error|Unauthorized|jwt_expired|tenant_not_found|Token has expired|not yet valid)/g) || [])];
+	const clock=(await compose("exec","-T","db","date","+%s").catch(()=>({stdout:"0"}))).stdout;
+	console.error(JSON.stringify({codes,containerClockDeltaSeconds:Number(clock.trim())-Math.floor(Date.now()/1000)}));
+	throw error;
 } finally {
 	await browser?.close();
 	await local?.close();

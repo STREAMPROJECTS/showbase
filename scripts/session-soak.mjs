@@ -24,7 +24,8 @@ function nextCheckpoint(name) {
 try {
 	const device = await lab.setup("soak");
 	latestRelay = await lab.relay();
-	const host = (latestHost = await lab.host(device));
+	const host = await lab.host(device);
+	latestHost = host;
 	await host.ready("room_online");
 	const lead = await lab.enter(host, "owner");
 	const cmd = (kind, expectedRevision) => ({
