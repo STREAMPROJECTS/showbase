@@ -68,7 +68,13 @@ export class Room<S, P> {
 						);
 				} else if (dbVersion !== 1) reject("VERSION_MISMATCH");
 				const row = this.current();
-				if (row.module !== JSON.stringify(game.manifest))
+				if (
+					row.module !== JSON.stringify(game.manifest) &&
+					!game.readableSaveVersions?.some(
+						(version) =>
+							row.module === JSON.stringify({ ...game.manifest, version }),
+					)
+				)
 					reject("VERSION_MISMATCH");
 				game.state.parse(JSON.parse(String(row.state)));
 				if (this.localGuestFeatures)

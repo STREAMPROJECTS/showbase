@@ -15,6 +15,8 @@ export interface GameModule<S, P> {
 		version: string;
 		stateVersion: number;
 	};
+	// Only for byte-compatible save formats that the prior module can still read.
+	readableSaveVersions?: readonly string[];
 	state: z.ZodType<S>;
 	privateData: z.ZodType<P>;
 	initial(): S;

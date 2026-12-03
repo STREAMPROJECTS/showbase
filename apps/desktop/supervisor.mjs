@@ -1,4 +1,5 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
+import {fetchPackage,readPackage} from "./module-package.mjs";
 import { exportResults } from "./results.mjs";
 import deployment from "./deployment.json" with { type: "json" };
 import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
@@ -7,6 +8,8 @@ import { createHash, pbkdf2Sync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
 	copyFileSync,
+	lstatSync,
+	readdirSync,
 	statSync,
 	existsSync,
 	mkdirSync,
@@ -50,14 +53,25 @@ if (!game) throw Error("Missing first-party modules");
 let modulePath = join(bundle, "dist", "games", game.directory);
 const hash = (file) =>
 	createHash("sha256").update(readFileSync(file)).digest("hex");
-const installed = () =>
-	game.files.every(
-		(f) =>
-			existsSync(join(modulePath, f.name)) &&
-			hash(join(modulePath, f.name)) === f.sha256,
-	);
+function recognizedDirectory(dir) {
+	const info = lstatSync(dir, {throwIfNoEntry:false});
+	return info?.isDirectory() && !info.isSymbolicLink() &&
+		readdirSync(dir,{withFileTypes:true}).every(entry => entry.isFile() && game.files.some(f => f.name === entry.name));
+}
+const installed = () => recognizedDirectory(modulePath) === true && game.files.every(
+	f => existsSync(join(modulePath,f.name)) && hash(join(modulePath,f.name)) === f.sha256
+);
+function restoreInterruptedInstall() {
+	const old = modulePath+".previous";
+	if (!existsSync(modulePath) && recognizedDirectory(old)) renameSync(old,modulePath);
+}
+restoreInterruptedInstall();
 const journal = () => join(config.data, "recent-room.json");
 const recent = () => (existsSync(journal()) ? json(journal()) : null);
+function canRecover(saved) {
+	if (!saved || (saved.gameId ?? "showbase.test-game") !== game.id) return false;
+	return saved.version === game.version || game.readableSaveVersions?.includes(saved.version) === true;
+}
 function roomDir(id) {
 	if (!/^[0-9a-f-]{36}$/.test(id))
 		throw Error("Некорректный идентификатор лобби");
@@ -66,7 +80,7 @@ function roomDir(id) {
 function mayChange() {
 	if (host || relay) throw Error("Сначала остановите лобби");
 }
-function install(packageFile) {
+async function install(packageFile) {
 	mayChange();
 	let contents;
 	if (packageFile !== undefined) {
@@ -76,13 +90,15 @@ function install(packageFile) {
 		const info = statSync(packageFile);
 		if (!info.isFile() || info.size !== expected.bytes || info.size > 1024 * 1024)
 			throw Error("Размер пакета не соответствует манифесту Host");
-		const bytes = readFileSync(packageFile);
-		if (createHash("sha256").update(bytes).digest("hex") !== expected.sha256)
-			throw Error("Нарушена целостность пакета");
-		contents = JSON.parse(bytes).files;
+		contents = readPackage(game,readFileSync(packageFile));
+	} else if (game.externalPackage?.releaseTag) {
+		contents = await fetchPackage(game);
 	} else if (game.externalPackage && deployment.scope !== "lotomal-lab") {
 		throw Error("Выберите отдельный файл игры в магазине");
 	}
+	for (const dir of [modulePath,modulePath+".previous"])
+		if (lstatSync(dir,{throwIfNoEntry:false}) && !recognizedDirectory(dir))
+			throw Error("В папке модуля есть посторонние файлы. Установка сохранена без изменений.");
 	const parent = dirname(modulePath);
 	mkdirSync(parent, { recursive: true });
 	const old = `${modulePath}.previous`,
@@ -120,6 +136,8 @@ function install(packageFile) {
 }
 function remove() {
 	mayChange();
+	if (!lstatSync(modulePath,{throwIfNoEntry:false})) return;
+	if (!recognizedDirectory(modulePath)) throw Error("В папке модуля есть посторонние файлы");
 	for (const f of game.files) {
 		const file = join(modulePath, f.name);
 		if (existsSync(file)) unlinkSync(file);
@@ -190,9 +208,12 @@ function readState() {
 		mode: config.mode,
 		listed: config.listed,
 		data: config.data,
-		recover: Boolean(saved && (!saved.gameId || saved.gameId === game.id)),
-		catalog: deployment.scope === "lotomal-lab" ? publicCatalog.map(row => row.id === "lotomal"
-			? {...row, status:"available", version:"0.1.0", description:"Локальное испытание ручного розыгрыша."} : row) : publicCatalog,
+		recover: canRecover(saved),
+		catalog: publicCatalog.map(row => {
+			const module = catalog.find(entry => entry.id === row.id);
+			return module?.externalPackage && (deployment.scope === "lotomal-lab" || module.externalPackage.releaseTag)
+				? {...row, status:"available",version:module.version,description:module.summary} : row;
+		}),
 		games: catalog.map((m) => ({ id: m.id, title: m.title })),
 		gameId: game.id,
 		gameTitle: game.title,
@@ -354,12 +375,7 @@ async function start(recover) {
 	mayChange();
 	if (!installed()) throw Error("Установите проверенный модуль из магазина");
 	const saved = recent();
-	if (
-		recover &&
-		(!saved ||
-			saved.version !== game.version ||
-			(saved.gameId && saved.gameId !== game.id))
-	)
+	if (recover && !canRecover(saved))
 		throw Error("Нет сохранённого лобби этой версии");
 	const id = recover ? saved.id : randomUUID(),
 		dir = roomDir(id);
@@ -387,7 +403,7 @@ async function start(recover) {
 			atomic(journal(), {
 				id,
 				port,
-				version: game.version,
+				version: recover ? saved.version : game.version,
 				gameId: game.id,
 				guests: allowGuests,
 				publicPilot: publicRoom,
@@ -454,6 +470,7 @@ async function action(m) {
 			if (!pick) throw Error("Недоступный игровой модуль");
 			game = pick;
 			modulePath = join(bundle, "dist", "games", game.directory);
+			restoreInterruptedInstall();
 			config.selected = game.id;
 			atomic(prefs, config);
 			break;
@@ -461,7 +478,7 @@ async function action(m) {
 		case "state":
 			break;
 		case "install":
-			install(m.value);
+			await install(m.value);
 			break;
 		case "remove":
 			remove();

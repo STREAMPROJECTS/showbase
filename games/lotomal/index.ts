@@ -50,11 +50,12 @@ const players = ["player", "owner"] as const;
 export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 	manifest: {
 		id: "lotomal",
-		version: "0.1.0",
+		version: "0.1.1",
 		manifestVersion: 1,
 		sdkVersion: 1,
 		stateVersion: 1,
 	},
+	readableSaveVersions: ["0.1.0"],
 	state,
 	privateData,
 	initial: () => ({
