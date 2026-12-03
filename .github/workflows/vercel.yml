@@ -6,6 +6,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
 jobs:
   deploy:
     if: github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository
@@ -17,6 +18,17 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      - name: Require the platform database check when triggered for this main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow platform-integration.yml --branch main \
+            --event push --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -n "$run" ]]; then
+            gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 10 --exit-status
+          fi
       - run: npm install --global vercel@68.2.0
       - name: Deploy verified main to Vercel Hobby
         env:

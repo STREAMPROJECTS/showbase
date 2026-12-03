@@ -141,7 +141,10 @@ try {
 		"postgres:17",
 	);
 	await ready(() => {
-		return sql("select 1") === "1";
+		// The image briefly runs a socket-only server while initializing the cluster.
+		// TCP accepts clients only once the final server has started.
+		docker(["exec", pg, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]);
+		return true;
 	}, "Postgres");
 	sql(`create role anon; create role authenticated; create role authenticator noinherit login password '${password}';
  grant anon,authenticated to authenticator; create role supabase_auth_admin login password '${password}';
