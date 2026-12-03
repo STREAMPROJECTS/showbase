@@ -63,6 +63,14 @@ try {
 		});
 	}
 	await client.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+	await page.locator("#room-code").focus();
+	await page.keyboard.press("Tab");
+	assert(await button.evaluate(el => el.matches(":focus-visible")));
+	await page.keyboard.down("Space");
+	await page.waitForTimeout(160);
+	assert.equal(await button.evaluate(el => getComputedStyle(el).transform), "none");
+	await page.locator("#room-code").focus();
+	await page.keyboard.up("Space");
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await button.hover();
 	await page.mouse.down();

@@ -1,0 +1,32 @@
+{
+  "browser": "158.0.8127.89",
+  "rows": [
+    {
+      "cpuThrottle": 1,
+      "frames": 90,
+      "layouts": 1,
+      "p95FrameIntervalMs": 4.2,
+      "maxFrameIntervalMs": 16.7
+    },
+    {
+      "cpuThrottle": 4,
+      "frames": 90,
+      "layouts": 1,
+      "p95FrameIntervalMs": 4.2,
+      "maxFrameIntervalMs": 4.3
+    }
+  ],
+  "reduced": {
+    "transform": "none",
+    "duration": "0s"
+  },
+  "widths": [
+    320,
+    390,
+    600,
+    601,
+    768,
+    1024,
+    1440
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "browser": "158.0.8127.89",
+  "results": [
+    {
+      "screen": "home-1440",
+      "violations": []
+    },
+    {
+      "screen": "home-1920",
+      "violations": []
+    },
+    {
+      "screen": "home-1280",
+      "violations": []
+    },
+    {
+      "screen": "home-390",
+      "violations": []
+    },
+    {
+      "screen": "offline-mobile",
+      "violations": []
+    },
+    {
+      "screen": "catalog",
+      "violations": []
+    },
+    {
+      "screen": "lotomal",
+      "violations": []
+    },
+    {
+      "screen": "game",
+      "violations": []
+    },
+    {
+      "screen": "lobbies",
+      "violations": []
+    },
+    {
+      "screen": "streams",
+      "violations": []
+    },
+    {
+      "screen": "streamer-unlisted",
+      "violations": []
+    },
+    {
+      "screen": "login",
+      "violations": []
+    },
+    {
+      "screen": "developers",
+      "violations": []
+    },
+    {
+      "screen": "profile",
+      "violations": []
+    },
+    {
+      "screen": "library",
+      "violations": []
+    }
+  ],
+  "errors": []
+}
