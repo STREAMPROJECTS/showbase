@@ -58,5 +58,13 @@ jobs:
           curl --fail --silent --show-error --header "Authorization: Bearer $VERCEL_TOKEN" \
             "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID" | \
             jq -e --arg org "$VERCEL_ORG_ID" --arg prj "$VERCEL_PROJECT_ID" '.accountId==$org and .id==$prj and .name=="showbase"' >/dev/null
-          vercel deploy --yes --target=preview --scope showbase \
-            --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1
+          url=$(vercel deploy --yes --target=preview --scope showbase \
+            --env SHOWBASE_CATALOG_PREVIEW=1 --build-env SHOWBASE_CATALOG_PREVIEW=1)
+          [[ "$url" =~ ^https://showbase-[a-z0-9]+-showbase\.vercel\.app$ ]]
+          printf '%s\n' "$url"
+          vercel curl "$url/" --scope showbase > "$RUNNER_TEMP/index.html"
+          grep -Fq 'name="showbase-catalog-preview"' "$RUNNER_TEMP/index.html"
+          vercel curl "$url/api/catalog" --scope showbase | jq -e 'any(.games[]; .id=="showbase.test-game" and .status=="available")'
+          vercel curl "$url/api/twitch/config" --scope showbase | jq -e '.enabled==false'
+          vercel curl "$url/api/streams" --scope showbase | jq -e '.status=="unavailable" and .streams==[]'
+          vercel curl "$url/play.html" --scope showbase | grep -F 'Комнаты на этом стенде отключены' >/dev/null
