@@ -21,8 +21,9 @@ const symbols: Record<string, string> = {
  search:"magnifying-glass", arrow:"arrow-right", ticket:"ticket", play:"play",
  screen:"desktop", back:"arrow-left", check:"check", external:"arrow-up-right",
 };
-export function icon(name: string) {
- return `<svg aria-hidden="true" viewBox="0 0 256 256"><use href="/identity/icons.svg#${symbols[name] ?? "arrow-right"}"></use></svg>`;
+export function icon(name: string, selected = false) {
+ const variant = selected && ["catalog", "streams", "lobbies", "library"].includes(name) ? "-fill" : "";
+ return `<svg aria-hidden="true" viewBox="0 0 256 256"><use href="/identity/icons.svg#${symbols[name] ?? "arrow-right"}${variant}"></use></svg>`;
 }
 export const badge = (g: Game) =>
 	'<span class="badge ' +
@@ -33,29 +34,19 @@ export const badge = (g: Game) =>
 export const cover = (g: Game) =>
 	/^\/art\/[a-z0-9_-]+\.webp$/.test(g.cover) ? g.cover : "/art/counter.webp";
 export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
+const editions: Record<string,string> = {
+ "showbase.test-game": "counter", lotomal: "lotomal", "wheel-show": "wheel",
+};
 export const cards = (games: Game[], featured = false) =>
-	'<div class="grid' + (featured ? ' featured' : '') + '">' +
-	games
-		.map(
-			(g, index) =>
-				'<a class="game-card" href="' +
-				gameLink(g) +
-				'"><div class="thumb"><img src="' +
-				cover(g) +
-				'" width="640" height="360" loading="' + (featured && index === 0 ? "eager" : "lazy") + '" alt="">' +
-				badge(g) +
-				'</div><div class="card-info"><div><h3>' +
-				html(g.title) +
-				"</h3><p>" +
-				html(g.category) +
-				" · " +
-				html(g.players) +
-				"</p></div>" +
-				icon("arrow") +
-				"</div></a>",
-		)
-		.join("") +
-	"</div>";
+ `<div class="grid editions">${games.map((g, index) => {
+  const edition = editions[g.id] ?? "";
+  return `<a class="game-card" data-edition="${edition}" href="${gameLink(g)}">
+   <div class="game-jacket"><picture>
+   ${edition ? `<source media="(max-width:600px)" srcset="/identity/portraits/${edition}.webp">` : ""}
+   <img width="640" height="360" loading="${featured && index === 0 ? "eager" : "lazy"}" src="${cover(g)}" alt=""></picture>
+   <div class="jacket-title"><span>${html(g.category)}</span><h3>${html(g.title)}</h3></div></div>
+   <div class="edition-info">${badge(g)}<span>${html(g.players)}</span></div></a>`;
+ }).join("")}</div>`;
 export const empty = (
 	head: string,
 	body: string,
@@ -76,8 +67,8 @@ export const empty = (
 	"</a></div>";
 export function joinForm() {
 	return (
-		'<form id="join" class="join-form"><label for="room-code">Код лобби</label><div class="code-box"><input id="room-code" name="code" placeholder="Например, A1B2C3D4" pattern="[0-9a-fA-F]{8}" minlength="8" maxlength="8" autocapitalize="characters" spellcheck="false" required><button aria-label="Подключиться по коду">' +
-		icon("arrow") +
+		'<form id="join" class="join-form"><label for="room-code">Код лобби</label><div class="code-box"><input id="room-code" name="code" placeholder="A1B2 C3D4" pattern="[0-9a-fA-F]{8}" minlength="8" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button aria-label="Подключиться по коду">' +
+		'Подключиться ' + icon("arrow") +
 		'</button></div><small class="field-message" role="status"></small></form>'
 	);
 }
@@ -93,10 +84,10 @@ export function home(games: Game[]) {
 			Number(a.category === "Диагностика") -
 			Number(b.category === "Диагностика"),
 	);
-	return `<div class="home-head"><h1>Игровая площадка</h1><a class="host-download" href="#download">${icon("download")} Скачать Host</a></div>
- <div class="home-layout"><section class="discovery">${section("Игры", "#catalog", "Весь каталог")}${games.length ? cards(ordered,true) : "<p>В каталоге пока нет опубликованных игр.</p>"}</section>
- <section class="join-strip"><div class="strip-heading">${icon("ticket")}<div><h2>Есть код лобби?</h2><p>Введите код из приглашения ведущего.</p></div></div>${joinForm()}</section></div>
- ${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}`;
+ return `<section class="playbar"><h1>Игровая площадка</h1>${joinForm()}</section>
+ <section class="discovery">${section("Игры", "#catalog", "Весь каталог")}${games.length ? cards(ordered,true) : "<p>В каталоге пока нет опубликованных игр.</p>"}</section>
+ <div class="community"><section>${section("Публичные лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
+ <section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
 
 }
 export function gamePage(g: Game, session: Session) {
@@ -104,16 +95,14 @@ export function gamePage(g: Game, session: Session) {
 	return (
 		'<a class="crumb" href="#catalog">' +
 		icon("back") +
-		' Каталог игр</a><div class="game-banner"><img src="' +
+		' Каталог игр</a><section class="game-spread"><div class="game-banner"><img width="760" height="428" src="' +
 		cover(g) +
-		'" alt=""></div><section class="detail"><div>' +
+		'" alt=""></div><div class="detail"><div>' +
 		badge(g) +
 		"<h1>" +
 		html(g.title) +
 		'</h1><p class="lead">' +
 		html(g.tagline) +
-		"</p><h2>Об игре</h2><p>" +
-		html(g.description) +
 		'</p></div><aside class="purchase"><div class="meta"><span>Разработчик</span><b>' +
 		html(g.developer) +
 		"</b><span>Жанр</span><b>" +
@@ -136,7 +125,7 @@ export function gamePage(g: Game, session: Session) {
 				(g.status === "available"
 					? " · Приобретение платных игр пока закрыто.</p>"
 					: ". Установка откроется после выпуска.</p>")) +
-		`</aside></section>
+		`</aside></div></section><section class="game-about"><h2>Об игре</h2><p>${html(g.description)}</p></section>
 		${g.id === "showbase.test-game" ? '<section class="game-spec"><h2>Как проходит раунд</h2><p>Организатор запускает Host на Windows x64. Игроку и зрителю нужен браузер. Камера и микрофон для «Счётчика» не требуются.</p><figure><img src="/art/round.webp" width="474" height="300" alt="Экран ведущего после первого очка в тестовом раунде"><figcaption>Экран ведущего · Счётчик</figcaption></figure></section>' : ""}
 		${section("Публичные лобби", "#lobbies", "Все лобби")}${lobbyRegion()}
 		${section("Сейчас в эфире", "#streams", "Все эфиры")}${liveRegion()}`

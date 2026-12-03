@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
-  --bg:#111113; --surface:#18181b; --hover:#222226; --active:#29292e;
-  --line:#2d2d32; --strong:#3b3b42; --control:#777781;
+  --bg:#131416; --surface:#1b1d1f; --hover:#222226; --active:#29292e;
+  --line:#323536; --strong:#464a49; --control:#777781;
   --text:#f4f4f5; --secondary:#aaaab4; --muted:#9797a1;
   --accent:#c6f36b; --on-accent:#151810; --success:#80ce92;
   --live:#f05260; --error:#ff8992; --warning:#e8b75b; --twitch:#7431c9;
@@ -10,6 +10,8 @@
   --s1:2px; --s2:4px; --s3:6px; --s4:8px; --s5:12px; --s6:16px;
   --s7:20px; --s8:24px; --s9:32px; --s10:40px;
   --small-radius:4px; --control-radius:6px; --cover-radius:8px; --dialog-radius:12px;
-  --button-height:38px; --header-height:56px; --sidebar:232px; --statusbar:32px;
+  --jacket-paper:#e4e5e1; --jacket-ink:#202422;
+  --masthead-size:clamp(26px, 2.2vw, 34px); --jacket-title-size:clamp(22px,2vw,29px);
+  --reading-width:1248px; --button-height:38px; --header-height:56px; --sidebar:232px; --statusbar:32px;
   --motion:120ms; --dialog-motion:180ms;
 }

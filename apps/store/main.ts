@@ -188,22 +188,11 @@ function route() {
 }
 function header(path: string) {
 	screen = path;
-	byId("navigation").innerHTML = menuItems
-		.map(
-			([id, label, symbol]) =>
-				"<a " +
-				(path === id || (id === "streams" && path.startsWith("streamer/")) || (id === "catalog" && path.startsWith("game/"))
-					? 'aria-current="page" '
-					: "") +
-				'href="#' +
-				id +
-				'">' +
-				icon(symbol ?? "") +
-				"<span>" +
-				label +
-				"</span></a>",
-		)
-		.join("");
+ byId("navigation").innerHTML = menuItems.map(([id,label,symbol]) => {
+  const current = path === id || (id === "streams" && path.startsWith("streamer/")) ||
+   (id === "catalog" && path.startsWith("game/"));
+  return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
+ }).join("");
 	profile.href = accountError || session.user ? "#profile" : "#login";
 	profile.innerHTML = `${icon("user")}<span>${html(accountError ? "Аккаунт недоступен" : (session.user?.name ?? "Войти"))}</span>`;
 	byId("sidebar").classList.remove("open");
@@ -302,9 +291,8 @@ async function loadLobbies(id: number, gameId?: string) {
 							html(l.title) +
 							"</b><small>" +
 							html(games.find((g) => g.id === l.gameId)?.title) +
-							"</small></div><code>" +
-							html(l.code) +
-							"</code>" +
+							"</small></div>" +
+                            (screen === "home" ? '<span class="lobby-open">Войти</span>' : `<code>${html(l.code)}</code>`) +
 							icon("arrow") +
 							"</a>",
 					)
@@ -782,6 +770,24 @@ main.addEventListener("submit", (e) => {
 			form,
 		);
 });
+// Allow a room code to be pasted as two groups without losing its final digit.
+main.addEventListener("input", event => {
+ const field = event.target;
+ if (field instanceof HTMLInputElement && field.id === "room-code") {
+  const normalized = field.value.toUpperCase().replace(/[\s-]/g, "");
+  if (normalized !== field.value) field.value = normalized;
+ }
+});
+function connectionChanged() {
+ byId("offline").hidden = navigator.onLine;
+}
+window.addEventListener("offline", connectionChanged);
+window.addEventListener("online", () => {
+ connectionChanged();
+ if (catalogError || accountError) void start();
+ else if (byId("streams-list")) void loadStreams(epoch, screen.startsWith("game/") ? screen.slice(5) : undefined);
+});
+connectionChanged();
 function searchCatalog() {
 	const q = search.value;
 	const hash = `#catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`;
@@ -795,7 +801,7 @@ byId("search").addEventListener("submit", (e) => {
 });
 search.addEventListener("input", searchCatalog);
 document.addEventListener("keydown", (e) => {
-	if (e.key === "/" && !(e.target instanceof HTMLInputElement)) {
+	if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]"))) {
 		e.preventDefault();
 		search.focus();
 	}
@@ -809,11 +815,14 @@ document.querySelector(".skip")?.addEventListener("click", (event) => {
 	event.preventDefault();
 	main.focus();
 });
-byId("menu").onclick = () =>
-	byId("menu").setAttribute(
-		"aria-expanded",
-		String(byId("sidebar").classList.toggle("open")),
-	);
+byId("menu").onclick = () => {
+ const opened = byId("sidebar").classList.toggle("open");
+ byId("menu").setAttribute("aria-expanded", String(opened));
+ if (opened) {
+  const nav = byId("navigation");
+  (nav.querySelector<HTMLAnchorElement>("a[aria-current]") ?? nav.querySelector<HTMLAnchorElement>("a"))?.focus();
+ }
+};
 if (notice === "cancelled" || notice === "failed") {
 	const address = new URL(location.href);
 	address.searchParams.delete("twitch");
@@ -835,6 +844,7 @@ window.addEventListener("hashchange", async () => {
 		await twitchConfig;
 	} else authMessage = "";
 	render();
+	main.focus({preventScroll:true});
 	window.scrollTo(0, 0);
 });
 document.addEventListener("visibilitychange", () => {
