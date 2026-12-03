@@ -5,6 +5,7 @@ import {
 	errorCode,
 	reject,
 	type Command,
+	type PageRequest,
 	type Join,
 } from "../../packages/protocol/index.js";
 export interface Client {
@@ -17,6 +18,7 @@ export class Participants<S, P> {
 		string,
 		{
 			actor: Actor<P>;
+			page?: { name: string; cursor: number };
 			client: Client;
 			start: number;
 			count: number;
@@ -81,7 +83,7 @@ export class Participants<S, P> {
 	}
 	dispatch(
 		peer: string,
-		action: Command | { type: "ping"; id: string },
+		action: Command | PageRequest | { type: "ping"; id: string },
 		client: Client,
 	) {
 		try {
@@ -96,6 +98,15 @@ export class Participants<S, P> {
 				client.deliver({ v: 1, type: "pong", id: action.id });
 				return;
 			}
+			if (action.type === "page") {
+				if (action.room !== this.room.code) reject("ROOM_NOT_FOUND");
+				const page = { name: action.name, cursor: action.cursor };
+				const snapshot = this.room.snapshot(entry.actor, page);
+				entry.page = page;
+				if (entry.previous) entry.previous = snapshot;
+				client.deliver(snapshot);
+				return;
+			}
 			const result = this.room.apply(entry.actor, action);
 			client.deliver({
 				v: 1,
@@ -105,7 +116,7 @@ export class Participants<S, P> {
 			});
 			if (result.changed)
 				for (const p of this.peers.values()) {
-					const next = this.room.snapshot(p.actor);
+					const next = this.room.snapshot(p.actor, p.page);
 					p.client.deliver(p.previous ? update(p.previous, next) : next);
 					if (p.previous) p.previous = next;
 				}

@@ -121,6 +121,16 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			.waitFor();
 		if (name) await shot(p, name);
 	}
+	await page("settings", "О сборке");
+	const manifestResponse = await p.request.get(origin + "/build-manifest.json");
+	assert.equal(manifestResponse.status(), 200);
+	const manifest = await manifestResponse.json();
+	assert.match(manifest.commit, /^[a-f0-9]{40}$/);
+	assert.ok(await p.getByText(manifest.commit, { exact: false }).count());
+	assert.equal(
+		await p.getByRole("link", { name: "Манифест сборки" }).getAttribute("href"),
+		"/build-manifest.json",
+	);
 	await page("home", "Игровая площадка", "web-home");
 	await p.getByRole("link", { name: /Счётчик/ }).click();
 	await p

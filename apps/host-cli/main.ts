@@ -41,8 +41,7 @@ const room = new Room(
 	await loadGame(process.env.SHOWBASE_GAME_ID),
 	Math.max(256, peerLimit + 16),
 	allowGuestCodes,
-	!allowGuestCodes &&
-		process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
+	process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
 		new URL(origin).hostname === "127.0.0.1" &&
 		new URL(relayOrigin).hostname === "127.0.0.1",
 );

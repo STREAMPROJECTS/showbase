@@ -21,6 +21,7 @@ export const join = z.strictObject({
 	name: z.string().trim().min(1).max(40),
 	proof,
 	invite: proof.optional(),
+	localProfile: proof.optional(),
 	resume: z.boolean(),
 	delta: z.literal(true).optional(),
 	rtc: z.literal(true).optional(),
@@ -67,12 +68,30 @@ export const signal = z
 		failed: z.literal(true).optional(),
 	})
 	.refine((m) => Boolean(m.answer) !== Boolean(m.failed));
-export const browserAction = z.discriminatedUnion("type", [ping, command]);
+export const page = z.strictObject({
+	v,
+	type: z.literal("page"),
+	room: roomCode,
+	id: z.uuid(),
+	name: z.string().max(32),
+	cursor: z.number().int().nonnegative().max(2147483647),
+});
+export type PageRequest = z.infer<typeof page>;
+export const browserAction = z.discriminatedUnion("type", [
+	ping,
+	command,
+	page,
+]);
 export const inbound = z.discriminatedUnion("type", [
 	z.strictObject({ v, type: z.literal("registered"), room: roomCode }),
 	z.strictObject({ v, type: z.literal("signal"), peer: peerId, signal }),
 	z.strictObject({ v, type: z.literal("attach"), peer: peerId, join }),
-	z.strictObject({ v, type: z.literal("dispatch"), peer: peerId, command }),
+	z.strictObject({
+		v,
+		type: z.literal("dispatch"),
+		peer: peerId,
+		command: z.union([command, page]),
+	}),
 	z.strictObject({ v, type: z.literal("ping"), peer: peerId, id: peerId }),
 	z.strictObject({ v, type: z.literal("detach"), peer: peerId }),
 ]);

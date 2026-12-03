@@ -114,6 +114,7 @@ for (const [file] of assets.values())
 copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.js"));
 copy("dist/games/lotomal/ui.js", join(runtime, "dist/apps/web/views/lotomal.js"));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
+copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);
 function dep(name, baseReq = req) {

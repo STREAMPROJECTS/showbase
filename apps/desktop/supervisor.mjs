@@ -1,4 +1,5 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
+import { exportResults } from "./results.mjs";
 import deployment from "./deployment.json" with { type: "json" };
 import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
@@ -42,6 +43,7 @@ const atomic = (file, value) => {
 const config = existsSync(prefs)
 	? json(prefs)
 	: { data: join(profile, "data"), mode: "protected", listed: false };
+if (!config.statsScope) {config.statsScope = randomUUID(); atomic(prefs,config);}
 const catalog = json(join(bundle, "packages", "manifest.json"));
 let game = catalog.find((m) => m.id === config.selected) || catalog[0];
 if (!game) throw Error("Missing first-party modules");
@@ -240,6 +242,7 @@ function envFor(dir) {
 		SHOWBASE_ALLOW_GUEST_CODES: allowGuests ? "yes" : "no",
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
 		SHOWBASE_GAME_ID: game.id,
+		SHOWBASE_LOCAL_STATS_SCOPE: game.id === "lotomal" && !publicRoom ? config.statsScope : "",
 		SHOWBASE_EXPERIMENTAL_LOTOMAL: game.id === "lotomal" && !publicRoom ? "1" : "0",
 		SHOWBASE_TRANSPORT: config.mode,
 		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
@@ -367,7 +370,7 @@ async function start(recover) {
 		: !game.externalPackage && config.publicPilot === true;
 	allowGuests = recover ? saved.guests !== false : config.guests !== false;
 	if (publicRoom && (deployment.scope === "lotomal-lab" || game.externalPackage)) throw Error("Публичные комнаты в локальной сборке отключены");
-	port = await availablePort(recover ? saved.port : 4317);
+	port = await availablePort(recover ? saved.port : config.localGamePort ?? 4317);
 	const env = envFor(dir);
 	// The local device registry belongs to this desktop installation. Never send
 	// a device key to an already-running process occupying the preferred port.
@@ -402,6 +405,7 @@ async function start(recover) {
 					atomic(prefs, config);
 				}
 				online = true;
+				if (!publicRoom && config.localGamePort !== port) {config.localGamePort = port; atomic(prefs,config);}
 				remember();
 				publish();
 				notify();
@@ -509,6 +513,11 @@ async function action(m) {
 			config.data = join(resolve(m.value), "ShowbaseData");
 			mkdirSync(config.data, { recursive: true });
 			atomic(prefs, config);
+			break;
+		case "export-results":
+			mayChange();
+			if(typeof m.value !== "string") throw Error("Выберите новый файл");
+			exportResults(config.data,m.value);
 			break;
 		case "room-password": {
 			if (!host || !localReady || publicRoom || allowGuests || game.id !== "lotomal" ||

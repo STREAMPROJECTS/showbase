@@ -8,7 +8,15 @@ export function publicHtml(input: string, relay: string, local = false) {
 		new URL(relay).hostname === "127.0.0.1" &&
 		process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
 		process.env.SHOWBASE_ALLOW_GUEST_CODES === "no";
+	const scope =
+		!local &&
+		new URL(relay).hostname === "127.0.0.1" &&
+		process.env.SHOWBASE_LOCAL_STATS_SCOPE;
 	return input
+		.replace(
+			'<meta name="showbase-profile-scope" content="">',
+			`<meta name="showbase-profile-scope" content="${scope && /^[a-f0-9-]{36}$/.test(scope) ? scope : ""}">`,
+		)
 		.replace(
 			'<meta name="showbase-guest-password" content="">',
 			`<meta name="showbase-guest-password" content="${password ? "yes" : ""}">`,

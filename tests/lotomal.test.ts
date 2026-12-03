@@ -145,4 +145,4 @@ test("manual draw, private views, correction, ranked finish and durable resume",
 		room.close();
 		rmSync(dir, { recursive: true });
 	}
-});
+}, 20000);

@@ -28,6 +28,18 @@ for (const transport of ["protected", "direct-only"]) test(`Four Lotomal roles, 
 	}
 	const admin = await enter("admin"), player = await enter("player"),
 		spectator = await enter("spectator"), overlay = await enter("overlay");
+	for(let i=1;i<=6;i++) {
+		await player.getByRole("textbox",{name:"Сообщение"}).fill("message-"+i);
+		await player.getByRole("button",{name:"Отправить"}).click();
+		await spectator.getByText("player · message-"+i,{exact:true}).waitFor();
+	}
+	const revision=await spectator.locator("#revision").textContent();
+	await spectator.getByRole("button",{name:"Предыдущие сообщения"}).click();
+	await spectator.getByText("player · message-1",{exact:true}).waitFor();
+	assert.equal(await spectator.locator("#revision").textContent(),revision);
+	assert.equal(await player.getByText("player · message-1",{exact:true}).count(),0);
+	await spectator.getByRole("button",{name:"Последние сообщения"}).click();
+	await spectator.getByText("player · message-6",{exact:true}).waitFor();
 	await admin.getByRole("button",{name:"Начать раунд",exact:true}).click();
 	const table = player.getByRole("table",{name:"Ваша карточка Lotomal"});
 	await table.waitFor();

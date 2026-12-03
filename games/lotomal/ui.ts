@@ -4,6 +4,7 @@ export function renderLotomal(
 	role: string,
 	act: (kind: string, payload?: Record<string, unknown>) => void,
 	enabled: boolean,
+	requestPage?: (name: string, cursor: number) => void,
 ) {
 	const drawn = view.drawn;
 	if (!Array.isArray(drawn) || !Array.isArray(view.leaders))
@@ -187,6 +188,16 @@ export function renderLotomal(
 	}
 	if (role !== "overlay" && Array.isArray(view.chat)) {
 		text("h2", "Чат комнаты");
+		if (
+			requestPage &&
+			typeof view.chatBefore === "number" &&
+			view.chatBefore > 0
+		) {
+			const cursor = view.chatBefore;
+			button("Предыдущие сообщения", () => requestPage("chat", cursor));
+		}
+		if (requestPage && view.chatHistory)
+			button("Последние сообщения", () => requestPage("chat", 0));
 		for (const row of view.chat) {
 			const line = text("p", row.name + " · " + row.text);
 			if (role === "owner")

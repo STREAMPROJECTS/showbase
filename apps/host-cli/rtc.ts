@@ -1,7 +1,7 @@
 import { PeerConnection } from "node-datachannel";
 import { negotiationServers, stun, policy, turnOnly } from "./rtc-config.js";
 import { parse, browserAction } from "../../packages/protocol/index.js";
-import type { Command } from "../../packages/protocol/index.js";
+import type { Command, PageRequest } from "../../packages/protocol/index.js";
 import type { Client } from "./participants.js";
 
 // The authenticated Host uplink remains the revocation boundary after signaling ends.
@@ -9,7 +9,9 @@ export function offer(
 	peer: string,
 	signal: Client,
 	opened: (channel: Client) => void,
-	dispatch: (action: Command | { type: "ping"; id: string }) => void,
+	dispatch: (
+		action: Command | PageRequest | { type: "ping"; id: string },
+	) => void,
 	failed: (code?: string) => void,
 ) {
 	const { iceServers, turn } = negotiationServers();

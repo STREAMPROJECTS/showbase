@@ -42,5 +42,10 @@ export interface GameModule<S, P> {
 		| { type: "started"; round: number }
 		| { type: "finished"; round: number; winner: string; draws: number }
 		| undefined;
-	view(state: Readonly<S>, actor: Readonly<Actor<P>>): Record<string, unknown>;
+	pages?: Readonly<Record<string, readonly Role[]>>;
+	view(
+		state: Readonly<S>,
+		actor: Readonly<Actor<P>>,
+		page?: { name: string; cursor: number },
+	): Record<string, unknown>;
 }

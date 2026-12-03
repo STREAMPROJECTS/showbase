@@ -22,6 +22,8 @@ jobs:
       - run: pnpm run build:site
       - run: pnpm run e2e
       - run: pnpm run build:desktop
+      - run: node --test tests/lotomal.e2e.mjs
+      - run: node scripts/lotomal-installed.mjs --external
       - run: node scripts/desktop-repair-test.mjs
       - name: Verify the installed native callback and DPAPI persistence
         shell: powershell

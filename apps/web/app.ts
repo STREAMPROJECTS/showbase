@@ -53,6 +53,7 @@ let last: Snapshot | undefined;
 let reconnects = 0;
 let fallback = false;
 let rtc: BrowserChannel | undefined;
+let localProfile: string | undefined;
 let closeTransport: (() => void) | undefined;
 function diagnostics(rtt?: number) {
 	el("transport").textContent = [
@@ -86,7 +87,27 @@ function draw() {
 		closeTransport?.();
 		return;
 	}
-	render(el("game"), last.view, last.role, action, online && !saved.pending);
+	render(
+		el("game"),
+		last.view,
+		last.role,
+		action,
+		online && !saved.pending,
+		(name, cursor) => {
+			if (online && socket && !saved.pending)
+				sendAction(
+					socket,
+					JSON.stringify({
+						v: 1,
+						type: "page",
+						room,
+						id: crypto.randomUUID(),
+						name,
+						cursor,
+					}),
+				);
+		},
+	);
 }
 function action(kind: string, payload: Record<string, unknown> = {}) {
 	if (
@@ -156,6 +177,7 @@ function connect() {
 				name: saved.name,
 				proof: saved.proof,
 				resume: saved.joined,
+				...(localProfile && !saved.joined ? { localProfile } : {}),
 				delta: true,
 				rtc: true,
 				...(fallback ? { fallback: true } : {}),
@@ -324,6 +346,21 @@ function connect() {
 		);
 	}
 }
+const profileScope =
+	location.hostname === "127.0.0.1" &&
+	document
+		.querySelector('meta[name="showbase-profile-scope"]')
+		?.getAttribute("content");
+const profileKey = profileScope ? "showbase/profile/" + profileScope : "";
+const rememberProfile = el<HTMLInputElement>("rememberProfile");
+if (profileKey && !privileged) {
+	const refresh = () => {
+		el("rememberLabel").hidden = role.value !== "player";
+	};
+	refresh();
+	role.addEventListener("change", refresh);
+	rememberProfile.checked = Boolean(localStorage.getItem(profileKey));
+}
 const passwordField = el<HTMLInputElement>("guestPassword");
 const allowPassword =
 	!privileged &&
@@ -347,6 +384,17 @@ async function begin() {
 					n.toString(16).padStart(2, "0"),
 				).join(""),
 			};
+	localProfile = undefined;
+	if (profileKey && as === "player") {
+		if (rememberProfile.checked) {
+			localProfile =
+				localStorage.getItem(profileKey) ||
+				Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+					n.toString(16).padStart(2, "0"),
+				).join("");
+			localStorage.setItem(profileKey, localProfile);
+		} else localStorage.removeItem(profileKey);
+	}
 	if (!saved.joined && allowPassword && passwordField.value) {
 		const password = passwordField.value;
 		passwordField.value = "";

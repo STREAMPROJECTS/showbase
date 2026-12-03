@@ -98,7 +98,7 @@ try {
 			!state.publicPilot &&
 			!state.guestOpen,
 	);
-	const code = state.code;
+	let code = state.code;
 	if (external) {
 		const password = randomBytes(12).toString("hex");
 		await command("room-password", password);
@@ -109,6 +109,7 @@ try {
 			const address = "http://127.0.0.1:" + state.port + "/?room=" + code;
 			await player.goto(address);
 			await player.locator("#nick").fill("Player");
+			await player.locator("#rememberProfile").check();
 			await player.locator("#guestPassword").fill("incorrect");
 			await player.locator("#enter").click();
 			await player.locator("#entry:not([hidden]) #enter:enabled").waitFor();
@@ -127,6 +128,13 @@ try {
 			const cells = player.getByRole("table").getByRole("button");
 			await cells.first().waitFor();
 			for (const number of await cells.allTextContents()) {
+				const expected = await player.locator("#revision").textContent();
+				await owner.waitForFunction(
+					(rev) => document.querySelector("#revision")?.textContent === rev,
+					expected,
+				);
+				// The manual operator stays below the normal per-participant command rate.
+				await new Promise((resolve) => setTimeout(resolve, 160));
 				await owner.getByRole("spinbutton").fill(number);
 				await owner.getByRole("button", { name: "Объявить номер" }).click();
 				await player
@@ -151,6 +159,50 @@ try {
 			await player
 				.getByRole("heading", { name: "Победитель: Player" })
 				.waitFor();
+			await command("stop");
+			await command("start");
+			assert.notEqual(state.code, code);
+			code = state.code;
+			await command("room-password", password);
+			await player.goto("http://127.0.0.1:" + state.port + "/?room=" + code);
+			await player.locator("#nick").fill("Player");
+			assert.ok(await player.locator("#rememberProfile").isChecked());
+			await player.locator("#guestPassword").fill(password);
+			await player.locator("#enter").click();
+			await player.locator("#game h1").waitFor();
+			await command("link", "local_owner");
+			await owner.goto(link);
+			await owner.locator("#nick").fill("Owner");
+			await owner.locator("#enter").click();
+			await owner
+				.getByRole("button", { name: "Начать раунд", exact: true })
+				.click();
+			await player.locator("table").waitFor();
+			await command("stop");
+			const exportFile = join(root, "results.jsonl");
+			await command("export-results", exportFile);
+			const rows = (await readFile(exportFile, "utf8"))
+				.trim()
+				.split("\n")
+				.map((s) => JSON.parse(s));
+			assert.equal(rows.filter((r) => r.type === "round").length, 1);
+			assert.deepEqual(
+				rows.filter((r) => r.linked),
+				[
+					{
+						type: "player",
+						name: "Player",
+						linked: true,
+						played: 2,
+						won: 1,
+						points: 100,
+					},
+				],
+			);
+			await command("recover");
+			console.log(
+				"PASS cross-room archive: same opt-in profile, two games played, one win, 100 points",
+			);
 			console.log(
 				"PASS installed ordinary Host: incorrect/correct shared password, manual 15-number round, winner, archive and restart",
 			);

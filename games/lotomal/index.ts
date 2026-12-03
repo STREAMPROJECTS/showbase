@@ -186,7 +186,12 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 				draws: after.drawn.length,
 			};
 	},
-	view(s, actor) {
+	pages: { chat: ["owner", "admin", "spectator", "player"] },
+	view(s, actor, page) {
+		const messages = page?.cursor
+			? s.chat.filter((m) => m.id < page.cursor)
+			: s.chat;
+		const chat = messages.slice(-4);
 		const leaders = Object.entries(s.players)
 			.map(([id, p]) => ({
 				name: p.name,
@@ -200,7 +205,13 @@ export const lotomal: GameModule<State, z.infer<typeof privateData>> = {
 			);
 		const view = {
 			settings: s.settings,
-			...(actor.role === "overlay" ? {} : { chat: s.chat.slice(-4) }),
+			...(actor.role === "overlay"
+				? {}
+				: {
+						chat,
+						chatBefore: messages.length > chat.length ? chat[0]?.id : 0,
+						chatHistory: Boolean(page?.cursor),
+					}),
 			phase: s.phase,
 			round: s.round,
 			drawn: s.drawn,

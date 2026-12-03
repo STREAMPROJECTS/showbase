@@ -43,7 +43,7 @@ export class Room<S, P> {
 		game: GameModule<S, P>,
 		private readonly maxSessions = sessionLimit,
 		private readonly allowGuestCodes = true,
-		private readonly sharedGuestAccess = false,
+		private readonly localGuestFeatures = false,
 	) {
 		if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 4096)
 			throw Error("Invalid session limit");
@@ -71,10 +71,13 @@ export class Room<S, P> {
 				if (row.module !== JSON.stringify(game.manifest))
 					reject("VERSION_MISMATCH");
 				game.state.parse(JSON.parse(String(row.state)));
-				if (this.sharedGuestAccess)
+				if (this.localGuestFeatures)
 					this.db.exec(
 						"CREATE TABLE IF NOT EXISTS guest_access(id INTEGER PRIMARY KEY CHECK(id=1), verifier BLOB NOT NULL)",
 					);
+				if (this.localGuestFeatures)
+					this.db.exec(`CREATE TABLE IF NOT EXISTS local_profiles(session TEXT PRIMARY KEY,profile TEXT NOT NULL);
+					CREATE TABLE IF NOT EXISTS round_players(round INTEGER,session TEXT,PRIMARY KEY(round,session))`);
 				if (game.roundEvent)
 					this.db.exec(`CREATE TABLE IF NOT EXISTS round_log (
 					round INTEGER PRIMARY KEY, started INTEGER, finished INTEGER, winner_id TEXT,
@@ -138,6 +141,13 @@ export class Room<S, P> {
 	attach(input: Join, audience: "local" | "relay" = "relay"): Actor<P> {
 		const req = parse(join, input);
 		if (req.room !== this.code) reject("ROOM_NOT_FOUND");
+		if (
+			req.localProfile &&
+			(!this.localGuestFeatures ||
+				req.role !== "player" ||
+				audience !== "relay")
+		)
+			reject("FORBIDDEN");
 		return this.transaction(() => {
 			const digest = hash(
 				audience === "local" ? `local/${req.proof}` : req.proof,
@@ -185,7 +195,7 @@ export class Room<S, P> {
 					);
 				if (!used.changes) {
 					if (
-						!this.sharedGuestAccess ||
+						!this.localGuestFeatures ||
 						audience !== "relay" ||
 						!["player", "spectator"].includes(req.role) ||
 						!req.invite
@@ -236,6 +246,10 @@ export class Room<S, P> {
 					actor.role,
 					JSON.stringify(actor.privateData),
 				);
+			if (req.localProfile)
+				this.db
+					.prepare("INSERT INTO local_profiles VALUES(?,?)")
+					.run(actor.id, hash(req.localProfile));
 			return actor;
 		});
 	}
@@ -298,10 +312,19 @@ export class Room<S, P> {
 		this.db.prepare("DELETE FROM departures WHERE session=?").run(id);
 		this.db.prepare("INSERT INTO archived_sessions VALUES(?)").run(id);
 	}
-	snapshot(actor: Actor<P>) {
+	snapshot(actor: Actor<P>, page?: { name: string; cursor: number }) {
+		if (
+			page &&
+			!(
+				this.game.pages &&
+				Object.hasOwn(this.game.pages, page.name) &&
+				this.game.pages[page.name]?.includes(actor.role)
+			)
+		)
+			reject("FORBIDDEN");
 		const row = this.current();
 		const state = this.game.state.parse(JSON.parse(String(row.state)));
-		const view = { ...this.game.view(state, actor) };
+		const view = { ...this.game.view(state, actor, page) };
 		if (actor.role === "owner" && this.game.roundEvent)
 			view.recentRounds = this.db
 				.prepare(
@@ -356,6 +379,12 @@ export class Room<S, P> {
 				this.db
 					.prepare("INSERT INTO round_log(round,started) VALUES(?,?)")
 					.run(event.round, Date.now());
+				if (this.localGuestFeatures)
+					this.db
+						.prepare(
+							"INSERT INTO round_players SELECT ?,id FROM sessions WHERE role IN ('owner','player') AND id NOT IN (SELECT session FROM archived_sessions) AND id NOT IN (SELECT session FROM removed_guests)",
+						)
+						.run(event.round);
 			} else if (event?.type === "finished") {
 				const seats = this.db
 					.prepare(`SELECT count(*) AS n FROM sessions

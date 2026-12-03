@@ -1050,6 +1050,11 @@ namespace Showbase
                     Jump("downloads");
                 }));
                 Storage();
+                if (!Flag("running"))
+                    Row(Button("Экспорт результатов Lotomal", 255, delegate {
+                        using (var save = new SaveFileDialog {Filter="Архив результатов (*.jsonl)|*.jsonl", FileName="Showbase-results-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".jsonl"})
+                            if (save.ShowDialog(this)==DialogResult.OK) Send(new {cmd="export-results", value=save.FileName});
+                    }));
                 DesktopOptions();
             }
             else if (tab == "downloads")
