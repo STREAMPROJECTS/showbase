@@ -4,12 +4,34 @@ if(!$Version){ $Version=(Get-Content -Raw -LiteralPath package.json | ConvertFro
 $assetsTask=Join-Path "artifacts/releases" ("v"+$Version)
 $root=Join-Path $PWD ('dist/publication-audit/upgrade-'+[guid]::NewGuid().ToString('N'))
 $env:SHOWBASE_INSTALL_TEST_ROOT=$root
-if((Get-FileHash -LiteralPath $Previous).Hash.ToLowerInvariant() -ne '26a90b3e6913b7f7f7cede8174311c0be3d7dcfce99de8658d223ba04466236b'){throw 'Unexpected previous installer digest'}
-foreach($setup in @((Resolve-Path -LiteralPath $Previous).Path,(Resolve-Path (Join-Path $assetsTask 'Showbase-Alpha-Setup.exe')).Path)){
+$previousSetup = (Resolve-Path -LiteralPath $Previous).Path
+$candidateSetup = (Resolve-Path -LiteralPath (Join-Path $assetsTask 'Showbase-Alpha-Setup.exe')).Path
+# The published 0.2.0 binary used 0.0.0.0 in its Windows version resource.
+$legacyFixture = (Get-FileHash -LiteralPath $previousSetup).Hash -eq '26a90b3e6913b7f7f7cede8174311c0be3d7dcfce99de8658d223ba04466236b'
+$previousVersion = if ($legacyFixture) { '0.2.0' } else { [Version]::Parse([Diagnostics.FileVersionInfo]::GetVersionInfo($previousSetup).FileVersion).ToString(3) }
+if ([Version]$previousVersion -ge [Version]$Version) { throw 'Expected an older baseline' }
+function Assert-SignedInstaller($path, $expectedVersion) {
+ $folder = Split-Path -Parent $path
+ $bytes = [IO.File]::ReadAllBytes((Join-Path $folder 'updates.json'))
+ $signature = [IO.File]::ReadAllBytes((Join-Path $folder 'updates.sig'))
+ $rsa = [Security.Cryptography.RSA]::Create()
+ try {
+  $rsa.FromXmlString((Get-Content -LiteralPath 'apps/desktop/assets/release-public.xml' -Raw))
+  if (!$rsa.VerifyData($bytes,$signature,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)) { throw 'Invalid release manifest signature' }
+ } finally { $rsa.Dispose() }
+ $m = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+ if ($m.version -ne $expectedVersion -or $m.platform -ne 'windows-x64' -or $m.bytes -ne (Get-Item -LiteralPath $path).Length -or $m.sha256 -ne (Get-FileHash -LiteralPath $path).Hash) { throw 'Unexpected installer in release verification' }
+}
+# Retain the original standalone 0.2.0 regression fixture, pinned to its published digest.
+if (!$legacyFixture) {
+ Assert-SignedInstaller $previousSetup $previousVersion
+}
+Assert-SignedInstaller $candidateSetup $Version
+foreach($setup in @($previousSetup,$candidateSetup)){
  $result=Start-Process -FilePath $setup -ArgumentList '--verify-install' -PassThru -Wait -WindowStyle Hidden
  if($result.ExitCode){throw 'Installer failed'}
 }
-$versions=Get-ChildItem $root -Directory -Filter '0.*'
+$versions=@(Get-ChildItem $root -Directory | Where-Object { $_.Name -like ($Version+'-*') -or $_.Name -like ($previousVersion+'-*') })
 if($versions.Count -ne 2){throw 'Previous installation missing'}
 $new=$versions|Where-Object Name -Like ($Version+'-*')
 $asm=[Reflection.Assembly]::LoadFile((Join-Path $new.FullName 'ShowbaseHost.exe'))
@@ -32,7 +54,7 @@ $verified.expiresUtc=[DateTime]::UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm:s
 $denied=$false
 try { $launch.Invoke($null,@('missing-test-installer',$verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
 if(!$denied){throw 'Same-version installer passed launch gate'}
-$verified.version='0.2.0'
+$verified.version=$previousVersion
 $denied=$false
 try { $launch.Invoke($null,@('missing-test-installer',$verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
 if(!$denied){throw 'Downgrade passed launch gate'}
@@ -50,7 +72,7 @@ if(!$denied){throw 'Invalid signature accepted'}
 $bad=Get-ChildItem $new.FullName -Recurse -File | Where-Object Name -Match '^(\.env(\..*)?|device\.key|invites\.json|.*\.sqlite.*|.*\.(pem|pfx)|host\.json|local-port|session-https-.*\.bin|join-route\.json)$'
 if($bad){throw 'Private runtime data in release'}
 Write-Output 'PASS two builds, previous program retained, signature accepted, edited manifest refused, private filenames absent'
-$older=$versions | Where-Object Name -Like '0.2.0-*'
+$older=$versions | Where-Object Name -Like ($previousVersion+'-*')
 node scripts/desktop-rollback-test.mjs $older.FullName $new.FullName
 if($LASTEXITCODE){throw 'Runtime rollback test failed'}
 Write-Output $new.FullName
