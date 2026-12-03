@@ -3,10 +3,12 @@ export class BrowserChannel {
 	private pc?: RTCPeerConnection;
 	private dc?: RTCDataChannel;
 	private ended = false;
+	released = false;
 	path = "relay";
 	constructor(
 		private ws: WebSocket,
 		private receive: (text: string) => void,
+		private disconnected: () => void,
 	) {}
 	async answer(
 		sdp: string,
@@ -136,7 +138,8 @@ export class BrowserChannel {
 	private fail() {
 		if (this.ended) return;
 		this.close();
-		if (this.ws.readyState === WebSocket.OPEN)
+		if (this.released) this.disconnected();
+		else if (this.ws.readyState === WebSocket.OPEN)
 			this.ws.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
 	}
 	close() {

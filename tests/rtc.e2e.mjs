@@ -88,7 +88,11 @@ test("browser and native host play over RTC, delta delivery and session recovery
 	);
 	const privateValue = await p.locator("#personal").innerText();
 	await owner.p.getByRole("button", { name: "Начать раунд" }).click();
+	const until = Date.now() + 4000;
+	while ((await relay.stats()).sockets !== 1 && Date.now() < until)
+		await new Promise((r) => setTimeout(r, 25));
 	const before = await relay.stats();
+	assert.equal(before.sockets, 1, "only the Host uplink remains");
 	await p.getByRole("button", { name: "Добавить очко" }).click();
 	await p.waitForFunction(
 		() => document.querySelector("#score").textContent === "1",

@@ -53,6 +53,7 @@ let last: Snapshot | undefined;
 let reconnects = 0;
 let fallback = false;
 let rtc: BrowserChannel | undefined;
+let closeTransport: (() => void) | undefined;
 function diagnostics(rtt?: number) {
 	el("transport").textContent = [
 		document.querySelector('meta[name="showbase-local"]')
@@ -82,7 +83,7 @@ function draw() {
 		el("game").replaceChildren();
 		report(explain("VERSION_MISMATCH"));
 		stopped = true;
-		socket?.close();
+		closeTransport?.();
 		return;
 	}
 	render(el("game"), last.view, last.role, action, online && !saved.pending);
@@ -92,7 +93,8 @@ function action(kind: string, payload: Record<string, unknown> = {}) {
 		!online ||
 		!last ||
 		saved.pending ||
-		socket?.readyState !== WebSocket.OPEN
+		!socket ||
+		(!rtc?.released && socket.readyState !== WebSocket.OPEN)
 	)
 		return;
 	saved.pending = {
@@ -125,12 +127,16 @@ function connect() {
 		target.searchParams.set("room", room);
 	const ws = new WebSocket(target);
 	socket = ws;
-	let first = true;
+	let first = true,
+		finished = false,
+		releaseOffered = false,
+		fallbackAllowed = false;
 	let probe: { id: string; at: number } | undefined;
 	function ping() {
-		if (!online || ws.readyState !== WebSocket.OPEN) return;
+		if (!online || (!channel.released && ws.readyState !== WebSocket.OPEN))
+			return;
 		if (probe) {
-			if (performance.now() - probe.at > 10000) ws.close();
+			if (performance.now() - probe.at > 10000) disconnect();
 			return;
 		}
 		probe = { id: crypto.randomUUID(), at: performance.now() };
@@ -156,10 +162,23 @@ function connect() {
 				invite: saved.invite,
 			}),
 		);
-	const channel = new BrowserChannel(ws, (text) => receive(text, true));
+	const channel = new BrowserChannel(
+		ws,
+		(text) => receive(text, true),
+		() => {
+			if (!stopped && fallbackAllowed) fallback = true;
+			disconnect();
+		},
+	);
+	function disconnect() {
+		if (channel.released) endSession();
+		else ws.close();
+	}
+	closeTransport = disconnect;
 	rtc = channel;
 	ws.onmessage = (event) => receive(event.data, false);
 	function receive(text: string, direct: boolean) {
+		if (finished) return;
 		let m: ReturnType<typeof decodeReply>;
 		try {
 			const wire = JSON.parse(text);
@@ -180,12 +199,26 @@ function connect() {
 				["direct", "turn"].includes(wire.path)
 			) {
 				channel.path = wire.path;
+				releaseOffered =
+					wire.path === "direct" && wire.releaseSignaling === true;
+				fallbackAllowed = wire.fallbackAllowed === true;
+				return;
+			}
+			if (
+				direct &&
+				releaseOffered &&
+				online &&
+				wire.v === 1 &&
+				wire.type === "signaling-released"
+			) {
+				channel.released = true;
+				ws.close(1000);
 				return;
 			}
 			m = decodeReply(wire, last);
 		} catch (e) {
 			if (e instanceof Error && e.message === "RESYNC") {
-				ws.close();
+				disconnect();
 				return;
 			}
 			stopped = true;
@@ -196,7 +229,7 @@ function connect() {
 						: "INVALID_PAYLOAD",
 				),
 			);
-			ws.close();
+			disconnect();
 			return;
 		}
 		if (m.type === "pong") {
@@ -255,6 +288,8 @@ function connect() {
 		report(saved.pending ? ru.waiting : ru.online);
 		if (first) {
 			fallback = false;
+			if (direct && releaseOffered)
+				channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
 			diagnostics();
 			ping();
 		}
@@ -262,6 +297,11 @@ function connect() {
 		first = false;
 	}
 	ws.onclose = () => {
+		if (!channel.released) endSession();
+	};
+	function endSession() {
+		if (finished) return;
+		finished = true;
 		channel.close();
 		clearInterval(interval);
 		clearTimeout(timeout);
@@ -282,7 +322,7 @@ function connect() {
 			connect,
 			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200,
 		);
-	};
+	}
 }
 function begin() {
 	room = code.value.trim().toUpperCase();

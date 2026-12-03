@@ -16,7 +16,7 @@ async function run() {
 		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
 		SHOWBASE_RTC_PEERS: "1000",
 	});
-	const connections = [],
+	const connections = new Set(),
 		users = [];
 	let admin;
 	try {
@@ -57,15 +57,47 @@ async function run() {
 		let score = 0;
 		const percent = (list, q) =>
 			list.toSorted((a, b) => a - b)[Math.ceil(q * list.length) - 1];
-		async function player() {
-			const wire = await s.wire();
+		let iceRetries = 0,
+			capacityRetries = 0,
+			phase = "setup",
+			target = 0,
+			completedInPhase = 0;
+		async function admission() {
+			const deadline = Date.now() + 45000;
+			for (;;) {
+				try {
+					return await s.wire();
+				} catch (error) {
+					if (!/response: 429/.test(error.message) || Date.now() > deadline)
+						throw error;
+					capacityRetries++;
+					await sleep(10000 + Math.random() * 500);
+				}
+			}
+		}
+		async function player(previous) {
+			const proof = previous?.proof ?? randomBytes(32).toString("hex");
+			for (let attempt = 0; ; attempt++) {
+				try {
+					return await negotiate(previous, proof);
+				} catch (error) {
+					if (!error.message.startsWith("RTC timeout:") || attempt >= 2)
+						throw error;
+					iceRetries++;
+					console.log(error.message + " (retry with same identity)");
+					await sleep(250 + Math.random() * 750);
+				}
+			}
+		}
+		async function negotiate(previous, proof) {
+			const wire = await admission();
 			wire.send({
 				v: 1,
 				type: "join",
 				room: h.code,
 				role: "player",
-				proof: randomBytes(32).toString("hex"),
-				resume: false,
+				proof,
+				resume: Boolean(previous),
 				name: "Load",
 				rtc: true,
 				delta: true,
@@ -79,10 +111,18 @@ async function run() {
 				iceServers: [],
 				maxMessageSize: 16384,
 			});
-			connections.push(pc);
-			let dc, last, waiter;
+			connections.add(pc);
+			let dc,
+				last,
+				waiter,
+				lastType = "offer";
 			const queue = [];
 			const user = {
+				proof,
+				close: () => {
+					pc.close();
+					connections.delete(pc);
+				},
 				send(value) {
 					assert.ok(dc.sendMessage(JSON.stringify(value)));
 				},
@@ -91,7 +131,11 @@ async function run() {
 					return new Promise((resolve, reject) => {
 						const timer = setTimeout(() => {
 							waiter = undefined;
-							reject(Error("RTC frame timeout"));
+							reject(
+								Error(
+									`RTC timeout: phase=${phase}, target=${target}, complete=${completedInPhase}, peer=${pc.state()}, last=${lastType}`,
+								),
+							);
 						}, 12000);
 						waiter = (value) => {
 							clearTimeout(timer);
@@ -104,16 +148,22 @@ async function run() {
 			pc.onDataChannel((channel) => {
 				dc = channel;
 				channel.onMessage((data) => {
-					const wire = JSON.parse(data);
-					if (wire.type === "path") {
-						assert.equal(wire.path, "direct");
+					const frame = JSON.parse(data);
+					lastType = frame.type;
+					if (frame.type === "path") {
+						assert.equal(frame.path, "direct");
+						assert.equal(frame.releaseSignaling, true);
+						return;
+					}
+					if (frame.type === "signaling-released") {
+						wire.ws.close();
 						return;
 					}
 					const m = readReply(data, last);
 					if (m.type === "snapshot") last = m;
 					const event = {
 						m,
-						wire: wire.type,
+						wire: frame.type,
 						bytes: Buffer.byteLength(data),
 						time: performance.now(),
 					};
@@ -130,11 +180,29 @@ async function run() {
 					});
 			});
 			pc.setRemoteDescription(offer.sdp, "offer");
-			const first = await user.next();
+			let first;
+			try {
+				first = await user.next();
+			} catch (error) {
+				wire.ws.close();
+				user.close();
+				throw error;
+			}
 			assert.equal(first.m.view.score, score);
+			user.personal = first.m.view.personal;
+			if (previous) assert.equal(user.personal, previous.personal);
+			const closed = once(wire.ws, "close", {
+				signal: AbortSignal.timeout(10000),
+			});
+			user.send({ v: 1, type: "release-signaling" });
+			await closed;
+			completedInPhase++;
 			return user;
 		}
 		for (const n of [100, 500, 1000]) {
+			target = n;
+			phase = "admission";
+			completedInPhase = users.length;
 			const setup = await relay.stats();
 			const previousCount = users.length;
 			const setupStart = performance.now();
@@ -143,13 +211,32 @@ async function run() {
 					throw Error("Insufficient free memory for next batch");
 				users.push(
 					...(await Promise.all(
-						Array.from({ length: Math.min(8, n - users.length) }, player),
+						Array.from({ length: Math.min(8, n - users.length) }, () =>
+							player(),
+						),
 					)),
 				);
 				// Pace the loopback run so that negotiations can complete between batches.
 				await sleep(300);
 			}
 			const setupSeconds = (performance.now() - setupStart) / 1000;
+			phase = "resume";
+			completedInPhase = 0;
+			const resumeStart = performance.now();
+			for (const user of users) user.close();
+			const deadline = Date.now() + 20000;
+			while ((await h.stats()).rtc.ready !== 0 && Date.now() < deadline)
+				await sleep(50);
+			assert.equal((await h.stats()).rtc.ready, 0);
+			for (let i = 0; i < users.length; i += 8) {
+				const restored = await Promise.all(
+					users.slice(i, i + 8).map((prior) => player(prior)),
+				);
+				users.splice(i, restored.length, ...restored);
+				await sleep(300);
+			}
+			phase = "game";
+			const recoverySeconds = (performance.now() - resumeStart) / 1000;
 			const baseline = await h.stats(),
 				central = await relay.stats(),
 				start = performance.now(),
@@ -205,6 +292,7 @@ async function run() {
 				ms = performance.now() - start;
 			assert.equal(changes, 20 * n);
 			assert.equal(end.rtc.ready, n);
+			assert.equal(central.sockets, 1);
 			assert.equal(other.outFrames, central.outFrames);
 			assert.equal(other.inFrames, central.inFrames);
 			console.log(
@@ -216,6 +304,10 @@ async function run() {
 					admitted: n - previousCount,
 					admissionsPerSecond: (n - previousCount) / setupSeconds,
 					controlSockets: central.sockets,
+					resumed: n,
+					recoverySeconds,
+					capacityRetries,
+					iceRetries,
 					deliveries: lag.length,
 					deltas: changes,
 					p50: percent(lag, 0.5),

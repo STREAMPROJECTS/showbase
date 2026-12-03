@@ -4,13 +4,13 @@ import { parse, browserAction } from "../../packages/protocol/index.js";
 import type { Command } from "../../packages/protocol/index.js";
 import type { Client } from "./participants.js";
 
-// One authenticated signaling socket owns exactly one negotiation and channel.
+// The authenticated Host uplink remains the revocation boundary after signaling ends.
 export function offer(
 	peer: string,
 	signal: Client,
 	opened: (channel: Client) => void,
 	dispatch: (action: Command | { type: "ping"; id: string }) => void,
-	failed: () => void,
+	failed: (code?: string) => void,
 ) {
 	const { iceServers, turn } = negotiationServers();
 	const pc = new PeerConnection(peer, {
@@ -21,7 +21,9 @@ export function offer(
 	});
 	let closed = false,
 		answered = false,
-		ready = false;
+		ready = false,
+		released = false,
+		directPath = false;
 	const timeout = setTimeout(fail, 12000);
 	function close() {
 		if (closed) return;
@@ -30,10 +32,10 @@ export function offer(
 		clearTimeout(timeout);
 		pc.close();
 	}
-	function fail() {
+	function fail(code?: string) {
 		if (closed) return;
 		close();
-		failed();
+		failed(code);
 	}
 	const dc = (() => {
 		try {
@@ -58,12 +60,12 @@ export function offer(
 			}
 		},
 		drop(code) {
-			signal.drop(code);
-			close();
+			if (released) channel.deliver({ v: 1, type: "reject", code });
+			fail(code);
 		},
 	};
 	dc.onClosed(fail);
-	dc.onError(fail);
+	dc.onError(() => fail());
 	let intervalStart = Date.now(),
 		received = 0;
 	dc.onMessage((raw) => {
@@ -79,10 +81,21 @@ export function offer(
 		try {
 			if (!ready || typeof raw !== "string" || Buffer.byteLength(raw) > 16384)
 				throw Error();
-			dispatch(parse(browserAction, JSON.parse(raw)));
+			const frame = JSON.parse(raw);
+			if (
+				directPath &&
+				!released &&
+				frame?.v === 1 &&
+				frame.type === "release-signaling" &&
+				Object.keys(frame).length === 2
+			) {
+				released = true;
+				channel.deliver({ v: 1, type: "signaling-released" });
+				return;
+			}
+			dispatch(parse(browserAction, frame));
 		} catch {
-			signal.drop("FORBIDDEN");
-			close();
+			channel.drop("FORBIDDEN");
 		}
 	});
 	dc.onOpen(() => {
@@ -93,7 +106,18 @@ export function offer(
 		if (relayed && policy === "direct-only") return fail();
 		ready = true;
 		clearTimeout(timeout);
-		channel.deliver({ v: 1, type: "path", path: relayed ? "turn" : "direct" });
+		directPath = !relayed;
+		channel.deliver({
+			v: 1,
+			type: "path",
+			path: relayed ? "turn" : "direct",
+			...(directPath
+				? {
+						releaseSignaling: true,
+						fallbackAllowed: policy === "prefer-direct",
+					}
+				: {}),
+		});
 		if (closed) return;
 		opened(channel);
 	});
@@ -123,6 +147,7 @@ export function offer(
 		throw e;
 	}
 	return {
+		retainsDirectChannel: () => released && ready && !closed,
 		close,
 		respond(answer?: string) {
 			if (closed) return;

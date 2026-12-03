@@ -107,6 +107,7 @@ function connect() {
 	let lastContact = Date.now(),
 		registered = false;
 	const remote = new Set<string>();
+	const releasedSignals = new Set<string>();
 	const watch = setInterval(() => {
 		if (Date.now() - lastContact > 15000) ws.terminate();
 		else if (routed && registered && ws.readyState === WebSocket.OPEN)
@@ -197,14 +198,18 @@ function connect() {
 						return;
 					}
 					let direct: typeof client | undefined;
-					const unavailable = () => {
+					const unavailable = (code?: string) => {
+						channels.delete(key);
+						remote.delete(key);
 						participants.detach(key);
+						if (releasedSignals.delete(key)) return;
 						client.drop(
-							policy === "prefer-direct"
-								? "RTC_FALLBACK"
-								: direct
-									? "RTC_RECONNECT"
-									: "DIRECT_UNAVAILABLE",
+							code ??
+								(policy === "prefer-direct"
+									? "RTC_FALLBACK"
+									: direct
+										? "RTC_RECONNECT"
+										: "DIRECT_UNAVAILABLE"),
 						);
 					};
 					if (!rtc) {
@@ -232,6 +237,10 @@ function connect() {
 					client.drop("DIRECT_UNAVAILABLE");
 				} else participants.attach(key, req, client);
 			} else if (msg.type === "detach") {
+				if (channels.get(key)?.retainsDirectChannel()) {
+					releasedSignals.add(key);
+					return;
+				}
 				channels.get(key)?.close();
 				channels.delete(key);
 				remote.delete(key);

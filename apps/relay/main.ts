@@ -67,14 +67,18 @@ server.on("upgrade", (req, socket, head) => {
 	const path = req.url;
 	if (
 		req.headers.host !== hostHeader ||
-		++upgrades > 300 ||
-		wss.clients.size >= 1024 ||
 		!(
 			(path === "/host" && !req.headers.origin) ||
 			(path === "/room" && req.headers.origin === origin)
 		)
 	) {
 		socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+		return;
+	}
+	if (++upgrades > 300 || wss.clients.size >= 1024) {
+		socket.end(
+			"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 10\r\nConnection: close\r\n\r\n",
+		);
 		return;
 	}
 	wss.handleUpgrade(req, socket, head, (ws) => connect(ws, path === "/host"));
