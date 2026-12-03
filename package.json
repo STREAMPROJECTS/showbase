@@ -9,6 +9,7 @@
   },
   "scripts": {
     "alpha:test": "node --test tests/alpha.e2e.mjs tests/platform-api.mjs",
+    "design:review": "pnpm run build && node scripts/design-review.mjs",
     "build:desktop": "node scripts/desktop-build.mjs",
     "test:signaling": "node --test tests/rendezvous.e2e.mjs",
     "test:turn": "node --test tests/turn.e2e.mjs",
