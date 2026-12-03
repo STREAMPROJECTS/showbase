@@ -25,6 +25,21 @@ export function icon(name: string, selected = false) {
  const variant = selected && ["catalog", "streams", "lobbies", "library"].includes(name) ? "-fill" : "";
  return `<svg aria-hidden="true" viewBox="0 0 256 256"><use href="/identity/icons.svg#${symbols[name] ?? "arrow-right"}${variant}"></use></svg>`;
 }
+const menuItems = [
+	["catalog", "Каталог игр", "catalog"],
+	["streams", "Сейчас в эфире", "streams"],
+	["lobbies", "Лобби", "lobbies"],
+	["library", "Библиотека", "library"],
+	["developers", "Разработчикам", "developers"],
+	["download", "Скачать Host", "download"],
+];
+export function navigationLinks(path: string) {
+ return menuItems.map(([id,label,symbol]) => {
+  const current = path === id || (id === "streams" && path.startsWith("streamer/")) ||
+   (id === "catalog" && path.startsWith("game/"));
+  return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
+ }).join("");
+}
 // The v0.4.0 Host release ships this local package even on catalogs
 // published before a version was recorded. Public availability stays server-owned.
 const localLotomal = (g: Game) => g.id === "lotomal" && g.status === "development";
@@ -42,25 +57,16 @@ export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
 const editions: Record<string,string> = {
  "showbase.test-game": "counter", lotomal: "lotomal", "wheel-show": "wheel",
 };
-export function cards(games: Game[], featured = false) {
-	const showcase = featured && games.length >= 3;
-	return `<div class="grid editions${showcase ? " showcase" : ""}">${games.map((g, index) => {
-		const lead = showcase && index === 0;
+export function cards(games: Game[]) {
+	return `<div class="grid editions">${games.map(g => {
 		const edition = editions[g.id];
-		const side = showcase && !lead;
-		const info = `<div class="edition-info">${badge(g)}<span>${html(g.players)}</span></div>`;
 		return `<article><a class="game-card" href="${gameLink(g)}">
 			<div class="game-jacket"><picture>
-				${edition && !lead ? `<source media="(max-width:600px)" srcset="/identity/portraits/${edition}.webp">` : ""}
-				<img width="640" height="360" loading="${featured && index === 0 ? "eager" : "lazy"}" src="${cover(g)}" alt="">
-			</picture>
-			<div class="jacket-title"><span>${html(g.category)}</span><h3>${html(g.title)}</h3>
-				${lead && g.tagline ? `<p>${html(g.tagline)}</p>` : ""}
-				${side ? info : ""}
-			</div></div></a>
-			${!side || localLotomal(g) ? `<div class="edition-foot">${side ? "" : info}
-				${localLotomal(g) ? hostDownload("edition-download") : ""}
-			</div>` : ""}</article>`;
+				${edition ? `<source media="(max-width:600px)" srcset="/identity/portraits/${edition}.webp">` : ""}
+				<img width="640" height="360" loading="lazy" src="${cover(g)}" alt="">
+			</picture><div class="jacket-title"><span>${html(g.category)}</span><h3>${html(g.title)}</h3></div></div></a>
+			<div class="edition-foot"><div class="edition-info">${badge(g)}<span>${html(g.players)}</span></div>
+				${localLotomal(g) ? hostDownload("edition-download") : ""}</div></article>`;
 	}).join("")}</div>`;
 }
 export const empty = (
@@ -83,7 +89,7 @@ export const empty = (
 	"</a></div>";
 export function joinForm() {
 	return (
-		'<form id="join" class="join-form"><label for="room-code">Код лобби</label><div class="code-box"><input id="room-code" name="code" placeholder="A1B2 C3D4" pattern="[0-9a-fA-F]{8}" minlength="8" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button aria-label="Подключиться по коду">' +
+		'<form id="join" class="join-form" action="/" method="get"><label for="room-code">Код лобби</label><div class="code-box"><input id="room-code" name="room" placeholder="A1B2 C3D4" pattern="[0-9a-fA-F]{8}" minlength="8" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button aria-label="Подключиться по коду">' +
 		'Подключиться ' + icon("arrow") +
 		'</button></div><small class="field-message" role="status"></small></form>'
 	);
@@ -94,17 +100,26 @@ export const lobbyRegion = () =>
 	'<div id="live-list" aria-live="polite"><p class="notice">Ищем активные комнаты…</p></div>';
 export const section = (title: string, link: string, label: string) =>
 	`<div class="section-title"><h2>${title}</h2><a href="${link}">${label} ${icon("arrow")}</a></div>`;
+export function homeShelf(games: Game[]) {
+	const ordered = [...games].sort((a, b) =>
+		Number(a.category === "Диагностика") - Number(b.category === "Диагностика"));
+	if (!ordered.length) return "<p>В каталоге пока нет опубликованных игр.</p>";
+	return `<div class="game-tickets">${ordered.map((g, index) => `<article class="game-ticket">
+		<a class="game-card" href="${gameLink(g)}">
+			<div class="game-jacket"><img width="640" height="360" loading="${index < 3 ? "eager" : "lazy"}" src="${cover(g)}" alt=""></div>
+			<div class="ticket-caption"><span>${html(g.category)}</span><h2>${html(g.title)}</h2>${icon("arrow")}</div>
+		</a>
+		<div class="ticket-stub">${badge(g)}${localLotomal(g) ? hostDownload("edition-download") : `<span>${html(g.players)}</span>`}</div>
+	</article>`).join("")}</div>`;
+}
 export function home(games: Game[]) {
-	const ordered = [...games].sort(
-		(a, b) =>
-			Number(a.category === "Диагностика") -
-			Number(b.category === "Диагностика"),
-	);
- return `<section class="playbar"><div class="home-title"><h1>Игровая площадка</h1><a class="textlink" href="#catalog">Весь каталог ${icon("arrow")}</a></div>${joinForm()}</section>
- <section class="discovery" aria-label="Игры">${games.length ? cards(ordered,true) : "<p>В каталоге пока нет опубликованных игр.</p>"}</section>
- <div class="community"><section>${section("Публичные лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
- <section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
-
+	return `<section class="playbar">
+		<div class="home-title"><h1>Игровая площадка</h1></div>
+		<div class="join-strip">${joinForm()}</div></section>
+	<section class="discovery" aria-label="Игры">${homeShelf(games)}</section>
+	<div class="shelf-link"><a class="textlink" href="#catalog">Весь каталог ${icon("arrow")}</a></div>
+	<div class="community"><section>${section("Публичные лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
+	<section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
 }
 export function gamePage(g: Game, session: Session) {
 	const added = session.library.includes(g.id);

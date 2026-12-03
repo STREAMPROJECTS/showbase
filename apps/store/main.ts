@@ -9,11 +9,13 @@ import {
 	gamePage,
 	heading,
 	home,
+	homeShelf,
 	html,
 	icon,
 	joinForm,
 	liveRegion,
 	lobbyRegion,
+	navigationLinks,
 	statusNames,
 	type Game,
 	type Session,
@@ -25,14 +27,6 @@ const main = byId("content"),
 	search = byId<HTMLInputElement>("query"),
 	profile = byId<HTMLAnchorElement>("account-link");
 let pendingEmail = "";
-const menuItems = [
-	["catalog", "Каталог игр", "catalog"],
-	["streams", "Сейчас в эфире", "streams"],
-	["lobbies", "Лобби", "lobbies"],
-	["library", "Библиотека", "library"],
-	["developers", "Разработчикам", "developers"],
-	["download", "Скачать Host", "download"],
-];
 let games: Game[] = [],
 	session: Session = { user: null, library: [] },
 	epoch = 0;
@@ -188,11 +182,11 @@ function route() {
 }
 function header(path: string) {
 	screen = path;
- byId("navigation").innerHTML = menuItems.map(([id,label,symbol]) => {
-  const current = path === id || (id === "streams" && path.startsWith("streamer/")) ||
-   (id === "catalog" && path.startsWith("game/"));
-  return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
- }).join("");
+	const navigation = byId("navigation");
+	if (navigation.dataset.path !== path) {
+		navigation.innerHTML = navigationLinks(path);
+		navigation.dataset.path = path;
+	}
 	profile.href = accountError || session.user ? "#profile" : "#login";
 	profile.innerHTML = `${icon("user")}<span>${html(accountError ? "Аккаунт недоступен" : (session.user?.name ?? "Войти"))}</span>`;
 	byId("sidebar").classList.remove("open");
@@ -439,6 +433,13 @@ function render() {
 	} else if (accountError && ["profile", "library"].includes(path)) {
 		page =
 			'<div class="empty"><h1>Аккаунт временно недоступен</h1><p>Проверьте связь, чтобы открыть профиль и библиотеку.</p><button class="button primary" data-retry>Повторить</button></div>';
+	} else if (path === "home" && main.querySelector(".playbar")) {
+		// Keep the live form node, focus and caret while the catalog refreshes.
+		const shelf = main.querySelector<HTMLElement>(".discovery");
+		if (shelf) {
+			const updated = document.createRange().createContextualFragment(homeShelf(games));
+			if (!shelf.firstChild?.isEqualNode(updated.firstChild)) shelf.replaceChildren(updated);
+		}
 	} else if (path === "home") page = home(games);
 	else if (path === "catalog") {
 		search.value = query.get("q") ?? "";
@@ -546,7 +547,8 @@ function render() {
 			"#home",
 			"Открыть обзор",
 		);
-	main.innerHTML = page;
+	if (page) main.innerHTML = page;
+	delete document.documentElement.dataset.entry;
 	document.title = `${main.querySelector("h1")?.textContent ?? "Обзор"} · Showbase`;
 	const gameId = path.startsWith("game/") ? path.slice(5) : undefined;
 	if (byId("device-list")) void loadDevices(id);
@@ -700,7 +702,7 @@ main.addEventListener("submit", (e) => {
 	if (form.id === "join")
 		void run(
 			async () => {
-				const code = String(data.code).trim().toUpperCase();
+				const code = String(data.room).trim().toUpperCase();
 				if (!/^[0-9A-F]{8}$/.test(code))
 					throw Error("Код состоит из восьми символов 0–9 и A–F.");
 				location.assign(await destination(code));
@@ -828,7 +830,7 @@ if (notice === "cancelled" || notice === "failed") {
 	address.searchParams.delete("twitch");
 	history.replaceState(null, "", address);
 }
-byId("search-icon").innerHTML = icon("search");
+
 profile.addEventListener("click", () => {
 	const { path } = route();
 	if (

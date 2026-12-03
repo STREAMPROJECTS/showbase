@@ -121,6 +121,30 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			.waitFor();
 		if (name) await shot(p, name);
 	}
+	// The real public catalog, navigation and join field must precede store.js.
+	const cold = await ctx.newPage();
+	let releaseScript;
+	const pendingScript = new Promise(resolve => { releaseScript = resolve; });
+	await cold.route("**/store.js", async route => {
+		await pendingScript;
+		await route.continue();
+	});
+	try {
+		await cold.goto(origin + "/#home", { waitUntil: "commit" });
+		await cold.locator(".discovery").getByText("Локально в Host", { exact: true }).waitFor();
+		assert.ok(await cold.locator("#navigation a").count() > 0);
+		assert.equal(await cold.locator(".game-ticket img").count(), 3);
+		const input = cold.getByLabel("Код лобби", { exact: true });
+		await input.fill("A1B2");
+		await input.evaluate(el => el.setSelectionRange(2, 2));
+		releaseScript();
+		await cold.locator(".lobby").first().waitFor();
+		assert.equal(await input.inputValue(), "A1B2");
+		assert.ok(await input.evaluate(el => document.activeElement === el && el.selectionStart === 2));
+	} finally {
+		releaseScript();
+		await cold.close();
+	}
 	await page("settings", "О сборке");
 	const manifestResponse = await p.request.get(origin + "/build-manifest.json");
 	assert.equal(manifestResponse.status(), 200);

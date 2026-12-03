@@ -2,6 +2,7 @@ import { buildManifest } from "./build-manifest.mjs";
 import { cp, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { catalog } from "../dist/apps/platform/catalog.js";
+import { home, icon, navigationLinks } from "../dist/apps/store/view.js";
 export function releaseUrl(value) {
 	if (!value) return "";
 	const u = new URL(value);
@@ -28,6 +29,7 @@ export async function writePortal(out, build = buildManifest(process.env.VERCEL_
 	await mkdir(join(out, "docs"), { recursive: true });
 	for (const [source, dest] of [
 		["apps/store/style.css", "store.css"],
+		["apps/store/entry.js", "entry.js"],
 		["apps/store/mark.svg", "store-mark.svg"],
 		["dist/apps/store/main.js", "store.js"],
 		["dist/apps/store/view.js", "view.js"],
@@ -44,24 +46,11 @@ export async function writePortal(out, build = buildManifest(process.env.VERCEL_
 		'name="alpha-installer" content=""',
 		`name="alpha-installer" content="${releaseUrl(process.env.SHOWBASE_RELEASE_URL)}"`,
 	);
-	const escapeText = (value) =>
-		value
-			.replaceAll("&", "&amp;")
-			.replaceAll("<", "&lt;")
-			.replaceAll(">", "&gt;");
-	const status = {
-		available: "Доступна",
-		development: "В разработке",
-		soon: "Анонс",
-	};
-	const list = catalog
-		.map(
-			(game) =>
-				`<li><strong>${escapeText(game.title)}</strong> · ${status[game.status]}<p>${escapeText(game.tagline)}</p></li>`,
-		)
-		.join("");
 	await writeFile(
 		join(out, "index.html"),
-		page.replace("<!-- build-info -->", `<meta name="showbase-build" content="${build.version} · ${build.channel} · ${build.commit} · ${build.builtAt}${build.dirty ? " · рабочая копия" : ""}">`).replace("<!-- published-games -->", list),
+		page.replace("<!-- build-info -->", `<meta name="showbase-build" content="${build.version} · ${build.channel} · ${build.commit} · ${build.builtAt}${build.dirty ? " · рабочая копия" : ""}">`).replace("<!-- home -->", () => home(catalog))
+			.replace("<!-- navigation -->", () => navigationLinks("home"))
+			.replace("<!-- search -->", icon("search"))
+			.replace("<!-- account -->", icon("user")),
 	);
 }
