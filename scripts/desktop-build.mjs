@@ -108,7 +108,8 @@ for (const path of [
 const { assets } = await import("../dist/apps/web/assets.js");
 for (const [file] of assets.values())
 	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
-copy("dist/games/lotomal/ui.js", join(runtime, "dist/games/lotomal/ui.js"));
+copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.js"));
+copy("dist/games/lotomal/ui.js", join(runtime, "dist/apps/web/views/lotomal.js"));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);
@@ -161,16 +162,18 @@ const { catalog } = await import("../dist/apps/platform/catalog.js");
 const modules = JSON.parse(
 	readFileSync("apps/desktop/first-party.json", "utf8"),
 );
+const lab = deployment.scope === "lotomal-lab";
+if (lab) modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", files:["index.js","card.js","ui.js"]});
 for (const m of modules) {
 	const listing = catalog.find(
-		(row) => row.id === m.id && row.status === "available",
+		(row) => row.id === m.id && (row.status === "available" || (lab && m.id === "lotomal")),
 	);
 	if (!listing)
 		throw Error("Playable module is missing from the available catalog");
 	Object.assign(m, {
-		version: listing.version,
+		version: lab && m.id === "lotomal" ? "0.1.0" : listing.version,
 		title: listing.title,
-		summary: listing.description,
+		summary: lab && m.id === "lotomal" ? "Локальное испытание ручного розыгрыша и приватных карточек." : listing.description,
 		category: listing.category,
 	});
 	copy(join("apps/desktop/assets", m.art), join(payload, "art", m.art));

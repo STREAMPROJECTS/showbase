@@ -1,3 +1,10 @@
+import { existsSync } from "node:fs";
+
+// The native bundle keeps browser assets available when a game is uninstalled.
+function moduleView(name: string) {
+	const packaged = `dist/apps/web/views/${name}.js`;
+	return existsSync(packaged) ? packaged : `dist/games/${name}/ui.js`;
+}
 // Only these public files are accessible over HTTP.
 export const assets = new Map([
 	["/", ["apps/web/index.html", "text/html; charset=utf-8"]],
@@ -6,8 +13,8 @@ export const assets = new Map([
 	["/app.js", ["dist/apps/web/app.js", "text/javascript"]],
 	["/strings.js", ["dist/apps/web/strings.js", "text/javascript"]],
 	["/registry.js", ["dist/apps/web/registry.js", "text/javascript"]],
-	["/games/test-game/ui.js", ["dist/games/test-game/ui.js", "text/javascript"]],
-	["/games/lotomal/ui.js", ["dist/games/lotomal/ui.js", "text/javascript"]],
+	["/games/test-game/ui.js", [moduleView("test-game"), "text/javascript"]],
+	["/games/lotomal/ui.js", [moduleView("lotomal"), "text/javascript"]],
 	["/tokens.css", ["apps/web/tokens.css", "text/css"]],
 	["/style.css", ["apps/web/style.css", "text/css"]],
 ] as const);

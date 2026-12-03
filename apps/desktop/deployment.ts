@@ -22,6 +22,13 @@ function trustedOrigin(input: string, protocol: string) {
 // These arguments belong to the trusted builder. The installed Host never reads them.
 export function desktopDeployment(args: string[]) {
 	if (!args.length) return production;
+	if (args.length === 1 && args[0] === "--local-lotomal") {
+		return {
+			site: "http://127.0.0.1:4386",
+			relay: "ws://127.0.0.1:4317",
+			scope: "lotomal-lab",
+		};
+	}
 	if (args.length !== 3 || args[0] !== "--preview" || !args[1] || !args[2])
 		throw Error("Expected --preview <https-site-origin> <wss-relay-origin>");
 	const site = trustedOrigin(args[1], "https:");

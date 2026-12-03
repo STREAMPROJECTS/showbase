@@ -1,7 +1,8 @@
 ﻿param(
     [Parameter(Mandatory=$true)][string]$Executable,
     [Parameter(Mandatory=$true)][string]$Screenshots,
-    [switch]$Before
+    [switch]$Before,
+    [switch]$LotomalLab
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
@@ -121,6 +122,25 @@ function ConfirmStop {
 }
 try {
     Click 'Магазин'
+    if ($LotomalLab) {
+        Click 'Lotomal'
+        [void](Element 'Установить Lotomal')
+        Both 'lotomal-store'
+        Click 'Установить Lotomal'
+        [void](Element 'В библиотеку')
+        Click 'Библиотека'
+        [void](Element 'Создать лобби')
+        Both 'lotomal-library'
+        Click 'Создать лобби'
+        [void](Element '●  На связи с relay')
+        [void](Element 'Показать код')
+        Both 'lotomal-room'
+        Click 'Остановить лобби'
+        ConfirmStop
+        [void](Element 'Продолжить лобби')
+        Write-Output 'PASS native Lotomal installation, room launch and stop'
+        return
+    }
     [void](Element 'Установить Счётчик')
     Both 'store'
     if (!$Before) {

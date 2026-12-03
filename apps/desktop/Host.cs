@@ -239,6 +239,7 @@ namespace Showbase
         };
         Dictionary<string, object>[] streams = new Dictionary<string, object>[0];
         const string PublicSite = ReleaseInfo.Site;
+        static readonly bool LotomalLab = ReleaseInfo.Scope == "lotomal-lab";
         bool cloudAccount;
         static bool LocalAuthFixture
         {
@@ -252,7 +253,7 @@ namespace Showbase
         {
             get
             {
-                return Flag("publicPilot") || cloudAccount ? new Uri(PublicSite) : PlatformOrigin();
+                return !LotomalLab && (Flag("publicPilot") || cloudAccount) ? new Uri(PublicSite) : PlatformOrigin();
             }
         }
 
@@ -260,7 +261,7 @@ namespace Showbase
         {
             get
             {
-                return LocalAuthFixture && !Flag("publicPilot") ? PlatformOrigin() : new Uri(PublicSite);
+                return (LocalAuthFixture || LotomalLab) && !Flag("publicPilot") ? PlatformOrigin() : new Uri(PublicSite);
             }
         }
 
@@ -269,7 +270,7 @@ namespace Showbase
             int port;
             var configured = Environment.GetEnvironmentVariable("SHOWBASE_PLATFORM_PORT");
             if (!Int32.TryParse(configured, out port) || port < 1 || port > 65535)
-                port = 4380;
+                port = LotomalLab ? 4386 : 4380;
             return new Uri("http://127.0.0.1:" + port);
         }
 
@@ -969,7 +970,7 @@ namespace Showbase
                 {
                     Text = "Публичный пилот Showbase",
                     Checked = Flag("publicPilot"),
-                    Enabled = !Flag("running") && !busy,
+                    Enabled = !LotomalLab && !Flag("running") && !busy,
                     Width = Span,
                     Height = 34
                 };
@@ -1277,7 +1278,7 @@ namespace Showbase
 
         void RequirePlatform(Uri target)
         {
-            if (target != new Uri(PublicSite) && (target != PlatformOrigin() || !Flag("platformReady")))
+            if ((LotomalLab || target != new Uri(PublicSite)) && (target != PlatformOrigin() || !Flag("platformReady")))
                 throw new InvalidOperationException("Платформа недоступна.");
         }
 

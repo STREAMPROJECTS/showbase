@@ -170,7 +170,8 @@ function readState() {
 		listed: config.listed,
 		data: config.data,
 		recover: Boolean(saved && (!saved.gameId || saved.gameId === game.id)),
-		catalog: publicCatalog,
+		catalog: deployment.scope === "lotomal-lab" ? publicCatalog.map(row => row.id === "lotomal"
+			? {...row, status:"available", version:"0.1.0", description:"Локальное испытание ручного розыгрыша."} : row) : publicCatalog,
 		games: catalog.map((m) => ({ id: m.id, title: m.title })),
 		gameId: game.id,
 		gameTitle: game.title,
@@ -220,6 +221,7 @@ function envFor(dir) {
 		SHOWBASE_ALLOW_GUEST_CODES: allowGuests ? "yes" : "no",
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
 		SHOWBASE_GAME_ID: game.id,
+		SHOWBASE_EXPERIMENTAL_LOTOMAL: deployment.scope === "lotomal-lab" && !publicRoom ? "1" : "0",
 		SHOWBASE_TRANSPORT: config.mode,
 		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
 	};
@@ -345,6 +347,7 @@ async function start(recover) {
 		? saved.publicPilot === true
 		: config.publicPilot === true;
 	allowGuests = recover ? saved.guests !== false : config.guests !== false;
+	if (publicRoom && deployment.scope === "lotomal-lab") throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(recover ? saved.port : 4317);
 	const env = envFor(dir);
 	// The local device registry belongs to this desktop installation. Never send
@@ -459,6 +462,7 @@ async function action(m) {
 		case "public-pilot":
 			mayChange();
 			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
+			if (deployment.scope === "lotomal-lab" && m.value) throw Error("Эта сборка предназначена для локальных комнат");
 			config.publicPilot = m.value;
 			atomic(prefs, config);
 			break;
@@ -573,7 +577,7 @@ async function updatePresence(value) {
 }
 let localSite,
 	platformReady = false;
-const sitePort = Number(process.env.SHOWBASE_PLATFORM_PORT || 4380);
+const sitePort = Number(process.env.SHOWBASE_PLATFORM_PORT || (deployment.scope === "lotomal-lab" ? 4386 : 4380));
 if ((await availablePort(sitePort)) === sitePort) {
 	localSite = child(
 		"scripts/alpha-server.mjs",
