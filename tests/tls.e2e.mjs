@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, readdir } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { createServer as https } from "node:https";
 import { createServer as tls } from "node:tls";
@@ -226,4 +226,33 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 		),
 	);
 	assert.equal((await relay.stats()).rooms, 1);
+	// Exercise the ordinary static storefront build and authenticated play invitation.
+	assert.deepEqual(await readdir(join(siteDir,"games","lotomal")),["ui.js"]);
+	const secondDevice = await s.setup("loto");
+	Object.assign(secondDevice.env,{
+		NODE_EXTRA_CA_CERTS:cert, SHOWBASE_GAME_ID:"lotomal", SHOWBASE_EXPERIMENTAL_LOTOMAL:"1", SHOWBASE_ALLOW_GUEST_CODES:"no",
+	});
+	const secondHost=await s.host(secondDevice);
+	await secondHost.ready("room_online");
+	const invite=new URL(secondHost.links.player);
+	assert.equal(invite.pathname,"/play.html");
+	assert.ok(invite.hash && !invite.search.includes(invite.hash.slice(1)));
+	const lottoPlayer=await open(secondHost.links.player,"player");
+	assert.equal(new URL(lottoPlayer.page.url()).hash,"");
+	await lottoPlayer.page.locator("#game h1").getByText("Lotomal").waitFor();
+	const lottoOwner=await open(secondHost.links.local_owner,"owner");
+	const viewer=await open(secondHost.links.spectator,"spectator");
+	await lottoOwner.page.getByRole("button",{name:"Начать раунд",exact:true}).click();
+	const card=lottoPlayer.page.getByRole("table",{name:"Ваша карточка Lotomal"});
+	const number=await card.getByRole("button").first().innerText();
+	await lottoOwner.page.getByRole("spinbutton",{name:"Номер бочонка из мешка"}).fill(number);
+	await lottoOwner.page.getByRole("button",{name:"Объявить номер"}).click();
+	await card.getByRole("button",{name:number,exact:true}).click();
+	await card.locator('[aria-pressed="true"]').waitFor();
+	await lottoPlayer.page.reload();
+	await card.locator('[aria-pressed="true"]').waitFor();
+	await viewer.page.getByText("player · 1/15",{exact:true}).waitFor();
+	assert.equal(await viewer.page.getByRole("table").count(),0);
+	assert.equal(lottoPlayer.wsUrls[0],relayOrigin+"/room");
+	assert.equal((await relay.stats()).rooms, 2);
 });

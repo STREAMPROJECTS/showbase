@@ -191,7 +191,10 @@ export function renderLotomal(
 		list.start = offset + 1;
 		for (const p of view.leaders) {
 			const item = document.createElement("li");
-			item.textContent = `${p.name} · ${p.progress}/15${p.rank ? ` · место ${p.rank}` : ""}`;
+			const progress = document.createElement("span");
+			progress.textContent = `${p.name} · ${p.progress}/15${p.rank ? ` · место ${p.rank}` : ""}`;
+			item.append(progress);
+			if (typeof p.online === "boolean") item.append(p.online ? " · в сети" : " · не в сети");
 			list.append(item);
 		}
 		root.append(list);
