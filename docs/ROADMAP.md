@@ -57,3 +57,9 @@ MVP for invited testers = secure central directory/relay + installable Windows h
 ## Decisions to revisit with owner
 
 Exact Lotomal rules and source path, original game branding, wheel-show rules/final/prizes, public vs private rooms and moderation, domain and relay provider/budget, desktop targets beyond Windows, public SDK license/business terms, payment jurisdictions. Do not invent these or block independent development. Make reversible defaults and label them.
+
+## 3 декабря 2026 · ворота Alpha 0.3 и локальная Alpha 0.4
+
+1. Тестовая витрина Vercel развернута. Для полноценного OAuth-preview нужны изолированные конфигурации аккаунтов и relay. Подтвердить реальный вход на сайте и в установленном Host, перезапуск, выход, отзыв и сохранение библиотеки при связывании. Провести эфир с согласившимся владельцем канала.
+2. Выполнить [полевую проверку](FIELD_TEST.md), проверить сортировку по действующему открытому лобби и исчезновение офлайн-канала. Отдельно сверить биллинг и опубликованный подписанный манифест обновления. Только после приёмки разрешается разместить 0.3 в main и проверить фактическое обновление с 0.2 через публичный канал.
+3. Локальный Lotomal доступен в изолированной ветке. Завершить [матрицу паритета](LOTOMAL_AUDIT.md), включая пароль, архив результатов и пользовательские сценарии на физических устройствах. До этого публичный магазин сообщает о разработке.
