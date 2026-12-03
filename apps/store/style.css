@@ -149,15 +149,6 @@ footer .brand { margin-right:auto; font-size:18px }
 
 .channel-status { display:flex; align-items:center; gap:12px; margin:16px 0 }
 .channel-status img { border-radius:50% }
-.playbar {
- display:flex; align-items:center; justify-content:space-between; gap:24px;
- border-bottom:1px solid var(--line); padding:4px 0 22px; margin-bottom:22px;
-}
-.home-title { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 16px }
-.home-title .textlink { min-height:32px; color:var(--secondary); font-size:13px }
-.playbar h1 { font-size:var(--masthead-size); line-height:1.15; letter-spacing:-.045em }
-.playbar form { display:flex; gap:12px; align-items:center }
-.playbar label { color:var(--secondary); white-space:nowrap }
 .code-box { margin:0; gap:0; border:1px solid var(--control); border-radius:6px; background:var(--surface) }
 .code-box input { border:0; background:transparent; letter-spacing:.09em; width:12ch; font-weight:550 }
 .code-box button { width:auto; min-width:76px; display:inline-flex; gap:6px; align-items:center; justify-content:center; padding:0 10px; border-radius:0 5px 5px 0; font-weight:600 }
@@ -174,20 +165,6 @@ footer .brand { margin-right:auto; font-size:18px }
 .edition-info { display:flex; align-items:center; gap:4px 12px; flex-wrap:wrap; color:var(--secondary); font-size:13px; line-height:18px }
 .edition-info .badge { padding:0; background:none; font-weight:500 }
 .edition-download { display:inline-flex; align-items:center; gap:4px; min-height:32px; color:var(--text); text-decoration:underline; text-decoration-color:var(--control); text-underline-offset:4px }
-.showcase { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); column-gap:32px; row-gap:12px; align-items:start }
-.showcase > :first-child { grid-row:span 2 }
-.showcase > :first-child .game-jacket { position:relative; isolation:isolate; overflow:hidden; border-radius:var(--cover-radius) }
-.showcase > :first-child picture { width:100%; aspect-ratio:2.1; min-height:220px; border-radius:0 }
-.showcase > :first-child .jacket-title { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:flex-end; padding:clamp(16px,2.5vw,32px); color:var(--cover-type); background:linear-gradient(0deg,rgba(10,12,11,.94),rgba(10,12,11,.76) 31%,transparent 75%) }
-.showcase > :first-child .jacket-title span,.showcase > :first-child .jacket-title p { color:inherit }
-.showcase > :first-child h3 { font-size:clamp(30px,3.8vw,52px); line-height:1.03; letter-spacing:-.045em }
-.showcase > :first-child .jacket-title p { font-size:14px; margin-top:6px; max-width:46ch }
-.showcase > :first-child .edition-download { margin-left:auto }
-.showcase > :not(:first-child) { border-bottom:1px solid var(--line); padding-bottom:12px }
-.showcase > :not(:first-child) .game-jacket { display:grid; grid-template-columns:42% minmax(0,1fr); align-items:center; gap:16px }
-.showcase > :not(:first-child) picture { aspect-ratio:1.48 }
-.showcase > :not(:first-child) .jacket-title { padding-top:0 }
-.showcase > :not(:first-child) .edition-info { margin-top:12px }
 @media (hover:hover) and (pointer:fine) {
  .game-card:hover h3,.edition-download:hover { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:.16em }
  .button:active:not(:focus-visible),.code-box button:active:not(:focus-visible) { transform:scale(.98) }
@@ -211,9 +188,6 @@ footer .brand { margin-right:auto; font-size:18px }
 nav a[aria-current] { background:var(--active); box-shadow:inset 0 -2px var(--accent) }
 .connection-message { background:var(--surface); color:var(--text); padding:8px max(16px,calc((100% - var(--reading-width))/2)); border-bottom:1px solid var(--warning) }
 @media(max-width:700px) {
- .playbar { flex-direction:column; align-items:stretch; gap:12px; margin-bottom:18px; padding-bottom:16px }
- .playbar form { justify-content:space-between }
- .playbar .code-box { flex:1 }
  .community,.game-spread { grid-template-columns:1fr; gap:12px }
 }
 @media(max-width:600px) {
@@ -221,16 +195,6 @@ nav a[aria-current] { background:var(--active); box-shadow:inset 0 -2px var(--ac
  .editions .game-jacket picture { aspect-ratio:1.5 }
  .jacket-title { padding-top:8px }
  .jacket-title h3 { font-size:20px }
- .showcase > :first-child { grid-column:1/-1; grid-row:auto }
- .showcase > :first-child picture { aspect-ratio:1.85; min-height:190px }
- .showcase > :not(:first-child) { display:block; border:0; padding:0 }
- .showcase > :not(:first-child) .game-jacket { display:block }
- .showcase > :not(:first-child) .jacket-title { padding-top:8px }
- .showcase > :not(:first-child) .edition-info { margin:6px 0 0 }
- .home-title { justify-content:space-between; align-items:center }
- .home-title .textlink { min-height:44px }
- .showcase > :first-child .edition-foot { align-items:flex-start; flex-direction:column; gap:0 }
- .showcase > :first-child .edition-download { margin-left:0 }
  .edition-info { font-size:12px; gap:4px 8px }
  .edition-download { min-height:44px }
  .button,.section-title a,.crumb { min-height:44px }
@@ -255,6 +219,85 @@ nav a[aria-current] { background:var(--active); box-shadow:inset 0 -2px var(--ac
 }
 @media(max-width:359px) {
  #sidebar:not(.open) nav svg { display:none }
- .playbar form { display:grid; grid-template-columns:minmax(0,1fr); gap:4px }
- .playbar .code-box { min-width:0 }
+}
+
+:root {
+ --bg:#0c0c0d; --surface:#19191b; --line:#333335;
+ --display:'Roboto Flex Variable','Manrope Variable',sans-serif;
+ --paper:#faf8f3; --ink:#151516; --ribbon:#c4ed43;
+}
+h1,h2,.brand { font-stretch:115% }
+.brand { font-weight:905; font-stretch:128%; letter-spacing:-.055em }
+.bar { background:var(--bg); border-bottom:0; min-height:64px }
+nav { gap:4px }
+nav a,.login { color:var(--text); font-weight:550; border:1px solid var(--strong); border-radius:999px; padding-inline:10px }
+nav a[aria-current] { box-shadow:none; background:var(--paper); color:var(--ink) }
+nav a:hover,.login:hover { border-color:var(--secondary) }
+main:has(.playbar) { padding-top:0 }
+.playbar { margin-bottom:20px }
+.home-title { display:grid; place-items:center; min-height:clamp(128px,14vw,190px); padding:20px 12px; text-align:center; isolation:isolate; position:relative }
+.home-title::before { content:""; position:absolute; inset:0; z-index:-1; background:url("/identity/playfield.svg") center / 240px 112px repeat; opacity:.68 }
+.playbar h1 { font:840 clamp(40px,5.6vw,76px)/1.02 var(--display); font-stretch:120%; letter-spacing:-.045em; text-wrap:balance }
+.join-strip { color:var(--ink); background:var(--ribbon); padding:10px 20px; border-radius:4px }
+.join-strip .join-form { display:flex; align-items:center; justify-content:center; gap:8px 20px; flex-wrap:wrap }
+.join-strip label { font:760 20px/1.1 var(--display); font-stretch:115% }
+.join-strip .code-box { background:#161617; color:var(--paper); border:1px solid #161617; border-radius:8px; padding:2px }
+.join-strip .code-box input { background:transparent; color:var(--paper); width:15ch; max-width:16ch }
+.join-strip .code-box button { border-radius:5px; background:var(--paper); color:var(--ink) }
+.join-strip .field-message { color:var(--ink); font-weight:550 }
+.join-strip .field-message:empty { display:none }
+.join-strip :focus-visible { outline:3px solid #755cbd; outline-offset:0 }
+.game-tickets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr)); gap:16px }
+.game-ticket { background:var(--paper); border-radius:12px; color:var(--ink); min-width:0; display:flex; flex-direction:column }
+.game-ticket .game-card { display:block; padding:8px 8px 0; color:inherit; border-radius:12px 12px 0 0 }
+.game-ticket .game-jacket { aspect-ratio:2.35; overflow:hidden; border-radius:6px }
+.ticket-caption { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:12px 8px }
+.ticket-caption span { grid-column:1/-1; color:#514e4b; font-size:13px }
+.ticket-caption h2 { font:800 clamp(23px,2.35vw,36px)/1.12 var(--display); font-stretch:116%; letter-spacing:-.038em; overflow-wrap:anywhere }
+.ticket-caption svg { width:24px; height:24px }
+.ticket-stub { border-top:1px dashed #a6a39b; margin-top:auto; min-height:44px; padding:4px 16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 8px; color:#46423e; font-size:12px }
+.ticket-stub .badge,.ticket-stub a { color:var(--ink) }
+.ticket-stub .badge { padding:0; background:none; font-weight:600 }
+.ticket-stub .badge i { background:#66615a }
+.ticket-stub .available i { background:#317349 }
+.ticket-stub a { font-size:12px; font-weight:550 }
+.game-ticket .game-card:hover h2 { text-decoration:underline; text-underline-offset:.1em }
+.shelf-link { text-align:right; margin-top:6px }
+.shelf-link a { min-height:36px }
+.community .section-title { margin-top:8px }
+.entry-status,.entry-status span { display:none }
+html[data-entry] .entry-status { display:block; width:min(92%,var(--reading-width)); margin:40px auto; min-height:65vh }
+html[data-entry="route"] .entry-status span:first-child,html[data-entry="room"] .entry-status span:last-child { display:inline }
+html[data-entry] #content { display:none }
+.no-script { margin:0 auto; max-width:var(--reading-width); padding:8px 16px }
+@media(min-width:901px) and (max-width:1260px) { nav svg { display:none } nav a { padding-inline:7px } .bar { gap:8px } #search { max-width:135px } }
+@media(max-width:900px) { #sidebar.open nav a { border:0; border-radius:6px } }
+@media(max-width:600px) {
+ .bar { display:grid; grid-template-columns:auto 36px minmax(0,1fr) auto; align-items:center; gap:2px 4px; min-height:52px }
+ .bar .brand { font-size:18px; gap:5px }
+ .bar #menu { width:36px; height:44px }
+ .bar #search { margin:0; width:100%; min-width:0 }
+ .bar .login { grid-column:4; grid-row:1; padding:4px 8px; gap:4px }
+ .bar #sidebar { grid-column:1/-1; background:transparent }
+
+ #sidebar:not(.open) nav { gap:4px; justify-content:flex-start; border:0; padding:2px 0 6px }
+ #sidebar:not(.open) nav a:is([href="#catalog"],[href="#streams"],[href="#lobbies"]) { justify-content:center; flex:auto; padding:4px 6px; min-height:44px }
+ .home-title { min-height:116px; padding:12px 8px }
+ .playbar h1 { font-size:clamp(35px,10vw,52px); max-width:12ch }
+ .join-strip { padding:10px 12px; border-radius:6px }
+ .join-strip .join-form { display:grid; grid-template-columns:minmax(0,1fr); gap:6px }
+ .join-strip label { font-size:16px }
+ .join-strip .code-box input { width:0; max-width:none }
+ .game-tickets { grid-template-columns:1fr; gap:12px }
+ .game-ticket .game-card { display:grid; grid-template-columns:38% minmax(0,1fr); align-items:center; gap:12px; padding:8px }
+ .game-ticket .game-jacket { aspect-ratio:1.5 }
+ .ticket-caption { display:block; padding:4px 0 }
+ .ticket-caption svg { display:none }
+ .ticket-stub { padding-inline:12px }
+ .shelf-link a { min-height:44px }
+}
+
+@media(max-width:359px) {
+ .bar .login { min-width:44px; justify-content:center }
+ .bar .login span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 }
