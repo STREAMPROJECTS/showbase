@@ -32,8 +32,11 @@ jobs:
           live_sha=$(curl -fsS "https://$domain/build-manifest.json" | jq -er '.commit // empty') || live_sha=
           if [[ "$live_sha" =~ ^[a-f0-9]{40}$ && "$sha" != "$live_sha" ]]; then
             git fetch --no-tags --depth=1 origin "$live_sha"
-            if git diff --quiet "$live_sha" "$sha" -- . ':(exclude)docs/**' ':(exclude).github/workflows/**'; then
-              echo "Published product tree unchanged ($live_sha). Documentation or CI update only." >> "$GITHUB_STEP_SUMMARY"
+            # GAME_SDK.md, for example, is copied into the public site at build time.
+            if git diff --quiet "$live_sha" "$sha" -- . ':(exclude)docs/STATUS.md' ':(exclude)docs/NIGHT_SHIFT.md' \
+              ':(exclude)docs/FIELD_TEST.md' ':(exclude)docs/adr/**' ':(exclude)docs/product-ux/**' \
+              ':(exclude).github/workflows/**' ':(exclude)tests/**'; then
+              echo "Published product tree unchanged ($live_sha). Test, report or CI update only." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
