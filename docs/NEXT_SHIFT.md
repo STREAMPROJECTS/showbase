@@ -1,5 +1,10 @@
 # Рабочий журнал Showbase
 
+## Полевая проверка, 3 декабря
+
+Рабочая ветка `codex/field-verification`, исходная ревизия `b38ac41`. Внешний Chrome дошёл до витрины пилота и страницы входа Vercel для каталожного preview. Проверены редирект Supabase к Twitch, локальный BFF, GoTrue/PostgREST, Windows handoff, WSS и RTC. У ранее собранных preview Host найдены только тестовые пары origin на `.invalid` и `.localhost`. Следующая точка продолжения — доступ Supabase CLI к выделенному тестовому проекту. [Журнал проверок и условия полевого входа](FIELD_TEST.md#проверка-стенда-3-декабря-2026-года)
+
+
 ## Кандидат Windows от 3 декабря
 
 [Черновик GitHub Release для сопровождающих](https://github.com/STREAMPROJECTS/showbase/releases/tag/untagged-ab14dd3807884656e0c4) собран из чистой ревизии `748bc14e4d15145b41d18ba9d759fa7040a0b5ec`. [Windows CI](https://github.com/STREAMPROJECTS/showbase/actions/runs/47106501873) прошёл. После повторного скачивания сверены SHA-256 всех трёх файлов.
