@@ -1,0 +1,21 @@
+﻿{
+    "dpi":  96,
+    "score":  40,
+    "samples":  [
+                    {
+                        "phase":  "installed-idle",
+                        "processes":  5,
+                        "seconds":  6.26,
+                        "cpuOneCorePercent":  0,
+                        "workingSetMiB":  171.9
+                    },
+                    {
+                        "phase":  "installed-during-round",
+                        "processes":  9,
+                        "seconds":  6.89,
+                        "cpuOneCorePercent":  1.13,
+                        "workingSetMiB":  322.1
+                    }
+                ],
+    "installerSHA256":  "5E0EA0DF200A74DF23D053C85C57177011541BD7B84BDE01A8784B1DD8290AFE"
+}
