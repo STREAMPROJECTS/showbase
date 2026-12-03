@@ -132,7 +132,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		"/build-manifest.json",
 	);
 	await page("home", "Игровая площадка", "web-home");
-	await p.getByRole("link", { name: /Счётчик/ }).click();
+	await p.locator(".discovery").getByRole("link", { name: /Счётчик/ }).click();
 	await p
 		.getByRole("heading", { name: "Счётчик", exact: true, level: 1 })
 		.waitFor();
