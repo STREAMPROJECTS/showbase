@@ -15,6 +15,7 @@ export async function openLotomalObs(url) {
 		);
 	if (new URL(url).hostname !== "127.0.0.1")
 		throw Error("Expected loopback overlay");
+	const original = new URL(url).pathname === "/lotomal/overlay.html";
 	let scratch, obs, exit, sourceSocket;
 	async function close() {
 		sourceSocket?.terminate();
@@ -173,12 +174,13 @@ export async function openLotomalObs(url) {
 		assert.equal(await read("typeof window.obsstudio"), "object");
 		await pageCommand("Page.navigate", { url: url });
 		await waitFor(
-			"document.querySelector('#game h1')?.innerText === 'Lotomal'",
+			original ? "Boolean(document.querySelector('#panel #lastBarrel'))" : "document.querySelector('#game h1')?.innerText === 'Lotomal'",
 		);
 		assert.deepEqual(await read("[innerWidth,innerHeight]"), [1920, 1080]);
 		assert.equal(
 			await read(
-				"[document.documentElement,document.body,document.querySelector('main')].every(el=>getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')",
+				(original ? "[document.documentElement,document.body]" : "[document.documentElement,document.body,document.querySelector('main')]") +
+				".every(el=>getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')",
 			),
 			true,
 		);
@@ -193,10 +195,13 @@ export async function openLotomalObs(url) {
 					number === null
 						? "Бочонки ещё не объявлены"
 						: "Последний бочонок: " + number;
-				await waitFor(
-					"document.querySelector('#game output')?.innerText === " +
-						JSON.stringify(text),
-				);
+				if (original) {
+					const visible = "getComputedStyle(document.querySelector('#panel')).display !== 'none'";
+					await waitFor(number === null ? "!(" + visible + ")" : visible +
+						" && document.querySelector('#lastBarrel').textContent === " + JSON.stringify(String(number)));
+				} else {
+					await waitFor("document.querySelector('#game output')?.innerText === " + JSON.stringify(text));
+				}
 				assert.equal(await read(noControls), true);
 				const screenshot = await pageCommand("Page.captureScreenshot", {
 					format: "png",

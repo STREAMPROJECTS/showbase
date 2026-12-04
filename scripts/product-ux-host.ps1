@@ -184,6 +184,10 @@ try {
     Invoke-Button 'Библиотека'
     if ((Find-Button 'Открыть Lotomal') -ne [IntPtr]::Zero) {throw 'Original game action shown for the default Counter'}
     Invoke-Button 'Lotomal'
+    for ($i=0; $i -lt 100; $i++) {
+      if ((Find-Button 'Открыть Lotomal') -ne [IntPtr]::Zero) { break }
+      Start-Sleep -Milliseconds 200
+    }
     foreach ($button in @('Открыть Lotomal','Пригласить игрока','Темы игры','Панель ведущего','Ссылка OBS')) {
       if ((Find-Button $button) -eq [IntPtr]::Zero) {throw "Missing local Lotomal control: $button"}
     }

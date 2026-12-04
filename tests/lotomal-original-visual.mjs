@@ -40,10 +40,26 @@ async function openHost(directory) {
 	});
 	const done = once(child, "close");
 	const lines = createInterface({ input: child.stdout });
+	// Startup includes loading the installed catalog and opening the local platform.
+	// Request role links after the native protocol reports the initial state.
+	await new Promise((ok, fail) => {
+		const timer = setTimeout(() => finish(false), 45000);
+		function onLine(line) { if (JSON.parse(line).type === "state") finish(true); }
+		function onClose() { finish(false); }
+		function finish(ready) {
+			clearTimeout(timer);
+			child.off("close", onClose);
+			lines.off("line", onLine);
+			if (ready) ok();
+			else { child.stdin.end(); fail(new Error("Installed Host did not become ready")); }
+		}
+		lines.on("line", onLine);
+		child.once("close", onClose);
+	});
 	return {
 		async link(role) {
 			const waiting = new Promise((ok, fail) => {
-				const timer = setTimeout(() => finish(null), 15000);
+				const timer = setTimeout(() => finish(null), 30000);
 				function finish(url) {
 					clearTimeout(timer);
 					lines.off("line", onLine);

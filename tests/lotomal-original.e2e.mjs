@@ -95,9 +95,10 @@ test("original commands acknowledge only committed state and deduplicate after r
 });
 
 test("original Lotomal from Host: role projections, original controls, victory and restart", {
-	timeout: 120000,
+	timeout: process.env.SHOWBASE_OBS_ROOT ? 240000 : 120000,
 }, async () => {
 	let host = await openHost();
+	let studio;
 	const browser = await chromium.launch({ channel: "chrome" });
 	const origins = new Set();
 	const external = new Set();
@@ -168,6 +169,10 @@ test("original Lotomal from Host: role projections, original controls, victory a
 		assert.equal(full, 409);
 		const operator = await screen("operator");
 		const overlay = await screen("overlay");
+		if (process.env.SHOWBASE_OBS_ROOT) {
+			const { openLotomalObs } = await import("./fixtures/lotomal-obs-source.mjs");
+			studio = await openLotomalObs(await host.launch("overlay"));
+		}
 		await operator.locator("#numbersGrid button").first().waitFor();
 		await owner.locator("#startLobbyGameBtn").click();
 		await first.locator("#gameLotoCard button").first().waitFor();
@@ -221,6 +226,7 @@ test("original Lotomal from Host: role projections, original controls, victory a
 			);
 		};
 		await draw(numbers[0]);
+		const firstObsFrame = studio && await studio.frame(numbers[0]);
 		await mark(numbers[0]);
 		await operator.locator("#drawnList button").click();
 		await first.waitForFunction(
@@ -230,6 +236,7 @@ test("original Lotomal from Host: role projections, original controls, victory a
 			() =>
 				getComputedStyle(document.querySelector("#panel")).display === "none",
 		);
+		if (studio) assert.ok(!firstObsFrame.equals(await studio.frame(null)));
 		for (const number of numbers) {
 			await draw(number);
 			await mark(number);
@@ -242,6 +249,10 @@ test("original Lotomal from Host: role projections, original controls, victory a
 		);
 		assert.equal(originalResult.lobby.status, "finished");
 		assert.equal(originalResult.leaderboard[0].rank, 1);
+		if (studio) {
+			await studio.frame(numbers.at(-1));
+			console.log("Verified original OBS Browser Source at 1920x1080 through draw, undo and finish");
+		}
 		const themes = await screen("appearance");
 		await themes.locator('#choices [data-theme="spruce"]').click();
 		await overlay.waitForFunction(
@@ -263,6 +274,7 @@ test("original Lotomal from Host: role projections, original controls, victory a
 		assert.deepEqual(errors, []);
 		assert.deepEqual([...external], []);
 	} finally {
+		await studio?.close();
 		await browser.close();
 		await host.close();
 	}

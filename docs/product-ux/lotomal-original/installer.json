@@ -1,0 +1,22 @@
+{
+  "source": {
+    "schema": 1,
+    "version": "0.4.5",
+    "commit": "c75743280a98c66b46be0b78ddc886d75c5744ae",
+    "builtAt": "2026-12-04T10:03:08.568Z",
+    "channel": "local",
+    "dirty": false
+  },
+  "filename": "Showbase-Lotomal-Original-0.4.5-c757432.exe",
+  "bytes": 40716800,
+  "sha256": "864a4cb3dff264cec5a1b96f9552a04291fdb60a8627af43a7e7f169fb5517ff",
+  "scope": "lotomal-lab",
+  "verification": {
+    "originalRoundSeats": 4,
+    "obsPixels": [
+      1920,
+      1080
+    ],
+    "comparedScreens": 12
+  }
+}
