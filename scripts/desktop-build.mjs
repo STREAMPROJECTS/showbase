@@ -176,6 +176,16 @@ const modules = JSON.parse(
 	readFileSync("apps/desktop/first-party.json", "utf8"),
 );
 const lab = deployment.scope === "lotomal-lab";
+if (lab) {
+    const files = JSON.parse(readFileSync("games/lotomal-original/files.json", "utf8"));
+    for (const [name, expected] of Object.entries(files)) {
+        const file = join("games/lotomal-original", name);
+        if (createHash("sha256").update(readFileSync(file)).digest("hex") !== expected)
+            throw Error("Контрольная сумма оригинального Lotomal не совпала: " + name);
+        copy(file, join(runtime, "lotomal-original", name));
+    }
+    copy("games/lotomal-original/files.json", join(runtime, "lotomal-original/files.json"));
+}
 modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", files:["index.js","card.js","ui.js"]});
 for (const m of modules) {
 	const listing = catalog.find(

@@ -1,0 +1,461 @@
+@font-face {font-family:'Roboto Flex';font-weight:400 1000;font-display:swap;src:url('/lotomal/roboto-flex-cyr.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face {font-family:'Roboto Flex';font-weight:400 1000;font-display:swap;src:url('/lotomal/roboto-flex-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face {font-family:'Inter';font-weight:400 800;font-display:swap;src:url('/lotomal/inter-cyr.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face {font-family:'Inter';font-weight:400 800;font-display:swap;src:url('/lotomal/inter-lat.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face {font-family:'Playfair Display';font-weight:500 800;font-display:swap;src:url('/lotomal/playfair-cyr.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face {font-family:'Playfair Display';font-weight:500 800;font-display:swap;src:url('/lotomal/playfair-lat.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root, [data-theme="paper"] {
+  --bg:#f5ebd9; --surface:#fff7e8; --soft:#eaddc7; --ink:#2c211a; --muted:#705e4e;
+  --accent:#a63221; --on-accent:#fff9ee; --line:#c1a68a; --radius:4px; --display:Georgia,"Times New Roman",serif;
+  --art:url("/lotomal/paper.webp"); --tile:#fff6df; --tile-ink:#45251b; --grid:#ac4838; --blank:#e9d9bd;
+  --page-pattern:repeating-linear-gradient(0deg,transparent 0 4px,#84613d05 4px 5px);
+}
+[data-theme="broadcast"] {
+  --bg:#101119; --surface:#191b28; --soft:#252838; --ink:#f8f7ee; --muted:#b8b8ca;
+  --accent:#c7ff32; --on-accent:#151b0a; --line:#585a73; --radius:5px; --display:"Arial Narrow",Impact,system-ui,sans-serif;
+  --art:url("/lotomal/broadcast.webp"); --tile:#282b41; --tile-ink:#f6f6ff; --grid:#8f89bb; --blank:#171827;
+  --page-pattern:linear-gradient(145deg,transparent 65%,#29253b66);
+}
+[data-theme="spruce"] {
+  --bg:#102c23; --surface:#193d31; --soft:#265040; --ink:#fff3db; --muted:#cbcfb9;
+  --accent:#f5dfab; --on-accent:#1b3629; --line:#728673; --radius:12px; --display:Georgia,"Times New Roman",serif;
+  --art:url("/lotomal/spruce.webp"); --tile:#fff0cf; --tile-ink:#203a2c; --grid:#9e7652; --blank:#ded5b6;
+  --page-pattern:radial-gradient(ellipse at 100% 0%,#5e58312e,transparent 55%);
+}
+[data-theme="midnight"] {
+  --bg:#070e2c; --surface:#101c40; --soft:#1c2d54; --ink:#f4f7ff; --muted:#b3c3df;
+  --accent:#61e6f0; --on-accent:#072c37; --line:#61769e; --radius:16px; --display:"Arial Narrow","Segoe UI",system-ui,sans-serif;
+  --art:url("/lotomal/midnight.webp"); --tile:#1a335b; --tile-ink:#f1f7ff; --grid:#92b2d9; --blank:#122341;
+  --page-pattern:radial-gradient(ellipse at 85% 0%,#364d854d,transparent 55%);
+}
+.player-page :is(.profile-card,.lobby-action-card,.lobby-header,.modal-content,.players-list,.chat-card,.drawn-numbers,.game-stats,.leaderboard-panel),
+.host-page .panel {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);color:var(--ink);box-shadow:none}
+.player-page :is(.action-title,.header-title,.modal-title,.lobby-code,.drawn-numbers-title,.leaderboard-title,.stat-value,.players-title),
+.host-page :is(.section-title,.logo,.stat-value) {color:var(--ink);font-family:var(--display);-webkit-text-fill-color:currentColor;text-shadow:none}
+.player-page :is(.btn-primary,.chat-send,.popup-link,.lobby-row-num,.player-avatar,.profile-avatar,.avatar-edit-hint,.player-badge,.toggle.active,.lobby-join-btn-sm),
+.host-page :is(.btn-add,.grid-number.drawn,.last-number-value:not(.empty-last)) {background:var(--accent);color:var(--on-accent);border-color:var(--accent);box-shadow:none}
+.player-page :is(.btn-secondary,.input-field,.chat-input,.lobby-row,.chip-btn,.player-item,.stat-card,.settings-item,.chat-box,.chat-msg,.mark-style-btn,.avatar-picker-wrap),
+.host-page :is(.grid-number,.number-input,.player-progress-row) {background:var(--soft);border-color:var(--line);color:var(--ink);box-shadow:none}
+.player-page .btn-danger {background:#9e2933;color:white}
+.player-page :is(.lobby-status,.input-label,.lobby-row-meta,.hint,.stat-label,.player-status,.player-level,.chat-meta,.leaderboard-caption,.leaderboard-count,.lobby-empty,.level-progress-label),
+.host-page :is(.stat-label,.subtitle,.player-progress-count) {color:var(--muted)}
+.player-page :is(.settings-label,.player-name,.chat-text,.lobby-row-name,.leaderboard-name),
+.host-page .player-progress-name {color:var(--ink)}
+.player-page :is(.back-btn,.chat-title,.avatar-upload-btn,.mark-upload-btn) {color:var(--accent)}
+.player-page :is(.leaderboard-track span,.level-progress-fill),.host-page .player-progress-bar {background:var(--accent)}
+.player-page .leaderboard-row {border-bottom-color:var(--line)}
+.player-page .leaderboard-row.is-me {background:var(--soft)}
+.player-page .leaderboard-place {color:var(--muted)}
+.player-page .leaderboard-place.medal {border-color:var(--line);background:var(--soft);color:var(--ink)}
+.player-page .leaderboard-place.gold {background:var(--accent);color:var(--on-accent)}
+.player-page .toast {color:var(--ink);background:var(--surface);border-color:var(--accent);white-space:normal;max-width:90vw;width:max-content;text-align:center}
+.player-page .conn-status.connected {display:none}
+.player-page :is(.header,.profile-card,.chat-card) input::placeholder,.host-page input::placeholder {color:var(--muted)}
+[data-theme="paper"] .card-wrapper {outline:1px dashed var(--grid);outline-offset:-6px}
+[data-theme="broadcast"] .loto-card {gap:4px;background:transparent}
+[data-theme="broadcast"] .cell {border-bottom:3px solid var(--grid);border-radius:3px}
+[data-theme="broadcast"] .card-wrapper {border-left:7px solid var(--accent)}
+[data-theme="spruce"] .card-wrapper {border:5px double var(--grid)}
+[data-theme="spruce"] .ticket-heading strong::before,[data-theme="midnight"] .ticket-heading strong::before {
+  content:"";display:inline-block;width:1.1em;height:1.1em;margin-right:.25em;vertical-align:-.12em;border-radius:50%;
+  background:var(--art) center/cover;border:1px solid var(--grid)
+}
+.appearance-shell {max-width:980px;margin:0 auto;padding:clamp(20px,6vw,72px) 22px}
+.appearance-shell header {display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px}
+.brand-small {color:var(--ink);font-size:28px;text-decoration:none}
+.appearance-shell h1 {font:800 clamp(30px,5vw,60px)/1.15 var(--display);letter-spacing:-.04em}
+.appearance-shell form {max-width:400px;display:grid;gap:12px}
+.appearance-shell input,.appearance-shell form button {padding:12px 15px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.appearance-shell form button {background:var(--accent);color:var(--on-accent);font-weight:700}
+#choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#choices button {padding:0 0 15px;overflow:hidden;display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 6px;text-align:left;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}
+#choices button[aria-pressed="true"] {outline:3px solid currentColor;outline-offset:2px}
+.theme-thumb {grid-column:1/-1;aspect-ratio:2.8;background:var(--art) center/cover}
+#choices strong {padding-left:14px;font:700 22px var(--display)}
+#choices small {padding-right:14px}
+.appearance-shell [hidden] {display:none!important}
+
+/* Shared typography and colour system. The ticket keeps its own printing inks. */
+:root {--ui:"Roboto Flex",Inter,"Segoe UI",sans-serif;--serif:"Playfair Display",Georgia,serif;--display:var(--serif);--radius:18px}
+[data-theme="broadcast"],[data-theme="midnight"] {--display:var(--ui)}
+:root[data-theme="paper"] {--bg:#f6f5ef;--surface:#fffefa;--soft:#ebeae2;--ink:#202722;--muted:#566459;--line:#d4d8ce;--accent:#275a44;--on-accent:#fff;--mat:#f2ead9;--mat-ink:#243c30;--tile:#fff8e7;--tile-ink:#2e362c;--blank:#e9e2ce;--grid:#beb69e}
+:root[data-theme="paper"][data-mode="dark"] {--bg:#141a17;--surface:#202823;--soft:#2a342d;--ink:#f4f5ed;--muted:#b5c2b7;--line:#39453d;--accent:#c4eba0;--on-accent:#1b3020}
+:root[data-theme="spruce"] {--mat:#efe8d4;--mat-ink:#133b31;--radius:18px}
+:root[data-theme="midnight"] {--mat:#152444;--mat-ink:#edf6ff;--radius:18px}
+:root[data-theme="broadcast"] {--mat:#29283a;--mat-ink:#f4f3ff;--radius:16px}
+:root[data-mode="light"]:not([data-theme="paper"]) {--bg:#f4f5f6;--surface:white;--soft:#e9edf0;--ink:#17222e;--muted:#505f70;--line:#c7d1da;--on-accent:white}
+:root[data-theme="spruce"][data-mode="light"] {--accent:#28604d;--bg:#f4f3eb}
+:root[data-theme="broadcast"][data-mode="light"] {--accent:#5a4285}
+:root[data-theme="midnight"][data-mode="light"] {--accent:#1b607c}
+* {box-sizing:border-box}
+:is(.player-page,.login-page,.host-page,.appearance-page,.db-page) {margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--ui);min-height:100svh}
+button,input,select {font-family:inherit}
+button {cursor:pointer}
+button:disabled {cursor:default;opacity:.65}
+:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+.wordmark,.brand-small {font:700 27px/1 var(--display);letter-spacing:-.06em}
+.brand-small,.menu-head .wordmark {display:inline-flex;align-items:center;gap:10px}
+.menu-art::before {content:"";position:absolute;inset:0 auto 0 -1px;width:12px;background:radial-gradient(circle at 0 50%,var(--mat) 7px,transparent 7.8px) 0 0/12px 28px repeat-y}
+.twitch-button,.code-entry button {display:inline-flex;align-items:center;justify-content:center;gap:20px;min-height:54px;padding:0 24px;border:0;border-radius:12px;background:#6942b5;color:white;font:650 16px var(--ui)}
+#loginStatus {font:500 14px/1.4 var(--ui);max-width:320px}
+#mainMenu {padding:0}
+.menu-shell {width:min(100% - clamp(32px,9vw,150px),1320px);min-height:100svh;margin:auto;padding:0 0 clamp(24px,5vh,60px);display:flex;flex-direction:column}
+.menu-head {min-height:84px;display:flex;justify-content:space-between;align-items:center;gap:16px}
+.menu-head .wordmark {margin:0;font-size:29px}
+.menu-head nav {display:flex;align-items:center;gap:4px}
+.menu-head nav button,.appearance-shell header button {border:0;border-radius:9px;background:transparent;color:var(--ink);font:550 14px var(--ui);padding:0 12px;min-height:44px}
+.menu-head nav button:hover,.appearance-shell header button:hover {background:var(--soft)}
+.menu-stage {position:relative;isolation:isolate;flex:1;min-height:350px;display:grid;grid-template-columns:47% 53%;background:var(--mat);color:var(--mat-ink);border-radius:24px;overflow:hidden}
+.menu-play {grid-column:1;align-self:center;padding:clamp(24px,3.5vw,64px);min-width:0}
+.menu-play h2 {font:600 clamp(52px,6.4vw,105px)/.99 var(--display);letter-spacing:-.065em;margin:0 0 clamp(22px,3.5vh,44px)}
+.menu-art {position:absolute;inset:0 0 0 47%;background:var(--art) center/cover;z-index:-1}
+.code-entry label {display:block;margin:0 0 8px;font:600 13px var(--ui)}
+.code-entry>div {display:flex;width:min(100%,380px);padding:4px;border-radius:12px;background:color-mix(in srgb,var(--mat-ink) 9%,var(--mat));border:1px solid color-mix(in srgb,var(--mat-ink) 25%,transparent)}
+.code-entry input {width:0;min-width:0;flex:1;padding:0 12px;color:var(--mat-ink);background:transparent;border:0;font:600 18px var(--ui);letter-spacing:.15em;text-transform:uppercase}
+.code-entry input::placeholder {color:color-mix(in srgb,var(--mat-ink) 62%,var(--mat))}
+.code-entry button {min-height:43px;border-radius:9px;background:var(--mat-ink);color:var(--mat);padding:0 16px;font-size:14px;gap:10px}
+.menu-actions {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.menu-ticket {min-height:clamp(88px,13vh,132px);padding:clamp(14px,2vw,32px);display:flex;gap:16px;align-items:center;text-align:left;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:18px;font:600 clamp(18px,1.7vw,28px)/1.15 var(--ui);letter-spacing:-.045em}
+.menu-ticket:hover {border-color:var(--accent);background:var(--soft)}
+.action-icon {position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:var(--soft);color:var(--ink);font:400 31px/1 var(--ui);flex:none}
+.primary-ticket .action-icon {background:var(--accent);color:var(--on-accent)}
+.menu-shell #adminMenuBtn {align-self:start;margin:8px 0 0;width:auto}
+
+
+/* Player forms, waiting room and in-game tools. */
+.player-page .screen:not(#mainMenu):not(#gameScreen) {width:min(100%,790px);margin:auto;padding:clamp(16px,3vw,42px) clamp(16px,3vw,40px)}
+.player-page .header {display:flex;align-items:center;justify-content:flex-start;gap:16px;background:none;border:0;margin:0 0 24px;padding:0}
+.player-page .header-title {font:650 clamp(23px,2.4vw,36px)/1.15 var(--ui);letter-spacing:-.055em}
+.player-page .back-btn {display:grid;place-items:center;min-width:48px;min-height:44px;padding:0;border-radius:12px;background:var(--surface);border:1px solid var(--line);color:var(--ink);font:450 24px var(--ui)}
+.player-page .header-placeholder {display:none}
+.player-page :is(.profile-card,.lobby-action-card,.players-list,.lobby-header,.modal-content,.chat-card) {padding:clamp(16px,2.4vw,32px);border-radius:18px}
+.player-page :is(.action-title,.players-title,.modal-title) {font:620 20px/1.3 var(--ui);letter-spacing:-.04em;text-align:left}
+.player-page :is(.btn-primary,.btn-secondary,.chat-send,.chip-btn,.lobby-join-btn-sm) {font:600 14px/1.3 var(--ui);border-radius:10px;min-height:44px;padding:10px 16px;text-transform:none;letter-spacing:0}
+.player-page :is(.btn-secondary,.chip-btn) {border:1px solid var(--line)}
+.player-page :is(.btn-primary,.btn-secondary,.chip-btn):hover {filter:brightness(.96);transform:none}
+.player-page :is(.input-field,.chat-input) {border:1px solid var(--line);border-radius:10px;min-height:46px;padding:10px 14px;font:450 16px/1.4 var(--ui)}
+.player-page .input-label {font:550 14px/1.5 var(--ui)}
+.player-page .lobby-row {padding:14px;border-radius:12px}
+.player-page .lobby-row-num {border-radius:10px}
+#lobbiesScreen.active {display:flex;flex-direction:column}
+#lobbiesScreen .lobby-action-card:last-child {order:1}
+#lobbiesScreen .lobby-action-card:first-of-type {order:2}
+#lobbiesScreen .lobby-action-card:has(#lobbiesList) {order:2}
+#lobbyWaitScreen .lobby-header {text-align:left;background:var(--mat);color:var(--mat-ink);border:0}
+#lobbyWaitScreen .lobby-header .lobby-status {color:var(--mat-ink)}
+#lobbyWaitScreen .lobby-code {font:650 clamp(34px,6vw,56px)/1.15 var(--ui);letter-spacing:.09em;color:var(--mat-ink);margin:6px 0}
+#lobbyWaitScreen .lobby-header button {width:auto;margin:16px 0 0;background:var(--mat-ink);color:var(--mat);border:0}
+.player-page .settings-item[role="switch"] {width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:15px;min-height:68px;padding:14px 0;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);font:530 16px/1.4 var(--ui)}
+.player-page .settings-item:last-child {border-bottom:0}
+.switch-track {position:relative;display:block;flex:none;width:46px;height:26px;border-radius:16px;background:var(--line)}
+.switch-track .toggle-thumb {position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--surface)}
+.settings-item.active .switch-track {background:var(--accent)}
+.settings-item.active .toggle-thumb {transform:translateX(20px);background:var(--on-accent)}
+.twitch-profile {display:flex;align-items:center;gap:17px;margin-bottom:18px}
+.twitch-profile .profile-avatar {cursor:default;pointer-events:none;width:64px;height:64px;margin:0;flex:none;font-size:30px}
+.twitch-profile h2 {font:650 clamp(23px,3vw,34px)/1.15 var(--ui);letter-spacing:-.05em;overflow-wrap:anywhere}
+.player-page .stat-card {border:0;border-radius:12px;padding:16px 8px}
+.player-page .stat-value {font:650 28px var(--ui);font-variant-numeric:tabular-nums}
+.player-page .mark-style-btn {border:1px solid var(--line);border-radius:10px}
+.player-page .mark-style-btn.active {outline:2px solid var(--accent);outline-offset:1px}
+.player-page .level-badge {background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+#twitchLogout {width:auto;font-size:13px}
+.player-page :is(.chat-box,.chat-msg) {background:transparent;border:0;border-radius:0;box-shadow:none}
+.player-page .chat-box {padding:0;overscroll-behavior:contain}
+.player-page .chat-msg {padding:9px 0;margin:0;border-bottom:1px solid var(--line)}
+.player-page .chat-title {font:630 19px/1.25 var(--ui);letter-spacing:-.035em;color:var(--ink);align-items:center}
+.player-page .chat-meta {display:flex;align-items:center;gap:8px;font:500 12px/1.4 var(--ui)}
+.player-page .chat-text {font:450 15px/1.4 var(--ui);overflow-wrap:anywhere}
+.player-page .chat-delete {background:transparent;color:var(--muted);border:0;margin-left:auto;padding:4px 7px;min-height:30px;font:520 12px var(--ui)}
+.chat-delete:hover {text-decoration:underline}
+.player-page .chat-clear-btn {min-height:36px;color:var(--muted);background:transparent;font-size:12px;padding:5px 10px}
+.player-page .chat-input {min-width:0}
+.player-page .chat-input-row {gap:7px}
+.player-page .chat-box:empty::before {content:"Сообщений пока нет";display:block;color:var(--muted);font:450 14px var(--ui);padding:16px 0}
+body:has(#gameScreen.active) {position:fixed;inset:0;min-height:0;width:100%;overflow:hidden}
+#gameScreen.active {display:flex;flex-direction:column;height:100%;min-height:0;max-width:1490px;margin:auto;padding:clamp(12px,2.3vw,38px);overflow:hidden;animation:none}
+#gameScreen .header {margin:0 0 clamp(12px,2.4vh,24px);gap:12px}
+#gameScreen .header-title {font-size:clamp(20px,2.2vw,33px)}
+#creatorButtonsGameContainer {margin-left:auto;gap:6px}
+#creatorButtonsGameContainer .btn-secondary {margin:0;min-height:40px;white-space:nowrap;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:8px 14px!important;font:550 14px var(--ui)!important}
+.player-page #gameScreen .game-container {width:100%;max-width:none;min-height:0;flex:1;display:grid;align-content:start;grid-template-columns:minmax(0,1fr) clamp(270px,27vw,365px);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"draw players" "ticket players" "ticket chat";gap:14px}
+#gameScreen .game-play-layout {display:contents}
+#gameScreen .drawn-numbers {grid-area:draw;display:flex;align-items:center;gap:clamp(12px,2vw,28px);margin:0;padding:clamp(12px,1.6vw,22px);min-width:0;border-radius:16px}
+.current-draw {display:flex;align-items:center;gap:12px;flex:none}
+.current-draw span {max-width:82px;font:550 13px/1.35 var(--ui);color:var(--muted)}
+.current-draw strong {display:grid;place-items:center;min-width:clamp(46px,5vw,72px);height:clamp(46px,5vw,72px);border-radius:50%;background:var(--accent);color:var(--on-accent);font:650 clamp(24px,2.5vw,38px)/1 var(--ui);letter-spacing:-.06em}
+.draw-history {min-width:0;flex:1;border-left:1px solid var(--line);padding-left:clamp(12px,2vw,26px)}
+#gameScreen .drawn-numbers-title {display:flex;align-items:center;justify-content:space-between;gap:5px;font:550 13px var(--ui);text-align:left;margin:0 0 5px}
+#drawTotal {color:var(--muted);font:500 12px var(--ui);white-space:nowrap}
+#gameScreen .drawn-list {min-height:32px;padding:0;gap:5px}
+#gameScreen .drawn-number {width:30px;height:30px;min-width:30px;font:650 13px var(--ui)}
+#gameScreen .game-card-column {grid-area:ticket;min-width:0;min-height:0;align-self:start}
+#gameScreen .card-wrapper {margin:0;position:relative;padding:clamp(14px,2vw,32px);border-radius:18px;background:var(--tile);color:var(--tile-ink);border:1px solid var(--grid);outline:none;box-shadow:none}
+.ticket-heading {display:flex;align-items:baseline;justify-content:space-between;padding-bottom:clamp(10px,1.5vh,18px)}
+.ticket-heading strong {font:600 clamp(24px,2.8vw,42px)/1.1 var(--display);letter-spacing:-.055em}
+.ticket-wordmark {font:600 clamp(14px,1.3vw,18px) var(--display);opacity:.78}
+#gameScreen .loto-card {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:1px;padding:1px;border-radius:8px;background:var(--grid);overflow:hidden}
+#gameScreen .cell {border:0;border-radius:0;background:var(--tile);color:var(--tile-ink);font:560 clamp(21px,3.4vw,54px)/1 var(--ui);font-variant-numeric:tabular-nums;letter-spacing:-.065em;aspect-ratio:auto;height:clamp(28px,min(8vw,14vh),118px);padding:0;box-shadow:none}
+#gameScreen .cell.disabled {opacity:1}
+#gameScreen .cell.empty {background:var(--blank)}
+#gameScreen .cell.marked {color:transparent}
+#gameScreen .cell.marked::after {display:none}
+#gameScreen .cell .mark-icon {color:var(--tile-ink);font-size:clamp(16px,3.8vw,48px)}
+#gameScreen .cell:not(.disabled):not(.marked):not(.empty):hover {transform:none;box-shadow:inset 0 0 0 2px var(--tile-ink)}
+#gameScreen .game-stats {display:flex;align-items:center;gap:12px;margin:0;padding:clamp(9px,1.6vh,20px) 0 0;border:0;background:none;color:var(--tile-ink);font:520 13px var(--ui);white-space:nowrap}
+#ticketProgress {width:min(30%,150px);height:5px;appearance:none;border:0;background:var(--grid);border-radius:8px;overflow:hidden}
+#ticketProgress::-webkit-progress-bar {background:var(--grid)}
+#ticketProgress::-webkit-progress-value {background:var(--tile-ink)}
+#ticketProgress::-moz-progress-bar {background:var(--tile-ink)}
+#gameScreen .game-stats span:last-child {margin-left:auto}
+[data-theme="spruce"] #gameScreen .card-wrapper {border:4px double var(--grid)}
+:is([data-theme="broadcast"],[data-theme="midnight"]) #gameScreen .loto-card {gap:4px;background:transparent}
+:is([data-theme="broadcast"],[data-theme="midnight"]) #gameScreen .cell {border:1px solid var(--grid);border-radius:6px}
+#gameScreen .leaderboard-panel {position:static;grid-area:players;align-self:start;display:flex;flex-direction:column;width:auto;height:auto;max-height:min(36vh,320px);min-height:0;margin:0;padding:18px;border-radius:16px}
+#gameScreen .leaderboard-title {display:flex;align-items:center;justify-content:space-between;font:630 19px/1.3 var(--ui);letter-spacing:-.035em}
+#leaderboardTotal {background:var(--soft);color:var(--ink);border-radius:7px;min-width:26px;padding:2px 6px;text-align:center;font:600 13px var(--ui)}
+#gameScreen .leaderboard-caption {font:450 12px/1.5 var(--ui);margin:6px 0}
+#gameScreen .leaderboard-name {font:600 14px var(--ui)}
+#gameScreen .leaderboard-track {background:var(--line)}
+#gameScreen .chat-card {grid-area:chat;display:flex;flex-direction:column;min-height:0;min-width:0;margin:0;padding:18px;gap:8px;border-radius:16px}
+#gameScreen .chat-title,#gameScreen .chat-input-row {margin:0}
+#gameScreen .chat-box {flex:1;height:0;min-height:0;overflow-y:auto}
+.game-tabs {display:none}
+@media(min-width:761px) and (min-height:541px) {
+  .player-page #gameScreen .game-container {grid-template-rows:auto minmax(0,1fr);grid-template-areas:"draw side" "ticket side"}
+  .game-sidebar {grid-area:side;display:flex;flex-direction:column;gap:14px;min-height:0}
+  #gameScreen .leaderboard-panel {width:100%;flex:none}
+  #gameScreen .chat-card {flex:1}
+}
+
+
+/* Operator views use the same text, spacing and surfaces as the player UI. */
+.host-page {padding:clamp(12px,2.5vw,36px)}
+.host-page .container {width:min(1180px,100%);max-width:none;margin:auto}
+.host-page .header {display:flex;align-items:baseline;gap:16px;text-align:left;padding:0;margin:0 0 22px;background:none;border:0}
+.host-page .logo {font:680 31px var(--display);letter-spacing:-.055em;margin:0}
+.host-page .subtitle {font:520 15px var(--ui);letter-spacing:0}
+.host-page .panel {padding:20px;margin-bottom:14px;border-radius:16px}
+.host-page .section-title {text-align:left;font:600 18px/1.4 var(--ui);letter-spacing:-.04em}
+.host-page .input-section {margin:0;flex-wrap:wrap}
+.host-page .number-input {min-width:96px;border-radius:10px;border-width:1px}
+.host-page .btn {border-radius:10px;font:600 15px/1.3 var(--ui);letter-spacing:0;text-transform:none}
+.host-page .btn-clear {background:var(--soft);border:1px solid var(--line);color:var(--ink)}
+.host-page .grid-number {border:1px solid var(--line);border-radius:8px;font:600 16px var(--ui)}
+.host-page .last-number-value {border-radius:20px;font-family:var(--ui);box-shadow:none}
+.host-page .stat-item {background:var(--soft);border:0;border-radius:12px}
+@media(min-width:930px) {
+  .host-page .container {display:grid;grid-template-columns:minmax(300px,.8fr) minmax(0,1.4fr);gap:16px;align-items:start}
+  .host-page .header {grid-column:1/-1;margin:0}
+  .host-page .panel {margin:0}
+  .host-page .panel:nth-child(2) {grid-area:2/1}
+  .host-page .panel:nth-child(3) {grid-area:3/1}
+  .host-page .panel:nth-child(4) {grid-area:2/2/5/3}
+  .host-page .panel:nth-child(5) {grid-area:4/1}
+  .host-page #playersPanel {grid-column:1/-1}
+}
+.appearance-shell {max-width:1100px;padding:clamp(20px,4vw,52px) clamp(16px,4vw,42px)}
+.appearance-shell header {padding:0 0 20px}
+.appearance-shell h1 {font:640 clamp(30px,4vw,55px)/1.15 var(--ui);letter-spacing:-.06em;margin:clamp(24px,5vh,48px) 0}
+.appearance-shell #choices {gap:18px}
+#choices button {overflow:hidden;border-radius:16px;border:1px solid var(--line);padding-bottom:17px}
+#choices strong {font:600 20px var(--ui);letter-spacing:-.04em}
+#choices small {font:520 13px var(--ui)}
+.appearance-shell form {padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:18px}
+.appearance-shell .brand-small {color:var(--ink)}
+.overlay-page .last-label,.overlay-page .counter-text {font-family:var(--ui);letter-spacing:.025em}
+.db-page :is(.login-box,.stat-card,.search-bar,th) {background:var(--surface);border-color:var(--line);color:var(--ink)}
+.db-page .login-box {max-width:calc(100% - 32px);border-radius:16px;text-align:left}
+.db-page :is(.login-box h1,.header h1,.stat-card .val,.section-title) {color:var(--ink);font-family:var(--ui);letter-spacing:-.045em}
+.db-page :is(.btn-gold,.btn-blue,.tab.active) {background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.db-page :is(.tab,.login-box input,.btn:not(.btn-red,.btn-gold,.btn-blue)) {background:var(--soft);border-color:var(--line);color:var(--ink)}
+.db-page .header {gap:14px;flex-wrap:wrap}
+.db-page :is(#usersTable,#lobbiesTable) {overflow-x:auto}
+.db-page td {border-color:var(--line)}
+.db-page .meta,.db-page .lbl,.db-page .login-box p {color:var(--muted)}
+.db-page .stat-card {text-align:left}
+@media(max-width:760px) {
+  .menu-shell {width:calc(100% - 32px);padding-bottom:16px}
+  .menu-head {min-height:74px;gap:8px;flex-wrap:wrap;padding:12px 0}
+  .menu-head .wordmark {font-size:24px}
+  .menu-head nav {gap:0}
+  .menu-head nav button {font-size:12px;padding:0 7px;min-height:40px}
+  .menu-stage {display:flex;flex-direction:column;justify-content:flex-end;min-height:0;border-radius:19px;overflow:hidden}
+  .menu-art {position:relative;inset:auto;order:0;min-height:120px;flex:1;background-position:center 48%}
+  .menu-art::before {inset:auto 0 -1px;width:auto;height:10px;background:radial-gradient(circle at 50% 100%,var(--mat) 5px,transparent 5.8px) 0 0/22px 10px repeat-x}
+  .menu-play {align-self:stretch;padding:20px 22px 22px;order:1}
+  .menu-play h2 {font-size:clamp(32px,8.5vw,55px);margin:0 0 12px}
+  .menu-play h2 br {display:none}
+  .menu-play h2 br::after {content:" "}
+  .code-entry>div {width:100%}
+  .menu-actions {gap:8px;margin-top:9px}
+  .menu-ticket {border-radius:14px;min-height:82px;gap:6px;padding:12px;font-size:clamp(14px,3.5vw,18px);letter-spacing:-.035em}
+  .menu-ticket .action-icon {width:31px;height:31px;border-radius:9px;font-size:23px}
+  #loginStatus:empty {display:none}
+  .appearance-shell #choices {grid-template-columns:1fr}
+  .host-page .numbers-grid {grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+  .host-page .grid-number {min-width:0;padding:0;font-size:13px}
+}
+@media(max-width:760px),(max-height:540px) {
+  #gameScreen.active {padding:10px;gap:8px}
+  #gameScreen .header {margin:0;gap:9px}
+  .game-tabs {display:flex;flex:none;gap:3px;padding:3px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+  .game-tabs button {flex:1;min-height:36px;padding:5px 8px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:550 14px var(--ui)}
+  .game-tabs button[aria-pressed="true"] {background:var(--accent);color:var(--on-accent)}
+  .player-page #gameScreen .game-container {display:flex;flex-direction:column;gap:10px}
+  .game-sidebar {display:contents}
+  #gameScreen .leaderboard-panel,#gameScreen .chat-card {display:none}
+  #gameScreen:not([data-pane="ticket"]) :is(.drawn-numbers,.game-card-column) {display:none}
+  #gameScreen[data-pane="players"] .leaderboard-panel,#gameScreen[data-pane="chat"] .chat-card {display:flex;flex:1;align-self:stretch;max-height:none}
+  #gameScreen .game-card-column {width:100%}
+  #gameScreen .card-wrapper {padding:12px}
+  #gameScreen .cell {height:clamp(24px,min(10vw,13vh),76px)}
+  #creatorButtonsGameContainer .btn-secondary {padding:5px 8px!important;font-size:12px!important}
+  .current-draw {gap:7px}
+  .current-draw span {max-width:64px;font-size:11px}
+  #gameScreen .drawn-numbers {padding:10px;gap:10px}
+  #gameScreen .drawn-numbers-title {font-size:11px}
+  #gameScreen .game-stats {font-size:12px}
+}
+@media(max-height:540px) {
+  #gameScreen.active {gap:3px;padding:5px 9px}
+  #gameScreen .header .back-btn,#creatorButtonsGameContainer .btn-secondary {min-height:32px}
+  .game-tabs button {min-height:29px}
+  #gameScreen .drawn-numbers {padding:4px 8px}
+  .current-draw strong {width:34px;min-width:34px;height:34px;font-size:20px}
+  .draw-history {display:flex;align-items:center;gap:8px}
+  #gameScreen .drawn-numbers-title {gap:5px;flex:none;margin:0}
+  #gameScreen .drawn-list {min-height:28px}
+  #gameScreen .drawn-number {width:26px;min-width:26px;height:26px}
+  #gameScreen .game-container {gap:4px}
+  #gameScreen .card-wrapper {padding:7px 12px}
+  #gameScreen .ticket-heading {padding:0 0 4px}
+  #gameScreen .ticket-heading strong {font-size:20px}
+  #gameScreen .cell {height:min(10vw,10vh)}
+  #gameScreen .game-stats {padding-top:4px}
+}
+@media(prefers-reduced-motion:reduce) {*,*::before,*::after {animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+
+@media(max-width:760px) and (min-height:660px) and (orientation:portrait) {
+  #gameScreen[data-pane="ticket"] .chat-card {display:flex;flex:1;padding:12px;min-height:0}
+}
+.player-page .settings-item .toggle-thumb {margin:0}
+.player-page .chat-nick {color:var(--accent)}
+.player-page #adminPanelScreen .admin-btn {border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px}
+.player-page #adminPanelScreen .admin-btn.selected {background:var(--accent);color:var(--on-accent)}
+.db-page .header>* {max-width:100%}
+@media(max-width:480px) {
+  .db-page #app {padding:14px}
+  .db-page .header>div {flex-wrap:wrap}
+  .db-page .stats-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
+
+
+#winModal .modal-title {font:600 44px var(--display);text-align:center;letter-spacing:-.05em}
+.player-page .crop-modal {color:var(--ink);background:var(--bg)}
+.player-page :is(.crop-zoom-btn,.crop-btn-cancel) {color:var(--ink);background:var(--soft);border:1px solid var(--line)}
+.player-page .crop-btn-apply {color:var(--on-accent);background:var(--accent)}
+.player-page .crop-title,.player-page .crop-zoom-label {color:var(--ink)}
+@media(min-width:900px) {
+  .player-page #lobbiesScreen.active,.player-page #lobbyWaitScreen.active {display:grid;align-content:start;align-items:start;max-width:1190px;width:100%;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:18px}
+  #lobbiesScreen .header,#lobbyWaitScreen .header {grid-column:1/-1;margin:0 0 6px}
+  #lobbiesScreen .lobby-action-card:has(#lobbiesList) {order:0}
+  #lobbyWaitScreen .chat-card {margin:0}
+  #lobbyWaitScreen .chat-box {height:clamp(200px,42vh,480px)}
+}
+
+
+#profileScreen .level-badge {display:inline-flex;padding:3px 9px;border-radius:6px;border:0;font:550 13px var(--ui)}
+#profileScreen .level-progress-bar {background:var(--line)}
+#profileScreen #twitchStatus {font:500 13px/1.4 var(--ui);color:var(--muted);margin:3px 0 0}
+#profileScreen .mark-upload-btn {color:var(--muted);border-color:var(--line);background:transparent}
+#profileScreen #twitchLogout {background:transparent;color:var(--muted);border:0;margin-top:14px;padding:8px 2px}
+.host-page .btn-clear {box-shadow:none}
+@media(max-width:500px) {
+  .menu-actions {grid-template-columns:1fr}
+  .menu-ticket {min-height:60px;padding:10px 15px;gap:13px;font-size:17px}
+}
+
+
+#gameScreen .cell:not(.empty):not(.disabled):not(.marked) {box-shadow:inset 0 0 0 2px var(--tile-ink)}
+#gameScreen .cell:focus-visible {outline:3px solid var(--tile-ink);outline-offset:-4px}
+@media(min-width:761px) and (min-height:541px) {
+  .player-page #gameScreen .game-container {flex:0 1 auto;grid-template-rows:auto auto}
+}
+
+
+/* All controls share the same Lucide view box and stroke. */
+.ui-icon {display:block;flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+button:has(>.ui-icon):not([hidden]),a:has(>.ui-icon):not([hidden]),.setting-name {display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.brand-mark {width:38px;height:38px;display:block;flex:none}
+.host-page .logo,.db-page h1:has(.brand-mark) {display:flex;align-items:center;gap:10px}
+.player-page .back-btn {display:inline-grid;place-items:center;min-width:44px;width:44px;height:44px;padding:0;flex:none;line-height:1}
+.player-page .back-btn .ui-icon {width:22px;height:22px}
+.menu-head nav #modeSwitch {display:inline-grid;place-items:center;padding:0;width:44px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:12px}
+#modeSwitch[aria-pressed="true"] .mode-moon,#modeSwitch[aria-pressed="false"] .mode-sun {display:none}
+.menu-ticket {display:flex;justify-content:flex-start;gap:clamp(10px,1.4vw,18px)}
+
+.code-entry>div {align-items:stretch;gap:4px}
+.code-entry>div:focus-within {border-color:var(--mat-ink);outline:2px solid var(--mat-ink);outline-offset:2px}
+.code-entry input:focus {outline:none;box-shadow:none}
+.code-entry button:focus-visible {outline:2px solid var(--mat);outline-offset:-4px}
+.game-tabs button:has(.ui-icon) {gap:6px}
+.settings-item .switch-track {flex-shrink:0}
+.player-page .mark-custom-del {display:grid;place-items:center;border:0;line-height:1;padding:0}
+.mark-custom-del .ui-icon {width:12px;height:12px}
+.chat-delete .ui-icon,.chip-btn .ui-icon,.game-tabs .ui-icon {width:16px;height:16px}
+.db-page h3 .ui-icon {display:inline-block;vertical-align:middle;margin-right:8px}
+@media(max-width:760px) {
+  .menu-head .brand-mark {width:32px;height:32px}
+  .menu-head nav button:has(.ui-icon) {height:44px;min-width:44px}
+  .menu-head nav .nav-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #creatorButtonsGameContainer .ui-icon {width:15px;height:15px}
+  #creatorButtonsGameContainer button:has(.ui-icon) {gap:4px}
+  .chat-send:has(.ui-icon) {gap:5px}
+}
+.sr-only {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.lobby-row-name .ui-icon,.lobby-row-meta .ui-icon,#choices small .ui-icon {display:inline-block;vertical-align:-2px;width:15px;height:15px;margin-right:4px}
+.player-page .chat-delete {width:36px;min-height:36px;padding:0;border-radius:8px}
+.player-page .chat-delete:hover {color:var(--ink);background:var(--soft)}
+
+/* Keep a busy conversation inside its sidebar, independent of the ticket tracks. */
+@media(min-width:761px) and (min-height:541px) {
+  #gameScreen .game-sidebar {contain:size;min-width:0;overflow:hidden}
+}
+#gameScreen .chat-box {flex:1 1 0;overflow:auto;overscroll-behavior:contain}
+#gameScreen .chat-input-row,#gameScreen .chat-title {flex:none}
+.player-page .back-btn {border-radius:50%;background:var(--soft)}
+.player-page .back-btn .ui-icon {width:19px;height:19px}
+.menu-head .wordmark,.menu-play h2,.brand-small {font-family:var(--ui);font-weight:900;letter-spacing:-.045em}
+.menu-head nav button,.code-entry button,.player-page :is(.btn-primary,.btn-secondary,.chat-send),#creatorButtonsGameContainer .btn-secondary {border-radius:999px}
+.menu-head nav button {font-weight:560}
+.menu-ticket {font-weight:730}
+.menu-ticket .action-icon {border-radius:50%}
+body.login-page {position:fixed;inset:0;min-height:0;overflow:hidden;background:#111015;color:#faf9fb}
+.login-layout {--glow:#47363f;position:relative;isolation:isolate;display:grid;place-items:center;width:100%;height:100%;padding:clamp(14px,4vmin,42px);background:radial-gradient(ellipse at 50% 43%,var(--glow) -45%,transparent 66%),#111015}
+[data-theme="spruce"] .login-layout {--glow:#235443}
+[data-theme="midnight"] .login-layout {--glow:#283d76}
+[data-theme="broadcast"] .login-layout {--glow:#51376a}
+.login-layout::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(circle,#f8ebff18 1px,transparent 1.4px) 0 0 / 22px 22px;mask-image:radial-gradient(ellipse at center,#000 20%,transparent 82%)}
+.entry-content {display:flex;flex-direction:column;align-items:center;text-align:center;gap:clamp(10px,2vh,20px);width:min(100%,740px)}
+.entry-sticker {display:block;width:auto;height:clamp(110px,25dvh,245px);max-width:90%;object-fit:contain;transform:rotate(-4deg)}
+.login-layout h1 {font:900 clamp(50px,min(10vw,13vh),132px)/1 var(--ui);letter-spacing:-.055em;margin:0}
+.login-layout form {margin:clamp(4px,1.5vh,15px) 0 0;max-width:100%}
+.login-layout .twitch-button {min-height:55px;padding:0 30px;gap:12px;border:1px solid #ffffff55;border-radius:999px;background:#dfc2ff;color:#261432;font:740 18px/1.2 var(--ui);box-shadow:0 4px 0 #80549e;transition:transform .15s,background .15s}
+.login-layout .twitch-button:hover {background:#efdfff;transform:translateY(-1px)}
+.login-layout .twitch-button:active {transform:translateY(2px);box-shadow:0 2px 0 #80549e}
+.login-layout .twitch-button:focus-visible {outline:3px solid white;outline-offset:5px}
+.twitch-button .ui-icon {fill:currentColor;stroke:none;width:22px;height:22px}
+#loginStatus {margin:14px auto 0;color:#f6eafc;max-width:36ch;font:500 14px/1.4 var(--ui)}
+#loginStatus:empty {display:none}
+@media(max-width:600px) {
+  .entry-sticker {height:clamp(100px,min(43vw,26dvh),200px)}
+  .login-layout h1 {font-size:clamp(42px,14vw,82px)}
+}
+@media(max-height:450px) {
+  .entry-content {gap:7px}
+  .entry-sticker {height:22dvh}
+  .login-layout h1 {font-size:clamp(30px,11vh,52px)}
+  .login-layout .twitch-button {min-height:42px;font-size:15px}
+}

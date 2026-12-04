@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru" data-theme="paper">
+<head>
+  <script src="/lotomal/local-session.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Оформление · Лотомаль</title>
+  <link rel="icon" type="image/svg+xml" href="/lotomal/lotomal-mark.svg">
+  <link rel="stylesheet" href="/lotomal/themes.css?v=5">
+  <link rel="stylesheet" href="/lotomal/pregame.css?v=3">
+  <script src="/lotomal/appearance.js?v=3"></script>
+</head>
+<body class="appearance-page">
+  <main class="appearance-shell">
+    <header><a href="/" class="brand-small"><img class="brand-mark" alt="" width="40" height="40" src="/lotomal/lotomal-mark.svg">Лотомаль</a></header>
+    <h1>Оформление игры</h1>
+    <section id="choices" aria-label="Темы игры" hidden></section>
+    <p id="feedback" role="status"></p>
+  </main>
+  <script>
+    const choices = document.getElementById('choices'), feedback = document.getElementById('feedback');
+    let pending = false;
+    async function api(theme) {
+      const res = await labFetch('/api/appearance', {
+        method: theme ? 'POST' : 'GET', headers: { 'content-type': 'application/json' },
+        body: theme ? JSON.stringify({ theme }) : undefined
+      });
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || 'Не удалось сохранить оформление');
+      return data;
+    }
+    function mark(theme) {
+      for (const button of choices.children) {
+        const active = button.dataset.theme === theme;
+        button.setAttribute('aria-pressed', String(active));
+        button.querySelector('small').innerHTML = active ? '<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#check"></use></svg>Выбрано' : 'Включить';
+      }
+    }
+    async function openThemes() {
+      try {
+        const data = await api();
+        choices.hidden = false;
+        choices.replaceChildren();
+        for (const [theme, name] of Object.entries(data.themes)) {
+          const button = document.createElement('button');
+          button.type = 'button'; button.dataset.theme = theme;
+          button.innerHTML = '<span class="theme-thumb"></span><strong></strong><small></small>';
+          button.querySelector('strong').textContent = name;
+          button.onclick = async () => {
+            if (pending) return;
+            pending = true;
+            try { const saved = await api(theme); mark(saved.theme); feedback.textContent = 'Включена тема «' + name + '»'; }
+            catch (e) { feedback.textContent = e.message; }
+            finally { pending = false; }
+          };
+          choices.append(button);
+        }
+        mark(data.theme); feedback.textContent = 'Выберите тему для всех игроков.';
+      } catch (e) { feedback.textContent = e.message; }
+    }
+    document.addEventListener('appearancechange', e => mark(e.detail));
+    openThemes();
+  </script>
+</body>
+</html>

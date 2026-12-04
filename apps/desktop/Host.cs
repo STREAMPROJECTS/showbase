@@ -920,6 +920,11 @@ namespace Showbase
             return b;
         }
 
+        Button OriginalScreen(string title, string role, bool open, int width)
+        {
+            return Button(title, width, delegate { Send(new { cmd = "original-lotomal", role = role, open = open }); });
+        }
+
         Button Link(string title, string role, bool open, int width, bool primary = false)
         {
             var b = Button(title, width, delegate
@@ -982,6 +987,16 @@ namespace Showbase
             else if (tab == "library")
             {
                 Head("Библиотека", "");
+                if (LotomalLab && acknowledged)
+                {
+                    Line("Оригинальный Lotomal · локальная проверка", 14, 34, Ink, true);
+                    Row(OriginalScreen("Открыть Lotomal", "owner", true, 180), OriginalScreen("Игрок 1", "player1", true, 115), OriginalScreen("Игрок 2", "player2", true, 115));
+                    Row(OriginalScreen("Пригласить игрока", "next-player", false, 180), OriginalScreen("Темы игры", "appearance", true, 145));
+                    var seat = new NumericUpDown { Minimum = 1, Maximum = 999, Value = 1, Width = D(80), AccessibleName = "Номер места игрока" };
+                    body.Controls.Add(seat);
+                    Row(Button("Вернуть игрока по месту", 218, delegate { Send(new { cmd = "original-lotomal", role = "player" + ((int)seat.Value).ToString(), open = false }); }));
+                    Row(OriginalScreen("Панель ведущего", "operator", true, 180), OriginalScreen("Ссылка OBS", "overlay", false, 145));
+                }
                 Hero();
                 if (!acknowledged)
                     Line(brokerStopped ? "Связь с Host потеряна. Откройте клиент заново." : "Загружаем библиотеку…", 11, 34, Muted);

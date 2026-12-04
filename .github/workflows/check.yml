@@ -30,6 +30,7 @@ jobs:
       - run: pnpm run build:site
       - run: pnpm run e2e
       - run: pnpm run build:desktop
+      - run: node --test tests/lotomal-original.e2e.mjs tests/lotomal-original-grants.mjs
       - run: node --test tests/lotomal.e2e.mjs
       - run: node scripts/lotomal-installed.mjs --external
       - run: node scripts/desktop-repair-test.mjs
