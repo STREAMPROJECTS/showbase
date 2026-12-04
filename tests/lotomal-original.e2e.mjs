@@ -181,6 +181,9 @@ test("original Lotomal from Host: role projections, original controls, victory a
 				.locator("#gameLotoCard button")
 				.evaluateAll((nodes) => nodes.map((n) => Number(n.dataset.number)));
 		const numbers = await ticket(first);
+		await third.locator("#gameLotoCard button").first().waitFor();
+		const thirdTicket = await ticket(third);
+		assert.equal(thirdTicket.length, 15);
 		assert.equal(numbers.length, 15);
 		assert.ok(
 			JSON.stringify(await ticket(second)) !== JSON.stringify(numbers),
@@ -270,6 +273,16 @@ test("original Lotomal from Host: role projections, original controls, victory a
 			"Restored marks changed",
 		);
 		assert.equal(snapshot.lobby.status, "finished");
+		const recoveredThird = await screen("player3");
+		const thirdSnapshot = await api(
+			recoveredThird,
+			"/api/loto?action=get_state&lobbyId=" + lobbyId,
+		);
+		assert.ok(
+			JSON.stringify(thirdSnapshot.card.flat().filter((n) => n !== null)) ===
+				JSON.stringify(thirdTicket),
+			"Recovered invitation must return the same third player's card",
+		);
 		assert.equal(privateFieldInPresentation, false);
 		assert.deepEqual(errors, []);
 		assert.deepEqual([...external], []);
