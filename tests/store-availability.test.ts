@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { catalog } from "../apps/platform/catalog.js";
 import { loggedOut } from "../apps/platform/contracts.js";
-import { cards, gamePage } from "../apps/store/view.js";
+import { cards, gamePage, home } from "../apps/store/view.js";
 
 const lotomal = catalog.find((game) => game.id === "lotomal");
 if (!lotomal) throw Error("The published catalog must include Lotomal");
@@ -13,11 +13,14 @@ test("the released local Lotomal package works with both catalog revisions", () 
 		const page = gamePage(game, loggedOut());
 		expect(cards([game])).toContain("Локально в Host");
 		expect(page).toContain('href="#download">Скачать Showbase Host');
-		expect(page).toContain("0.1.1");
+		expect(page).toContain("Как играть");
+		expect(page).not.toContain("0.1.1");
 		expect(page).not.toContain("Установка станет доступна");
 		expect(page).not.toContain('id="acquire"');
 	}
-	expect(gamePage(current, loggedOut())).toContain(current.description);
+	expect(home([current])).not.toContain("Весь каталог");
+	expect(home([current])).not.toContain("Скачать Showbase Host");
+	expect(cards([current])).not.toContain("Скачать Showbase Host");
 });
 
 test("an upcoming or unreleased module never inherits the local Host offer", () => {

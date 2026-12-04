@@ -168,9 +168,9 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await page("catalog", "Каталог игр", "web-catalog");
 	const lotomalCard = p.locator("article").filter({ has: p.locator('a[href="#game/lotomal"]') });
 	await lotomalCard.getByText("Локально в Host").waitFor();
-	assert.equal(await lotomalCard.getByRole("link", { name: "Скачать Showbase Host" }).getAttribute("href"), "#download");
+	assert.equal(await lotomalCard.getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await lotomalCard.locator(".game-card").click();
-	await p.getByText(/Вход в публичные комнаты Lotomal пока закрыт/).waitFor();
+	await p.getByText(/Для ведущего доступна локальная игра/).waitFor();
 	assert.equal(await p.getByText(/Установка (станет доступна|откроется)/).count(), 0);
 	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).click();
 	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
@@ -376,7 +376,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.route("**/api/streams", (r) =>
 		r.fulfill({ json: { status: "ok", streams: [fixture] } }),
 	);
-	await p.getByRole("button", { name: "Обновить" }).click();
+	await p.reload();
 	await p.getByText(fixture.title).waitFor();
 	assert.equal(
 		await p
@@ -385,9 +385,8 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		"https://www.twitch.tv/showbase_fixture",
 	);
 	assert.equal(await p.getByRole("link", { name: /Войти в лобби/ }).count(), 0);
- await p.getByLabel("Найти эфир").fill("несуществующий");
- await p.getByText("По этому запросу эфиры не найдены.").waitFor();
- await p.getByLabel("Найти эфир").fill("showbase");
+ assert.equal(await p.getByLabel("Найти эфир").count(), 0);
+ assert.equal(await p.getByText("Другие эфиры").count(), 0);
  let profileStatus = 200;
  let twitchLive = true;
  await p.route("**/api/streamer?id=42", r => r.fulfill({status:profileStatus, json: profileStatus === 200
@@ -442,6 +441,16 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			.getAttribute("href"),
 		/^\/api\/twitch\/start\?/,
 	);
+	await page("game/lotomal", "Lotomal");
+	const signIn = p.locator("#account-link");
+	await signIn.getByText("Twitch", {exact:true}).waitFor();
+	assert.equal(await signIn.getAttribute("href"), "/api/twitch/start?returnTo=%23game%2Flotomal");
+	await p.route("**/api/twitch/start?*", route => route.fulfill({contentType:"text/plain", body:"OAuth start"}));
+	await signIn.click();
+	await p.waitForURL("**/api/twitch/start?*");
+	await p.goBack();
+	await p.unroute("**/api/twitch/start?*");
+
 	await p.unroute("**/api/session");
 	const twitchUser = {
 		id: "42",

@@ -164,9 +164,8 @@ footer .brand { margin-right:auto; font-size:18px }
 .edition-foot { display:flex; gap:4px 12px; flex-wrap:wrap; align-items:center; margin-top:8px }
 .edition-info { display:flex; align-items:center; gap:4px 12px; flex-wrap:wrap; color:var(--secondary); font-size:13px; line-height:18px }
 .edition-info .badge { padding:0; background:none; font-weight:500 }
-.edition-download { display:inline-flex; align-items:center; gap:4px; min-height:32px; color:var(--text); text-decoration:underline; text-decoration-color:var(--control); text-underline-offset:4px }
 @media (hover:hover) and (pointer:fine) {
- .game-card:hover h3,.edition-download:hover { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:.16em }
+ .game-card:hover h3 { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:.16em }
  .button:active:not(:focus-visible),.code-box button:active:not(:focus-visible) { transform:scale(.98) }
 }
 .button,.code-box button { transition:transform 120ms cubic-bezier(.23,1,.32,1) }
@@ -196,7 +195,6 @@ nav a[aria-current] { background:var(--active); box-shadow:inset 0 -2px var(--ac
  .jacket-title { padding-top:8px }
  .jacket-title h3 { font-size:20px }
  .edition-info { font-size:12px; gap:4px 8px }
- .edition-download { min-height:44px }
  .button,.section-title a,.crumb { min-height:44px }
  .community .section-title { margin:12px 0 0 }
 }
@@ -262,8 +260,6 @@ main:has(.playbar) { padding-top:0 }
 .ticket-stub .available i { background:#317349 }
 .ticket-stub a { font-size:12px; font-weight:550 }
 .game-ticket .game-card:hover h2 { text-decoration:underline; text-underline-offset:.1em }
-.shelf-link { text-align:right; margin-top:6px }
-.shelf-link a { min-height:36px }
 .community .section-title { margin-top:8px }
 .entry-status,.entry-status span { display:none }
 html[data-entry] .entry-status { display:block; width:min(92%,var(--reading-width)); margin:40px auto; min-height:65vh }
@@ -294,7 +290,6 @@ html[data-entry] #content { display:none }
  .ticket-caption { display:block; padding:4px 0 }
  .ticket-caption svg { display:none }
  .ticket-stub { padding-inline:12px }
- .shelf-link a { min-height:44px }
 }
 
 @media(max-width:359px) {
@@ -564,3 +559,27 @@ main:is([data-page="library"],[data-page="profile"]) > .empty {
 }
 main[data-page="streams"] .live-empty { background:#352841; border-color:#6b527d }
 @media(max-width:600px) { .editions .game-jacket picture { aspect-ratio:2/3 } }
+
+.twitch-entry { flex-shrink:0 }
+.bar #account-link.twitch-entry { gap:0; background:#553384; color:white; border-color:#9677bc; font-size:clamp(14px,1.1vw,19px) }
+.bar #account-link.twitch-entry span { position:static; width:auto; height:auto; max-width:none; overflow:visible; clip-path:none; white-space:pre }
+.bar #account-link.twitch-entry:hover { background:#684199 }
+.game-spread .lead { font:400 clamp(16px,1.35vw,19px)/1.5 var(--ui); max-width:44ch; margin-top:12px; color:var(--paper) }
+.game-spread .purchase p { margin:0 0 10px }
+.game-guide { max-width:76ch; margin-top:clamp(28px,4vw,48px) }
+.game-guide h2 { margin-bottom:12px }
+.game-guide ol { padding:0; list-style:none; counter-reset:turn }
+.game-guide li { counter-increment:turn; display:flex; align-items:baseline; gap:14px; padding:12px 0; border-top:1px solid var(--line); font-size:16px }
+.game-guide li::before { content:counter(turn,decimal-leading-zero); font:500 14px var(--mono); color:var(--peach) }
+.game-activity > [hidden],.game-activity:not(:has(> :not([hidden]))) { display:none }
+.game-activity { margin-top:24px }
+main[data-page="streams"] .live-empty,.community p.live-empty { min-height:0; padding:8px 0; margin:0; background:transparent; border:0; border-radius:0 }
+main[data-page="streams"] .live-empty button { margin:0 }
+.discovery + .community { margin-top:24px }
+@media(max-width:1150px) {
+ .bar #account-link.twitch-entry { flex-direction:column; justify-content:center; line-height:1.1; min-width:62px }
+ .bar #account-link.twitch-entry .login-label { display:block; font-size:12px; line-height:1.15 }
+}
+@media(max-width:600px) { .bar #account-link.twitch-entry { min-width:54px; padding:6px 10px } .game-guide li { font-size:15px } }
+
+.auth-sheet > img,.big-mark img { background:var(--bg); border-radius:8px; padding:4px }
