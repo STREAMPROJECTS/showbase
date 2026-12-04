@@ -131,11 +131,13 @@ if(!$LiveDemo){
     }
     Click-HostButton 'Лобби'
     Click-HostButton 'Создать лобби'
-    [void](Find-HostElement '●  На связи с relay')
+    [void](Find-HostElement 'Открыть экран игрока')
     Capture-Host 'lobby'
-    Click-HostButton 'Ссылка игрока'
+    Click-HostButton 'Ещё действия'
+    Click-HostButton 'Скопировать ссылку игрока'
     [void](Find-HostElement 'Ссылка скопирована.')
     $player=[Windows.Forms.Clipboard]::GetText()
+    Click-HostButton 'Свернуть'
     if($player -notmatch '^http://127\.0\.0\.1:\d+/\?room=[0-9A-F]{8}$'){throw 'Invalid player link'}
     $journal=Get-Content -Raw -Encoding UTF8 (Join-Path $VerifyRoot 'data\recent-room.json') | ConvertFrom-Json
     if(!$LiveDemo){
@@ -149,6 +151,7 @@ if(!$LiveDemo){
     node scripts/desktop-game-test.mjs $game
     if($LASTEXITCODE -ne 0){throw 'Installed runtime did not complete the round'}
     if($LiveDemo){Write-Output "LIVE $player";$leaveRunning=$true;return}
+    Click-HostButton 'Ещё действия'
     Click-HostButton 'Остановить лобби'
     Respond-Yes
     [void](Find-HostElement 'Продолжить лобби')
@@ -157,9 +160,10 @@ if(!$LiveDemo){
     $process=Start-Process -FilePath $Executable -PassThru -WindowStyle Normal
     Click-HostButton 'Лобби'
     Click-HostButton 'Продолжить лобби'
-    [void](Find-HostElement '●  На связи с relay')
+    [void](Find-HostElement 'Открыть экран игрока')
     node scripts/desktop-game-test.mjs $game '--check-restore'
     if($LASTEXITCODE -ne 0){throw 'Room restoration failed'}
+    Click-HostButton 'Ещё действия'
     Click-HostButton 'Остановить лобби'
     Respond-Yes
     [void](Find-HostElement 'Продолжить лобби')
@@ -168,11 +172,12 @@ if(!$LiveDemo){
     Click-HostButton 'Разрешить вход по коду в новые комнаты'
     Click-HostButton 'Лобби'
     Click-HostButton 'Создать новое'
-    [void](Find-HostElement '●  На связи с relay')
+    [void](Find-HostElement 'Открыть экран игрока')
     $private=Get-Content -Raw -Encoding UTF8 (Join-Path $VerifyRoot 'data\recent-room.json') | ConvertFrom-Json
     if($private.guests -ne $false){throw 'Guest setting did not persist'}
     node scripts/desktop-game-test.mjs (Join-Path $VerifyRoot ('data\rooms\'+$private.id)) '--check-private'
     if($LASTEXITCODE -ne 0){throw 'Private room admission failed'}
+    Click-HostButton 'Ещё действия'
     Click-HostButton 'Остановить лобби'
     Respond-Yes
     [void](Find-HostElement 'Продолжить лобби')

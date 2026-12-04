@@ -51,6 +51,16 @@ public class PreviewMeasureWindow {
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent,Callback callback,IntPtr data);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int size);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr WriteText(IntPtr window,int message,IntPtr count,string text);
+  public static bool FilterLibrary(IntPtr window,string text) {
+    bool found=false;
+    EnumChildWindows(window,delegate(IntPtr child,IntPtr state) {
+      var cls=new System.Text.StringBuilder(128); GetClassName(child,cls,cls.Capacity);
+      if(!IsWindowVisible(child) || !cls.ToString().StartsWith("WindowsForms10.EDIT")) return true;
+      WriteText(child,12,IntPtr.Zero,text); found=true; return false;
+    },IntPtr.Zero);
+    return found;
+  }
   public static IntPtr Button(IntPtr window,string label) {
     IntPtr result=IntPtr.Zero;
     EnumChildWindows(window,delegate(IntPtr h,IntPtr unused) {
@@ -183,7 +193,14 @@ try {
   Start-Sleep -Seconds 3
   if ($PlayerCatalog) {
     if ((Find-Button 'Счётчик') -ne [IntPtr]::Zero) {throw 'Retired diagnostic in normal library'}
+    foreach ($retired in @('Назад','Вперёд')) {
+      if ((Find-Button $retired) -ne [IntPtr]::Zero) { throw "Retired navigation visible: $retired" }
+    }
+    if (![PreviewMeasureWindow]::FilterLibrary($handle,'нет такой игры')) {throw 'Native library search missing'}
+    if ((Find-Button 'Lotomal') -ne [IntPtr]::Zero) {throw 'Library still shows a non-matching game'}
+    [void][PreviewMeasureWindow]::FilterLibrary($handle,'lOt')
     Invoke-Button 'Lotomal'
+    [void][PreviewMeasureWindow]::FilterLibrary($handle,'')
     Capture 1280 720 'host-library.png'
     Capture 1920 1080 'host-library-1920.png'
     Invoke-Button 'Showbase'
@@ -208,6 +225,11 @@ try {
       for ($i=0; $i -lt 60 -and (Find-Button 'Показать код') -eq [IntPtr]::Zero; $i++) {Start-Sleep -Milliseconds 250}
       if ((Find-Button 'Показать код') -eq [IntPtr]::Zero) {throw 'Lotomal room did not start'}
       Capture 1280 720 'host-running.png'
+      if ((Find-Button 'Ссылка для OBS') -ne [IntPtr]::Zero) {throw 'Technical links visible before disclosure'}
+      Invoke-Button 'Ещё действия'
+      if ((Find-Button 'Ссылка для OBS') -eq [IntPtr]::Zero) {throw 'Missing expanded OBS link'}
+      Capture 1280 720 'host-room-actions.png'
+      Invoke-Button 'Свернуть'
       Invoke-Button 'Участники'
       Capture 1280 720 'host-participants.png'
     }

@@ -31,7 +31,11 @@ namespace Showbase
         static readonly PrivateFontCollection headings = new PrivateFontCollection(), controls = new PrivateFontCollection();
         static readonly IntPtr displayBytes, controlBytes;
         internal static readonly FontFamily Display, Interface;
-        internal static readonly Bitmap Field;
+        static readonly PrivateFontCollection bodyFonts = new PrivateFontCollection();
+        static readonly IntPtr bodyBytes, gdiFont;
+        internal static readonly FontFamily TextFace;
+        [DllImport("gdi32.dll")] static extern IntPtr AddFontMemResourceEx(IntPtr data, uint bytes, IntPtr reserved, ref uint count);
+        [DllImport("gdi32.dll")] static extern bool RemoveFontMemResourceEx(IntPtr handle);
         static IntPtr LoadFace(PrivateFontCollection fonts, string resource)
         {
             using (var stream = typeof(HostDesign).Assembly.GetManifestResourceStream(resource))
@@ -51,14 +55,19 @@ namespace Showbase
             controlBytes = LoadFace(controls,"showbase-control.ttf");
             Display = headings.Families[0];
             Interface = controls.Families[0];
-            using (var stream = assembly.GetManifestResourceStream("playfield.png"))
-            using (var image = Image.FromStream(stream))
-                Field = new Bitmap(image);
+            bodyBytes = LoadFace(bodyFonts,"showbase-text.ttf");
+            TextFace = bodyFonts.Families[0];
+            uint count = 0;
+            using (var stream = assembly.GetManifestResourceStream("showbase-text.ttf"))
+                gdiFont = AddFontMemResourceEx(bodyBytes, checked((uint)stream.Length), IntPtr.Zero, ref count);
         }
 
         internal static void Dispose()
         {
-            Field.Dispose();
+            if (gdiFont != IntPtr.Zero) RemoveFontMemResourceEx(gdiFont);
+            TextFace.Dispose();
+            bodyFonts.Dispose();
+            Marshal.FreeCoTaskMem(bodyBytes);
             Display.Dispose();
             Interface.Dispose();
             headings.Dispose();

@@ -220,7 +220,7 @@ nav a[aria-current] { background:var(--active); box-shadow:inset 0 -2px var(--ac
 }
 
 :root {
- --bg:#1b1724; --surface:#282231; --line:#42374c;
+ --bg:#191917; --surface:#232320; --line:#3b3b36;
  --display:'Roboto Flex Variable','Manrope Variable',sans-serif;
  --paper:#faf8f3; --ink:#151516; --ribbon:#ff957e;
 }
@@ -234,7 +234,6 @@ nav a:hover,.login:hover { border-color:var(--secondary) }
 main:has(.playbar) { padding-top:0 }
 .playbar { margin-bottom:20px }
 .home-title { display:grid; place-items:center; min-height:clamp(128px,14vw,190px); padding:20px 12px; text-align:center; isolation:isolate; position:relative }
-.home-title::before { content:""; position:absolute; inset:0; z-index:-1; background:url("/identity/playfield.svg") center / 240px 112px repeat; opacity:.68 }
 .playbar h1 { font:840 clamp(40px,5.6vw,76px)/1.02 var(--display); font-stretch:100%; letter-spacing:-.035em; text-wrap:balance }
 .join-strip { color:var(--ink); background:var(--ribbon); padding:10px 20px; border-radius:4px }
 .join-strip .join-form { display:flex; align-items:center; justify-content:center; gap:8px 20px; flex-wrap:wrap }
@@ -301,13 +300,12 @@ html[data-entry] #content { display:none }
 /* The field, header and join ribbon reach both window edges. Reading measures
    belong to prose and forms; navigation and games use the available width. */
 :root { --gutter:clamp(16px,3vw,56px) }
-body { background:var(--bg) url("/identity/playfield.svg") top center / 256px 120px repeat }
+body { background:var(--bg) }
 main,footer { width:100%; max-width:none; padding-inline:var(--gutter) }
 footer { background:var(--bg) }
 .bar { padding-inline:var(--gutter); background:transparent }
 .playbar { margin-inline:calc(-1 * var(--gutter)); margin-bottom:clamp(18px,2vw,32px) }
 .home-title { min-height:0; padding:clamp(18px,3vh,42px) var(--gutter) clamp(24px,4vh,56px); gap:clamp(10px,2vh,24px) }
-.home-title::before { content:none }
 .game-tokens { display:flex; align-items:center; justify-content:center; gap:clamp(8px,1.4vw,22px) }
 .game-token { display:block; border-radius:50%; transform:rotate(-6deg) }
 .game-token:nth-child(2) { transform:translateY(-5px) rotate(6deg) }
@@ -423,27 +421,23 @@ nav a[aria-current] .nav-fill { background:var(--paper) }
 /* Page measures follow the content. The stage and room-code strip keep their full bleed. */
 :root {
  --peach:#ffc39f; --sky:#a8dbfa; --orchid:#d5b6fb; --sun:#ffdb82;
- --paper:#fff7ed; --active:#40344c; --strong:#64536e; --control:#97859e;
+ --paper:#f6f4ee; --active:#363632; --strong:#55554f; --control:#85857b;
 }
 body { display:flex; flex-direction:column; min-height:100dvh }
 main { flex:1; min-height:0; margin:0 auto; padding-block:clamp(20px,3vw,42px) 48px }
-footer { margin:0; background:#211b2a }
+footer { margin:0; background:var(--bg) }
 .bar { background-color:var(--bg) }
-.bar #search { border-radius:999px; padding-inline:12px; gap:8px; background:var(--surface) }
+.bar #search { border-radius:6px; padding-inline:12px; gap:8px; background:var(--surface) }
 #query { appearance:none; min-height:38px; line-height:1.35; outline:none }
-#search:focus-within { outline:2px solid var(--sky); outline-offset:2px }
+#search:focus-within { outline:2px solid var(--paper); outline-offset:2px }
 #search kbd { font:12px var(--mono) }
 #account-link { min-width:0 }
 #account-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#sidebar nav [href="#catalog"] { --tab-color:var(--peach) }
-#sidebar nav [href="#streams"] { --tab-color:var(--orchid) }
-#sidebar nav [href="#lobbies"] { --tab-color:var(--sky) }
-#sidebar nav [href="#library"] { --tab-color:var(--sun) }
 #sidebar nav a[aria-current],#sidebar nav a[aria-current]:hover,nav a[aria-current] .nav-fill {
- background:var(--tab-color,var(--paper)); border-color:var(--tab-color,var(--paper)); color:var(--ink)
+ background:var(--paper); border-color:var(--paper); color:var(--ink)
 }
 .home-title { gap:16px }
-.playbar h1 span { color:var(--peach) }
+.playbar h1 span { color:var(--paper) }
 .discovery,.playbar ~ .community { width:min(100%,1440px); margin-inline:auto }
 .game-ticket { background:var(--peach); border-radius:22px }
 .game-ticket[data-edition="wheel"] { background:var(--orchid) }
@@ -454,11 +448,11 @@ footer { margin:0; background:#211b2a }
 .ticket-caption h2 { font-size:clamp(24px,2vw,34px) }
 main:not(:has(.playbar)) { max-width:1240px }
 main[data-page="lobbies"],main[data-page="developers"],main[data-page="download"] { max-width:1080px }
-main[data-page="streams"],main[data-page="streamer"] { max-width:1040px; --section-color:var(--orchid) }
-main[data-page="catalog"],main[data-page="game"] { --section-color:var(--peach) }
-main[data-page="lobbies"] { --section-color:var(--sky) }
-main[data-page="library"],main[data-page="download"] { --section-color:var(--sun) }
-main[data-page="profile"],main[data-page="settings"] { max-width:700px; --section-color:var(--sky) }
+main[data-page="streams"],main[data-page="streamer"] { max-width:1040px; --section-color:var(--paper) }
+main[data-page="catalog"],main[data-page="game"] { --section-color:var(--paper) }
+main[data-page="lobbies"] { --section-color:var(--paper) }
+main[data-page="library"],main[data-page="download"] { --section-color:var(--paper) }
+main[data-page="profile"],main[data-page="settings"] { max-width:700px; --section-color:var(--paper) }
 .page-title { display:block; text-align:left; margin:0 0 24px }
 .page-title h1,main[data-page="streamer"] h1 { font:740 clamp(28px,3vw,42px)/1.12 var(--display); color:var(--section-color,var(--paper)); letter-spacing:-.032em }
 .page-title .lead { margin-top:8px; font-size:15px }
@@ -474,8 +468,8 @@ main[data-page="profile"],main[data-page="settings"] { max-width:700px; --sectio
 .community { gap:16px }
 .community section { padding:12px 18px; border-radius:12px; background:var(--surface); border-top:0 }
 .community .live-empty { padding-inline:0 }
-.community > section:first-child .section-title h2 { color:var(--sky) }
-.community > section:nth-child(2) .section-title h2 { color:var(--orchid) }
+.community > section:first-child .section-title h2 { color:var(--paper) }
+.community > section:nth-child(2) .section-title h2 { color:var(--paper) }
 .community .empty,.community .live-empty,.room-directory .empty { background:transparent }
 .rooms-layout { grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:16px }
 .room-entry,.room-directory,.auth-sheet,.panel.narrow,.dev-intro,.download-panel {
@@ -539,32 +533,28 @@ main[data-page="settings"] .panel { margin-bottom:8px; overflow-wrap:anywhere }
  #sidebar nav a[aria-current],.chips button[aria-pressed="true"] { outline:2px solid Highlight }
 }
 
-.room-entry { --sheet:var(--sky) }
-.auth-sheet { --sheet:var(--peach) }
-.download-panel,main[data-page="library"] > .empty { --sheet:var(--sun) }
-.dev-intro { --sheet:var(--orchid) }
-main[data-page="profile"] > .empty { --sheet:var(--sky) }
+/* Quiet surfaces keep colour with the game editions and the primary action. */
 .room-entry,.auth-sheet,.download-panel,.dev-intro,
 main:is([data-page="library"],[data-page="profile"]) > .empty {
- background:var(--sheet); color:#231d2b; border-color:transparent
+ background:var(--surface); color:var(--text); border-color:var(--line)
 }
-:is(.room-entry,.auth-sheet,.download-panel,.dev-intro,main[data-page="library"] > .empty,main[data-page="profile"] > .empty)
- :is(h1,h2,p,small,.field-message,.tile-icon),main:is([data-page="library"],[data-page="profile"]) > .empty > span { color:#32243a }
-.room-entry .join-form { border-color:#7097aa }
-.room-entry .code-box { background:white; color:#241b2b }
-.room-entry input::placeholder { color:#625b68 }
-:is(.room-entry,.download-panel) :is(.primary,.code-box button) { background:#30253b; color:white }
-:is(.room-entry,.auth-sheet,.dev-intro,.download-panel,main > .empty) :focus-visible {
- outline:3px solid #533493; outline-offset:3px
-}
-main[data-page="streams"] .live-empty { background:#352841; border-color:#6b527d }
+.room-entry .join-form { border-color:var(--strong) }
+.room-entry .code-box { background:var(--bg); color:var(--text) }
+.room-entry input::placeholder { color:var(--secondary) }
+.join-strip { background:var(--surface); color:var(--paper); border-block:1px solid var(--line) }
+.join-strip .field-message { color:var(--text) }
+.join-strip .code-box { border:1px solid var(--control); background:var(--bg) }
+.join-strip .code-box button { background:var(--paper); color:var(--ink) }
+.join-strip :focus-visible { outline-color:var(--accent) }
+.auth-sheet .button.twitch { color:var(--ink); background:var(--paper) }
 @media(max-width:600px) { .editions .game-jacket picture { aspect-ratio:2/3 } }
 
 .twitch-entry { flex-shrink:0 }
-.bar #account-link.twitch-entry { display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:7px; align-self:center; min-width:0; min-height:36px; height:auto; padding:7px 13px; color:#f7f2ff; background:#382747; border:1px solid #775489; font:600 14px/20px var(--ui, sans-serif) }
+.bar #account-link.twitch-entry { display:inline-flex; flex-direction:row; align-items:center; justify-content:center; gap:7px; align-self:center; min-width:0; min-height:36px; height:auto; padding:7px 13px; color:#232320; background:#e9e7e1; border:1px solid #e9e7e1; font:600 14px/20px var(--ui, sans-serif) }
 .bar #account-link.twitch-entry svg { display:block; width:18px; height:18px; fill:currentColor }
 .bar #account-link.twitch-entry span { position:static; width:auto; height:auto; max-width:none; overflow:visible; clip-path:none; white-space:nowrap }
-.bar #account-link.twitch-entry:hover { background:#503560 }
+.bar #account-link.twitch-entry:hover { color:#161615; background:#fff; border-color:#fff; box-shadow:none; transform:none }
+.bar #account-link.twitch-entry:active { transform:translateY(1px) }
 .crumb { display:inline-flex; gap:8px; padding:6px 14px 6px 10px; min-height:36px; border-radius:22px; background:var(--surface); border:1px solid var(--strong); color:var(--text) }
 .crumb:hover { background:var(--hover); text-decoration:none }
 .crumb svg { width:18px; height:18px }

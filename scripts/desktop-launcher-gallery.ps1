@@ -133,9 +133,10 @@ try {
         [void](Element 'Создать лобби')
         Both 'lotomal-library'
         Click 'Создать лобби'
-        [void](Element '●  На связи с relay')
+        [void](Element 'Открыть экран игрока')
         [void](Element 'Показать код')
         Both 'lotomal-room'
+        Click 'Ещё действия'
         Click 'Остановить лобби'
         ConfirmStop
         [void](Element 'Продолжить лобби')
@@ -161,10 +162,6 @@ try {
         Click 'Загрузки'
         [void](Element 'Проверить обновления')
         Both 'downloads'
-        Click '‹'
-        [void](Element $(if($Before){'Открыть лобби'}else{'Создать лобби'}))
-        Click '›'
-        [void](Element 'Проверить обновления')
         Click 'Эфиры'
         [void](Element 'Обновить эфиры')
         Both 'streams'
@@ -173,7 +170,7 @@ try {
     [void](Element 'Выбрать папку')
     Both 'settings'
     Click 'Аккаунт'
-    [void](Element 'Почта')
+    [void](Element $(if($Before){'Почта'}else{'Войти через Twitch'}))
     Both 'account'
     if(!$Before) {
         Click 'Войти через Twitch'
@@ -183,7 +180,7 @@ try {
     if($Before) { Both 'lobby' }
     else {
         Click 'Создать лобби'
-        [void](Element '●  На связи с relay')
+        [void](Element 'Открыть экран игрока')
         [void](Element 'Показать код')
         Both 'lobby'
         Click 'Участники'
@@ -196,6 +193,7 @@ try {
             if(!$guest.WaitForExit(35000) -or $guest.ExitCode -ne 0){throw 'Гостевой браузер не подтвердил исключение из комнаты'}
         } finally {if(!$guest.HasExited){$guest.Kill()}}
         Click 'Вернуться в лобби'
+        Click 'Ещё действия'
         Click 'Остановить лобби'
         ConfirmStop
         [void](Element 'Продолжить лобби')
