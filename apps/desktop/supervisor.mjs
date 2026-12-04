@@ -694,7 +694,13 @@ if ((await availablePort(sitePort)) === sitePort) {
 	});
 }
 const input = createInterface({ input: process.stdin });
+let firstLine = true;
 input.on("line", (line) => {
+	// .NET Framework can prefix its redirected input stream with a UTF-8 BOM.
+	if (firstLine) {
+		firstLine = false;
+		if (line.startsWith("\uFEFF")) line = line.slice(1);
+	}
 	queue = queue.then(async () => {
 		let request;
 		try {

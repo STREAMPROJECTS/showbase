@@ -64,7 +64,13 @@ public class OriginalWindowCheck : MarshalByRefObject
                     }
                     Thread.Sleep(50);
                 } while (DateTime.UtcNow < until);
-                throw new Exception("Missing native supervisor response");
+                var notice = Convert.ToString(type.GetField("notice", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form));
+                // Only emit known diagnostic categories. Native notices may otherwise contain local paths.
+                var reason = notice == "Некорректная команда" ? "invalid first command"
+                    : notice == "Не удалось получить ответ Host." ? "invalid supervisor response"
+                    : notice == "Повреждены файлы локального Lotomal" ? "package integrity"
+                    : notice.Length == 0 ? "empty notice" : "unexpected notice";
+                throw new Exception("Missing native supervisor response (" + reason + ")");
             }
             finally
             {
@@ -77,6 +83,8 @@ public class OriginalWindowCheck : MarshalByRefObject
     [STAThread]
     public static void Main(string[] args)
     {
+        // Exercise the Windows console encoding that prefixes the first redirected command with a BOM.
+        Console.InputEncoding = new System.Text.UTF8Encoding(true);
         var setup = new AppDomainSetup { ApplicationBase = Path.GetFullPath(args[0]) };
         var app = AppDomain.CreateDomain("installed-host-ui", null, setup);
         try
