@@ -154,7 +154,7 @@ function Capture($width,$height,$name) {
       if([IO.File]::ReadAllText($done) -ne $name) {throw 'Unexpected window capture'}
       [IO.File]::Delete($done)
       $image=[Drawing.Image]::FromFile((Join-Path $out $name))
-      try {if($image.Width -ne $width -or $image.Height -ne $height){throw "Wrong dimensions: $name"}} finally {$image.Dispose()}
+      try {if($image.Width -ne $width -or $image.Height -ne $height){throw "Wrong dimensions for $name (expected ${width}x${height}, received $($image.Width)x$($image.Height))"}} finally {$image.Dispose()}
       Write-Output "Captured $name"
       return
     }
@@ -192,7 +192,13 @@ try {
     foreach ($button in @('Открыть Lotomal','Игрок 1','Игрок 2','Пригласить игрока','Темы игры','Вернуть игрока по месту','Панель ведущего','Ссылка OBS')) {
       if ((Find-Button $button) -eq [IntPtr]::Zero) {throw "Missing local Lotomal control: $button"}
     }
-    Capture 1280 720 'host-original-library.png'
+    Add-Type -AssemblyName System.Windows.Forms
+    $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    # Reserve the native window frame and taskbar space on small Windows runners.
+    $captureWidth = [Math]::Min(1280, $area.Width - 48)
+    $captureHeight = [Math]::Min(720, $area.Height - 80)
+    Write-Output "Testing original library at ${captureWidth}x${captureHeight} client pixels"
+    Capture $captureWidth $captureHeight 'host-original-library.png'
     Invoke-Button 'Панель ведущего'
     $expectedNotice = 'Сначала создайте лобби в оригинальном Lotomal'
     for ($i=0; $i -lt 150; $i++) {
