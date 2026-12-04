@@ -1,0 +1,19 @@
+{
+  "version": "0.4.7",
+  "commit": "a088973ee6ed7d29ad05821329e701c4e463d940",
+  "browser": "158.0.8127.108",
+  "viewports": [
+    "1440x900",
+    "390x844"
+  ],
+  "routes": [
+    "",
+    "game/showbase.test-game",
+    "game/lotomal",
+    "game/wheel-show",
+    "streams",
+    "catalog"
+  ],
+  "oauthStart": true,
+  "providerReached": true
+}
