@@ -51,11 +51,12 @@ public class PreviewMeasureWindow {
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent,Callback callback,IntPtr data);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int size);
-  public static IntPtr Button(IntPtr window,string label) {
+  public static IntPtr Button(IntPtr window,string label) { return Child(window,label,true); }
+  public static IntPtr Child(IntPtr window,string label,bool buttonOnly) {
     IntPtr result=IntPtr.Zero;
     EnumChildWindows(window,delegate(IntPtr h,IntPtr unused) {
       var cls=new System.Text.StringBuilder(128); GetClassName(h,cls,128);
-      if(!cls.ToString().StartsWith("WindowsForms10.BUTTON") || !IsWindowVisible(h) || !IsWindowEnabled(h)) return true;
+      if(!IsWindowVisible(h) || (buttonOnly && (!cls.ToString().StartsWith("WindowsForms10.BUTTON") || !IsWindowEnabled(h)))) return true;
       var name=new System.Text.StringBuilder(256); ReadText(h,13,(IntPtr)256,name);
       if(name.ToString()!=label) return true;
       result=h; return false;
@@ -188,11 +189,21 @@ try {
       if ((Find-Button 'Открыть Lotomal') -ne [IntPtr]::Zero) { break }
       Start-Sleep -Milliseconds 200
     }
-    foreach ($button in @('Открыть Lotomal','Пригласить игрока','Темы игры','Панель ведущего','Ссылка OBS')) {
+    foreach ($button in @('Открыть Lotomal','Игрок 1','Игрок 2','Пригласить игрока','Темы игры','Вернуть игрока по месту','Панель ведущего','Ссылка OBS')) {
       if ((Find-Button $button) -eq [IntPtr]::Zero) {throw "Missing local Lotomal control: $button"}
     }
     Capture 1280 720 'host-original-library.png'
-    Write-Output 'Verified the original Lotomal library controls'
+    Invoke-Button 'Панель ведущего'
+    $expectedNotice = 'Сначала создайте лобби в оригинальном Lotomal'
+    for ($i=0; $i -lt 150; $i++) {
+      $notice = [PreviewMeasureWindow]::Child([PreviewMeasureWindow]::HostWindow($proc.Id), $expectedNotice, $false)
+      if ($notice -ne [IntPtr]::Zero) { break }
+      Start-Sleep -Milliseconds 200
+    }
+    if ($notice -eq [IntPtr]::Zero) {
+      throw 'Installed Host failed to explain the required room'
+    }
+    Write-Output 'Verified eight native original Lotomal controls and the supervisor response'
     continue
   }
   Capture 1280 720 'host-home.png'
