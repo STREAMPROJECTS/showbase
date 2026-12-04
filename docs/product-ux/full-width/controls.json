@@ -1,0 +1,82 @@
+{
+  "browser": "158.0.8127.108",
+  "normal": {
+    "height": 42,
+    "fontSize": "16.8667px",
+    "weight": "452",
+    "border": "rgba(206, 210, 215, 0.25)",
+    "scale": 1
+  },
+  "hovered": {
+    "height": 42,
+    "fontSize": "16.8667px",
+    "weight": "452",
+    "border": "rgb(255, 255, 255)",
+    "scale": 1.04
+  },
+  "pressed": {
+    "height": 42,
+    "fontSize": "16.8667px",
+    "weight": "452",
+    "border": "rgb(255, 255, 255)",
+    "scale": 0.96
+  },
+  "sizes": [
+    {
+      "width": 320,
+      "left": 0,
+      "right": 320,
+      "overflow": false,
+      "navCenter": 160
+    },
+    {
+      "width": 390,
+      "left": 0,
+      "right": 390,
+      "overflow": false,
+      "navCenter": 195
+    },
+    {
+      "width": 900,
+      "left": 0,
+      "right": 900,
+      "overflow": false,
+      "navCenter": 0
+    },
+    {
+      "width": 1024,
+      "left": 0,
+      "right": 1024,
+      "overflow": false,
+      "navCenter": 511.9921875
+    },
+    {
+      "width": 1440,
+      "left": 0,
+      "right": 1440,
+      "overflow": false,
+      "navCenter": 719.9921875
+    },
+    {
+      "width": 1880,
+      "left": 0,
+      "right": 1880,
+      "overflow": false,
+      "navCenter": 939.9921875
+    },
+    {
+      "width": 1920,
+      "left": 0,
+      "right": 1920,
+      "overflow": false,
+      "navCenter": 959.9921875
+    },
+    {
+      "width": 2560,
+      "left": 0,
+      "right": 2560,
+      "overflow": false,
+      "navCenter": 1280
+    }
+  ]
+}
