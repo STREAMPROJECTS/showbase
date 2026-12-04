@@ -47,7 +47,8 @@ namespace Showbase
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new HostWindow());
+                try { using (var window = new HostWindow()) Application.Run(window); }
+                finally { HostDesign.Dispose(); }
             }
         }
     }
@@ -99,9 +100,8 @@ namespace Showbase
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var matte = HostWindow.Side;
-            g.Clear(matte);
-            int start = Width / 3;
+            g.Clear(HostDesign.Paper);
+            int start = Width * 43 / 100;
             if (Photo != null && Width > 0 && Height > 0)
             {
                 int width = Width - start;
@@ -111,54 +111,76 @@ namespace Showbase
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(Photo, new Rectangle(start, 0, width, Height),
                     new Rectangle((Photo.Width-sourceWidth)/2, (Photo.Height-sourceHeight)/2, sourceWidth, sourceHeight), GraphicsUnit.Pixel);
-                var fade = new Rectangle(start, 0, Math.Max(1, Width/4), Height);
-                using (var scrim = new LinearGradientBrush(fade, matte, Color.FromArgb(0, matte), LinearGradientMode.Horizontal))
-                    g.FillRectangle(scrim, fade);
             }
-
-            int pad = Math.Max(12, Height / 8);
-            int textWidth = Photo == null ? Width - pad * 2 : Width * 44 / 100 - pad;
+            int pad = Math.Max(12, Height / 9);
+            int textWidth = (Photo == null ? Width : start) - pad * 2;
             var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
-            using (var small = new Font("Segoe UI", 10f))
-            using (var title = new Font("Segoe UI", 28f, FontStyle.Bold))
-            {
-                TextRenderer.DrawText(g, category, small, new Rectangle(pad, Height/5, textWidth, Height/6), HostWindow.Paper, flags);
-                TextRenderer.DrawText(g, gameTitle, title, new Rectangle(pad, Height/3, textWidth, Height/3), HostWindow.Paper, flags);
-                if (moduleVersion.Length > 0)
-                    TextRenderer.DrawText(g, "Версия " + moduleVersion, small, new Rectangle(pad, Height*2/3, textWidth, Height/6), HostWindow.Subtitle, flags);
-            }
+            TextRenderer.DrawText(g, category, Font, new Rectangle(pad, Height/9, textWidth, Height/5), HostDesign.Dark, flags);
+            HostDesign.Title(g, gameTitle, new Rectangle(pad, Height/4, textWidth, Height/2), Math.Min(Height/4, (int)(46*g.DpiX/96)), HostDesign.Dark);
+            using (var perforation = new Pen(Color.FromArgb(156,150,142)) { DashStyle = DashStyle.Dash })
+                g.DrawLine(perforation, 0, Height*3/4, Photo == null ? Width : start, Height*3/4);
+            if (moduleVersion.Length > 0)
+                TextRenderer.DrawText(g, "Версия " + moduleVersion, Font, new Rectangle(pad, Height*3/4, textWidth, Height/4), HostDesign.Dark, flags);
         }
     }
 
     sealed class TileButton : Button
     {
         bool hover, down;
+        float lift, target;
+        System.Windows.Forms.Timer motion;
         public bool SymbolOnly, Current;
+        void Feedback()
+        {
+            target = down ? -1f : hover ? 1f : 0f;
+            if (!SystemInformation.IsMenuAnimationEnabled || SystemInformation.HighContrast)
+                lift = target = 0;
+            else if (lift != target)
+            {
+                if (motion == null)
+                {
+                    motion = new System.Windows.Forms.Timer { Interval = 16 };
+                    motion.Tick += delegate {
+                        lift += (target - lift) * .38f;
+                        if (Math.Abs(target - lift) < .035f) { lift = target; motion.Stop(); }
+                        Invalidate();
+                    };
+                }
+                motion.Start();
+            }
+            Invalidate();
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && motion != null) motion.Dispose();
+            base.Dispose(disposing);
+        }
+
         protected override void OnMouseEnter(EventArgs e)
         {
             hover = true;
-            Invalidate();
+            Feedback();
             base.OnMouseEnter(e);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             hover = down = false;
-            Invalidate();
+            Feedback();
             base.OnMouseLeave(e);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             down = true;
-            Invalidate();
+            Feedback();
             base.OnMouseDown(e);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             down = false;
-            Invalidate();
+            Feedback();
             base.OnMouseUp(e);
         }
 
@@ -172,9 +194,28 @@ namespace Showbase
 
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            int radius = Math.Min(Height - 1, Math.Max(8, Height / 3));
+            if (String.Equals(Tag, "home"))
+            {
+                g.Clear(HostWindow.Bg);
+                HostDesign.Title(g, Text, ClientRectangle, (int)(18*g.DpiX/96), HostDesign.Paper);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,ClientRectangle);
+                return;
+            }
+            bool tabButton = Tag is string;
+            var rect = tabButton ? new Rectangle(3, 3, Width - 7, Height - 7) : new Rectangle(0, 0, Width - 1, Height - 1);
+            int pressInset = (int)Math.Round(Math.Max(0f, -lift) * 2);
+            rect.Inflate(-pressInset, -pressInset);
+            rect.Offset(0, 1 - (int)Math.Round(Math.Max(0f, lift)));
+            rect.Height -= 2;
+            int radius = Tag is string ? rect.Height : Math.Min(rect.Height, Math.Max(10, Height / 3));
             g.Clear(Parent == null ? HostWindow.Bg : Parent.BackColor);
+            if (tabButton)
+            {
+                float factor = 1 + lift * .04f;
+                g.TranslateTransform(Width/2f,Height/2f);
+                g.ScaleTransform(factor,factor);
+                g.TranslateTransform(-Width/2f,-Height/2f);
+            }
             using (var path = new GraphicsPath())
             {
                 path.AddArc(rect.Left, rect.Top, radius, radius, 180, 90);
@@ -185,14 +226,14 @@ namespace Showbase
                 var fill = down && Enabled ? ControlPaint.Dark(BackColor, 0.08f) : hover && Enabled ? FlatAppearance.MouseOverBackColor : BackColor;
                 using (var brush = new SolidBrush(fill))
                     g.FillPath(brush, path);
+                if (Tag is string && !Current)
+                    using (var outline = new Pen(hover ? HostWindow.Muted : Color.FromArgb(70,70,72)))
+                        g.DrawPath(outline, path);
                 if (Focused && ShowFocusCues)
                     using (var pen = new Pen(ForeColor, 3))
                         g.DrawPath(pen, path);
             }
 
-            if (Current)
-                using (var indicator = new Pen(HostWindow.Lime, 2))
-                    g.DrawLine(indicator, 6, Height-2, Width-7, Height-2);
             var textRect = Rectangle.Inflate(rect, -6, -1);
             var align = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
             if (SymbolOnly && Image != null)
@@ -201,12 +242,17 @@ namespace Showbase
                 else ControlPaint.DrawImageDisabled(g, Image, (Width-Image.Width)/2, (Height-Image.Height)/2, BackColor);
                 return;
             }
+            if (tabButton)
+            {
+                HostDesign.Title(g, Text, textRect, (int)(16*g.DpiX/96), ForeColor, true, true);
+                return;
+            }
             if (align == TextFormatFlags.Left)
             {
                 int inset = Padding.Left;
                 if (Image != null)
                 {
-                    g.DrawImage(Image, inset, (Height - Image.Height)/2, Image.Width, Image.Height);
+                    g.DrawImage(Image, inset, (Height-Image.Height)/2, Image.Width, Image.Height);
                     inset += Image.Width + 6;
                 }
                 textRect.X += inset;
@@ -218,9 +264,10 @@ namespace Showbase
 
     class HostWindow : Form
     {
-        internal static readonly Color Bg = Color.FromArgb(19, 20, 22), Paper = Color.FromArgb(244, 244, 245), Lime = Color.FromArgb(198, 243, 107);
-        internal static readonly Color Side = Color.FromArgb(27, 29, 31), Card = Color.FromArgb(41, 41, 46), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
-        readonly FlowLayoutPanel body = new FlowLayoutPanel(), nav = new FlowLayoutPanel(), shelf = new FlowLayoutPanel();
+        internal static readonly Color Bg = Color.FromArgb(12, 12, 13), Paper = Color.FromArgb(244, 244, 245), Lime = Color.FromArgb(196, 237, 67);
+        internal static readonly Color Side = Color.FromArgb(24, 24, 26), Card = Color.FromArgb(41, 41, 46), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
+        readonly WorkspacePanel body = new WorkspacePanel();
+        readonly FlowLayoutPanel nav = new FlowLayoutPanel(), shelf = new FlowLayoutPanel();
         readonly Panel rail = new Panel();
         readonly TextBox search = new TextBox();
         readonly Label foot = new Label();
@@ -342,15 +389,20 @@ namespace Showbase
                     navImages.Add(image);
                 }
             }
-            var top = new FlowLayoutPanel
+            var top = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = D(54),
-                WrapContents = false,
-                BackColor = Side,
-                Padding = new Padding(D(12), D(5), 0, 0),
+                Height = D(68),
+                ColumnCount = 3, RowCount = 1,
+                BackColor = Bg,
+                Padding = new Padding(D(12), 0, D(8), 0),
                 AutoScroll = true
             };
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            var leading = new FlowLayoutPanel {AutoSize = true, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Left};
+            top.Controls.Add(leading, 0, 0);
             var brand = new PictureBox
             {
                 Width = D(36),
@@ -359,13 +411,13 @@ namespace Showbase
                 Image = Icon.ExtractAssociatedIcon(Application.ExecutablePath).ToBitmap(),
                 Margin = new Padding(0, D(4), 0, 0)
             };
-            top.Controls.Add(brand);
-            var logo = Button("Showbase", 121, delegate { Jump("home"); });
+            leading.Controls.Add(brand);
+            var logo = Button("Showbase", 130, delegate { Jump("home"); });
             logo.Font = new Font("Segoe UI", 12, FontStyle.Bold);
             logo.Tag = "home";
             logo.AccessibleName = "Showbase — главная";
             navigation.Add(logo);
-            top.Controls.Add(logo);
+            leading.Controls.Add(logo);
             back = Button("‹", 34, delegate
             {
                 Travel(-1);
@@ -382,8 +434,8 @@ namespace Showbase
             hints.SetToolTip(back, "Назад (Alt+←)");
             hints.SetToolTip(forward, "Вперёд (Alt+→)");
             forward.AccessibleName = "Вперёд";
-            top.Controls.Add(back);
-            top.Controls.Add(forward);
+            leading.Controls.Add(back);
+            leading.Controls.Add(forward);
             nav.AutoSize = true;
             nav.WrapContents = false;
             nav.Margin = Padding.Empty;
@@ -393,7 +445,11 @@ namespace Showbase
             Navigation("lobby", "Лобби");
             Navigation("account", "Аккаунт");
             profileNav = navigation[navigation.Count - 1];
-            top.Controls.Add(nav);
+            nav.Controls.Remove(profileNav);
+            nav.Anchor = AnchorStyles.None;
+            top.Controls.Add(nav, 1, 0);
+            profileNav.Anchor = AnchorStyles.Right;
+            top.Controls.Add(profileNav, 2, 0);
             rail.Dock = DockStyle.Left;
             rail.Width = D(228);
             rail.BackColor = Side;
@@ -436,6 +492,7 @@ namespace Showbase
             body.WrapContents = false;
             body.Padding = new Padding(D(24), D(14), D(16), D(12));
             body.BackColor = Bg;
+            if (!SystemInformation.HighContrast) { body.BackgroundImage = HostDesign.Field; body.BackgroundImageLayout = ImageLayout.Tile; }
             var bottom = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
@@ -513,7 +570,7 @@ namespace Showbase
             tray.Visible = true;
             Resize += delegate
             {
-                back.Visible = forward.Visible = ClientSize.Width >= D(960);
+                back.Visible = forward.Visible = ClientSize.Width >= D(1080);
                 if (WindowState == FormWindowState.Minimized)
                     Hide();
             };
@@ -546,6 +603,8 @@ namespace Showbase
             b.TextAlign = ContentAlignment.MiddleLeft;
             b.Padding = new Padding(D(5),0,0,0);
             b.Tag = key;
+            b.Height = D(48);
+            b.Margin = new Padding(0,0,D(8),0);
             nav.Controls.Add(b);
             navigation.Add(b);
         }
@@ -609,9 +668,10 @@ namespace Showbase
 
         void Head(string title, string text)
         {
-            Line(title, 19, 38, Ink, true);
-            if (text.Length != 0)
-                Line(text, 10, 30, Muted);
+            bool utility = body.GroupActions;
+            body.Controls.Add(new SectionHeader(title, text, utility) {
+                Width = Span, Height = D(text.Length == 0 ? 54 : 80), Margin = new Padding(0, 0, 0, D(12))
+            });
         }
 
         Dictionary<string, object> CatalogItem(string id)
@@ -675,9 +735,15 @@ namespace Showbase
 
         void ResizeContent()
         {
+            int gutter = body.GroupActions ? Math.Max(D(36), (body.ClientSize.Width - D(1040))/2) : D(24);
+            if (body.Padding.Left != gutter) body.Padding = new Padding(gutter,D(14),gutter,D(18));
             foreach (Control c in body.Controls)
-                if (c is Label || c is FlowLayoutPanel || c is ModuleArt || c is CheckBox)
+            {
+                if (body.GroupActions && !(c is SectionHeader) && !(c is ComboBox)) c.BackColor = Side;
+                if (c is Label || c is FlowLayoutPanel || c is ModuleArt || c is SectionHeader || c is CheckBox)
                     c.Width = Span;
+            }
+            body.Invalidate();
         }
 
         void PopulateShelf()
@@ -876,6 +942,7 @@ namespace Showbase
             var oldScroll = -body.AutoScrollPosition.Y;
             var focused = body.ContainsFocus && ActiveControl != null ? ActiveControl.AccessibleName : null;
             body.SuspendLayout();
+            body.GroupActions = tab == "account" || tab == "events" || tab == "streams" || tab == "downloads" || tab == "settings" || tab == "participants";
             rail.Visible = tab == "store" || tab == "library";
             if (rail.Visible && !search.Focused)
                 PopulateShelf();
@@ -894,9 +961,9 @@ namespace Showbase
             {
                 bool on = (string)item.Tag == tab;
                 ((TileButton)item).Current = on;
-                item.BackColor = on ? Card : Side;
-                item.ForeColor = on ? Ink : Muted;
-                item.FlatAppearance.MouseOverBackColor = Card;
+                item.BackColor = on ? HostDesign.Paper : Side;
+                item.ForeColor = on ? HostDesign.Dark : Ink;
+                item.FlatAppearance.MouseOverBackColor = on ? Color.White : Card;
             }
 
             if (tab == "home")
@@ -997,7 +1064,7 @@ namespace Showbase
                     var title = FieldValue(listing, "title");
                     string art = CoverAsset(listing);
                     body.Controls.Add(new ModuleArt(title, FieldValue(listing, "category"), "", art) { Width = Span, Height = D(148), AccessibleName = title });
-                    Line(FieldValue(listing, "status") == "available" ? "Доступно" : FieldValue(listing, "status") == "development" ? "В разработке" : "Скоро", 14, 38, DetailText, true);
+                    Line(FieldValue(listing, "status") == "available" ? "Доступно" : FieldValue(listing, "status") == "development" ? (FieldValue(listing, "id") == "lotomal" ? "Локально в Host" : "В разработке") : "Скоро", 14, 38, DetailText, true);
                     Line(FieldValue(listing, "description"), 11, 78, Ink);
                     if (Value("gameId") == "lotomal" && FieldValue(listing, "id") == "lotomal" && !Flag("running"))
                     {
@@ -2076,10 +2143,18 @@ namespace Showbase
             }
 
             if (attempt == null)
-                Row(Button("Войти через Twitch", 208, async delegate
+            {
+                Line("Профиль Showbase", 16, 36, Ink, true);
+                Line("Войдите, чтобы открыть библиотеку аккаунта и управлять видимостью своего канала.", 11, 40, Muted);
+                var connect = Button("Войти через Twitch", 208, async delegate
                 {
                     await TwitchLogin();
-                }, true));
+                }, true);
+                connect.BackColor = Color.FromArgb(112,47,194);
+                connect.ForeColor = Color.White;
+                connect.FlatAppearance.MouseOverBackColor = Color.FromArgb(130,56,216);
+                Row(connect, Button("Открыть библиотеку", 198, delegate { Jump("library"); }));
+            }
             else
                 Row(Button("Отменить вход", 175, delegate
                 {

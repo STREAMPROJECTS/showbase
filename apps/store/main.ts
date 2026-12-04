@@ -6,6 +6,7 @@ import {
 	download,
 	empty,
 	gamePage,
+	gameTokens,
 	heading,
 	home,
 	homeShelf,
@@ -182,7 +183,17 @@ function header(path: string) {
 	screen = path;
 	const navigation = byId("navigation");
 	if (navigation.dataset.path !== path) {
+		const previous = navigation.querySelector("[aria-current]")?.getBoundingClientRect();
 		navigation.innerHTML = navigationLinks(path);
+		const active = navigation.querySelector<HTMLElement>("[aria-current] .nav-fill");
+		if (active && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+			const current = active.getBoundingClientRect();
+			const travel = previous && current.width && previous.width && Math.abs(previous.top - current.top) < 5
+				? `translateX(${previous.left - current.left}px) scaleX(${previous.width / current.width})`
+				: "scale(.94)";
+			active.animate([{ transform: travel }, { transform: "none" }],
+				{ duration: 185, easing: "cubic-bezier(.2,.8,.2,1)" });
+		}
 		navigation.dataset.path = path;
 	}
 	profile.href = accountError || session.user ? "#profile" : "#login";
@@ -433,10 +444,14 @@ function render() {
 			'<div class="empty"><h1>Аккаунт временно недоступен</h1><p>Проверьте связь, чтобы открыть профиль и библиотеку.</p><button class="button primary" data-retry>Повторить</button></div>';
 	} else if (path === "home" && main.querySelector(".playbar")) {
 		// Keep the live form node, focus and caret while the catalog refreshes.
-		const shelf = main.querySelector<HTMLElement>(".discovery");
-		if (shelf) {
-			const updated = document.createRange().createContextualFragment(homeShelf(games));
-			if (!shelf.firstChild?.isEqualNode(updated.firstChild)) shelf.replaceChildren(updated);
+		for (const [selector, markup] of [[".discovery", homeShelf(games)], [".game-tokens", gameTokens(games)]] as const) {
+			const container = main.querySelector(selector);
+			if (!container) continue;
+			const updated = document.createRange().createContextualFragment(markup);
+			if (container.childNodes.length !== updated.childNodes.length ||
+				Array.from(container.childNodes).some((node, index) => !node.isEqualNode(updated.childNodes.item(index)))) {
+				container.replaceChildren(updated);
+			}
 		}
 	} else if (path === "home") page = home(games);
 	else if (path === "catalog") {
@@ -464,15 +479,15 @@ function render() {
 				"Лобби",
 				"Подключитесь по приглашению или выберите публичную комнату.",
 			) +
-			'<div class="panel join-panel">' +
+			'<div class="rooms-layout"><section class="room-entry"><h2>По приглашению</h2>' +
 			joinForm() +
-			'</div><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить</button></div>' +
+			'</section><section class="room-directory"><div class="section-title"><h2>Публичные лобби</h2><button class="textlink" data-retry>Обновить</button></div>' +
 			'<label class="genre">Игра <select id="lobby-game"><option value="">Все игры</option>' +
 			games
 				.map((g) => `<option value="${html(g.id)}">${html(g.title)}</option>`)
 				.join("") +
 			"</select></label>" +
-			lobbyRegion();
+			lobbyRegion() + "</section></div>";
 	} else if (path === "library") {
 		const library = games.filter((g) => session.library.includes(g.id));
 		page =
@@ -804,6 +819,10 @@ window.addEventListener("hashchange", async () => {
 		await twitchConfig;
 	} else authMessage = "";
 	render();
+	if (initialized && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		main.animate([{ opacity: 0.75, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }],
+			{ duration: 170, easing: "cubic-bezier(.2,.8,.2,1)" });
+	}
 	main.focus({preventScroll:true});
 	window.scrollTo(0, 0);
 });
