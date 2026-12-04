@@ -92,7 +92,7 @@ jobs:
               grep -Eo 'ERR_[A-Z_]+|Cannot find (package|module) [^ ]{1,180}|SyntaxError: [^"]{1,120}|ReferenceError: [^"]{1,120}' | head -10 || true
             exit 1
           fi
-          jq -e 'any(.games[]; .id=="showbase.test-game" and .status=="available")' "$RUNNER_TEMP/catalog.json"
+          jq -e '.games | any(.id=="lotomal") and any(.id=="wheel-show" and .title=="Поле чудес" and .status=="soon") and all(.id!="showbase.test-game")' "$RUNNER_TEMP/catalog.json"
           vercel curl "$url/api/twitch/config" --scope showbase | jq -e '.enabled==false'
           vercel curl "$url/api/streams" --scope showbase | jq -e '.status=="unavailable" and .streams==[]'
           vercel curl "$url/play.html" --scope showbase | grep -F 'Комнаты на этом стенде отключены' >/dev/null

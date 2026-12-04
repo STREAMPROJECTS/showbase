@@ -21,6 +21,7 @@ public class WindowApi {
 $VerifyRoot=[IO.Path]::GetFullPath($VerifyRoot)
 if((Test-Path -LiteralPath $VerifyRoot) -and (Get-ChildItem -LiteralPath $VerifyRoot -Force | Select-Object -First 1)){throw 'Use a fresh verification profile'}
 $Executable=(Resolve-Path -LiteralPath $Executable).Path
+$env:SHOWBASE_DIAGNOSTIC_MODULE='1'
 $env:SHOWBASE_PROFILE=$VerifyRoot
 
 if(!$LiveDemo){

@@ -159,9 +159,9 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 	await portal
 		.getByRole("heading", { name: "Игровая площадка", exact: true })
 		.waitFor();
-	await portal.locator(".discovery").getByRole("link", { name: /Счётчик/ }).click();
+	await portal.locator(".discovery").getByRole("link", { name: /Lotomal/ }).click();
 	await portal
-		.getByRole("heading", { name: "Счётчик", exact: true, level: 1 })
+		.getByRole("heading", { name: "Lotomal", exact: true, level: 1 })
 		.waitFor();
 	await portal.close();
 	async function open(url, role) {

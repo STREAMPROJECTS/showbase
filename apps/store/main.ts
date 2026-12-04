@@ -187,7 +187,7 @@ function updateAccountLink(path: string) {
 	profile.classList.toggle("twitch-entry", guest);
 	if (guest) {
 		profile.setAttribute("aria-label", "Войти с Twitch");
-		profile.innerHTML = '<span class="login-label">Войти с </span><span>Twitch</span>';
+		profile.innerHTML = icon("twitch") + '<span>Войти</span>';
 	} else {
 		profile.removeAttribute("aria-label");
 		profile.innerHTML = icon("user") + "<span>" + html(accountError ? "Аккаунт недоступен" : session.user?.name) + "</span>";
@@ -293,7 +293,7 @@ async function destination(code: string) {
 async function loadLobbies(id: number, gameId?: string) {
 	try {
 		const feed = await request(lobbyList, "lobbies");
-		const lobbies = feed.lobbies.filter((l) => !gameId || l.gameId === gameId);
+		const lobbies = feed.lobbies.filter(l => games.some(g => g.id === l.gameId) && (!gameId || l.gameId === gameId));
 		if (id !== epoch) return;
 		const group = byId("live-list").closest<HTMLElement>(".game-activity > section");
 		if (group) group.hidden = lobbies.length === 0;
@@ -469,7 +469,7 @@ function render() {
 	} else if (path.startsWith("game/")) {
 		const game = games.find((g) => g.id === path.slice(5));
 		page = game
-			? gamePage(game, session)
+			? gamePage(game, session, gameReturnTarget(history.state?.gameReturn))
 			: empty(
 					"Игра не найдена",
 					"Проверьте адрес страницы.",
@@ -627,6 +627,11 @@ async function run(
 	}
 }
 main.addEventListener("click", (e) => {
+	if ((e.target as Element).closest("a.crumb") && history.state?.returnByHistory && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+		e.preventDefault();
+		history.back();
+		return;
+	}
 	const b = (e.target as Element).closest<HTMLButtonElement>("button");
 	if (!b) return;
 	if (b.hasAttribute("data-device-retry")) {
@@ -832,7 +837,17 @@ profile.addEventListener("click", () => {
 	)
 		afterLogin = `#${path}`;
 });
-window.addEventListener("hashchange", async () => {
+function gameReturnTarget(value: unknown): string {
+	if (value === "/" || value === "#library") return value;
+	return typeof value === "string" && /^#catalog(?:\?[^#]*)?$/.test(value) ? value : "#catalog";
+}
+window.addEventListener("hashchange", async (event) => {
+	if (route().path.startsWith("game/") && !history.state?.gameReturn) {
+		const previous = new URL(event.oldURL).hash;
+		const from = !previous || previous === "#home" ? "/" : previous;
+		const target = gameReturnTarget(from);
+		history.replaceState({ ...history.state, gameReturn: target, returnByHistory: target === from }, "");
+	}
 	if (location.hash === "#home") history.replaceState(history.state, "", location.pathname + location.search);
 	if (["login", "profile"].includes(route().path)) {
 		await twitchConfig;

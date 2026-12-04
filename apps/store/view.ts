@@ -19,7 +19,7 @@ const symbols: Record<string, string> = {
  streams:"broadcast", home:"compass", catalog:"game-controller", lobbies:"users-three",
  library:"books", developers:"stack", download:"download-simple", user:"user",
  search:"magnifying-glass", arrow:"arrow-right", ticket:"ticket", play:"play",
- screen:"desktop", back:"arrow-left", check:"check", external:"arrow-up-right",
+ twitch:"twitch-logo", screen:"desktop", back:"arrow-left", check:"check", external:"arrow-up-right",
 };
 export function icon(name: string, selected = false) {
  const variant = selected && ["catalog", "streams", "lobbies", "library"].includes(name) ? "-fill" : "";
@@ -55,7 +55,7 @@ export const cover = (g: Game) =>
 	/^\/art\/[a-z0-9_-]+\.webp$/.test(g.cover) ? g.cover : "/art/counter.webp";
 export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
 const editions: Record<string,string> = {
- "showbase.test-game": "counter", lotomal: "lotomal", "wheel-show": "wheel",
+ lotomal: "lotomal", "wheel-show": "wheel",
 };
 export const categoryLabel = (category: string) => category === "Диагностика" ? "Разминка" : category;
 export function cards(games: Game[]) {
@@ -101,8 +101,7 @@ export const lobbyRegion = () =>
 export const section = (title: string, link: string, label: string) =>
 	`<div class="section-title"><h2>${title}</h2><a href="${link}">${label} ${icon("arrow")}</a></div>`;
 export function homeShelf(games: Game[]) {
-	const ordered = [...games].sort((a, b) =>
-		Number(a.category === "Диагностика") - Number(b.category === "Диагностика"));
+	const ordered = games;
 	if (!ordered.length) return "<p>В каталоге пока нет опубликованных игр.</p>";
 	return `<div class="game-tickets">${ordered.map((g, index) => `<article class="game-ticket" data-edition="${editions[g.id] ?? "other"}">
 		<a class="game-card" href="${gameLink(g)}">
@@ -126,10 +125,6 @@ export function home(games: Game[]) {
 	<section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
 }
 const guides: Record<string, {intro: string; steps: string[]}> = {
-	"showbase.test-game": {
-		intro: "Короткая разминка для всей компании. Каждый игрок нажимает кнопку на своём экране и прибавляет одно очко к общему счёту.",
-		steps: ["Ведущий создаёт лобби и отправляет ссылку игрокам.", "Когда ведущий начнёт раунд, нажимайте «Добавить очко». Счёт один для всех.", "Ведущий завершает раунд. Все видят, сколько очков набрала команда."],
-	},
 	lotomal: {
 		intro: "Лото с настоящими бочонками и карточками на телефонах. Ваша цель — первым закрыть все 15 чисел на карточке.",
 		steps: ["Откройте приглашение ведущего и получите свою карточку.", "Ведущий достаёт бочонок из мешка и называет число. Если оно есть на карточке, отметьте его.", "Отметьте все 15 чисел на одной карточке, чтобы выиграть раунд."],
@@ -139,7 +134,7 @@ const guides: Record<string, {intro: string; steps: string[]}> = {
 		steps: ["В свой ход игрок крутит барабан и называет букву.", "Угаданные буквы открываются на табло. По ним можно разгадать слово целиком."],
 	},
 };
-export function gamePage(g: Game, session: Session) {
+export function gamePage(g: Game, session: Session, back = "#catalog") {
 	const guide = Object.hasOwn(guides, g.id) ? guides[g.id] : undefined;
 	const added = session.library.includes(g.id);
 	let action = "";
@@ -148,9 +143,9 @@ export function gamePage(g: Game, session: Session) {
 		else if (g.free) action = '<button class="button primary" id="acquire">Добавить в библиотеку ' + icon("library") + "</button>";
 		else action = "<p>Покупка пока недоступна.</p>";
 	} else if (localLotomal(g)) {
-		action = '<p>Для ведущего доступна локальная игра в Showbase Host.</p>' + hostDownload("button secondary");
+		action = '<p>Чтобы провести игру, скачайте и установите Showbase Host. Игроки входят по приглашению в браузере.</p>' + hostDownload("button primary");
 	}
-	return `<a class="crumb" href="#catalog">${icon("back")} Каталог игр</a>
+	return `<a class="crumb" href="${html(back)}">${icon("back")} ${back === "/" ? "На главную" : back === "#library" ? "В библиотеку" : "В каталог"}</a>
 		<section class="game-spread"><div class="game-banner"><img width="760" height="428" src="${cover(g)}" alt=""></div>
 		<div class="detail"><div>${badge(g)}<h1>${html(g.title)}</h1><p class="lead">${html(guide?.intro ?? (g.description || g.tagline))}</p></div>
 		${action ? `<div class="purchase">${action}</div>` : ""}</div></section>
@@ -165,7 +160,7 @@ export const heading = (title: string, sub = "") =>
 	(sub ? `<p class="lead">${sub}</p>` : "") +
 	"</div></div>";
 export function auth(twitch: boolean, returnTo: string, message: string) {
-	return '<div class="narrow auth-sheet"><img src="/store-mark.svg" alt="" width="40" height="40">' + heading("Вход в Showbase", "Используйте свой аккаунт Twitch для сайта и Showbase Host.") +
+	return '<div class="narrow auth-sheet"><img src="/brand.webp" alt="" width="40" height="40">' + heading("Вход в Showbase", "Используйте свой аккаунт Twitch для сайта и Showbase Host.") +
 		(message ? `<p class="notice" role="status">${html(message)}</p>` : "") +
 		(twitch
 			? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`
@@ -175,7 +170,7 @@ export function auth(twitch: boolean, returnTo: string, message: string) {
 export function download(url: string) {
 	return (
 		heading("Скачать клиент") +
-		'<section class="download-panel"><div class="big-mark"><img src="/store-mark.svg" alt=""></div><div><p class="kicker">WINDOWS x64</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
+		'<section class="download-panel"><div class="big-mark"><img src="/brand.webp" alt=""></div><div><p class="kicker">WINDOWS x64</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
 		(url
 			? '<a class="button primary" href="' +
 				html(url) +
@@ -193,6 +188,6 @@ export function developers() {
 		icon("developers") +
 		'</span><h2>Модуль запускается у организатора</h2><p>Опишите действия, роли и представления игры. Host сохранит прогресс, проверит команды и доставит каждому участнику его часть состояния.</p><a class="button secondary" href="/docs/game-sdk.md" target="_blank" rel="noopener">Открыть спецификацию SDK ' +
 		icon("external") +
-		'</a></section><div class="section-title"><h2>Что доступно в Alpha</h2></div><div class="dev-list"><div><b>Эталонный модуль</b><p>«Счётчик» демонстрирует роли, приватные проекции и восстановление сессии.</p><a href="#game/showbase.test-game">Страница модуля</a></div><div><b>Публикация игр</b><p>Alpha запускает доверенные пакеты Showbase. Приём сторонних исполняемых модулей откроется после проверки изоляции.</p></div></div>'
+		'</a></section><div class="section-title"><h2>Что доступно в Alpha</h2></div><div class="dev-list"><div><b>Публикация игр</b><p>Alpha запускает доверенные пакеты Showbase. Приём сторонних исполняемых модулей откроется после проверки изоляции.</p></div></div>'
 	);
 }

@@ -16,21 +16,22 @@ export const gameSchema = z.object({
 export type Listing = z.infer<typeof gameSchema>;
 
 // Publication metadata only. Versions with playable rules are installed on the Host.
+export const diagnosticModule = gameSchema.parse({
+	id: "showbase.test-game",
+	title: "Счётчик",
+	tagline: "Один раунд, общий счёт и личный экран каждого игрока.",
+	description:
+		"Диагностический модуль Showbase. Ведущий открывает раунд, игроки добавляют очки со своих устройств, а зрители следят за счётом. Подходит для проверки браузеров, приглашений, OBS и восстановления связи перед мероприятием.",
+	status: "available",
+	free: true,
+	category: "Диагностика",
+	version: "0.1.0",
+	cover: "/art/counter.webp",
+	developer: "Showbase",
+	players: "От 1 игрока",
+});
+
 export const catalog = gameSchema.array().parse([
-	{
-		id: "showbase.test-game",
-		title: "Счётчик",
-		tagline: "Один раунд, общий счёт и личный экран каждого игрока.",
-		description:
-			"Диагностический модуль Showbase. Ведущий открывает раунд, игроки добавляют очки со своих устройств, а зрители следят за счётом. Подходит для проверки браузеров, приглашений, OBS и восстановления связи перед мероприятием.",
-		status: "available",
-		free: true,
-		category: "Диагностика",
-		version: "0.1.0",
-		cover: "/art/counter.webp",
-		developer: "Showbase",
-		players: "От 1 игрока",
-	},
 	{
 		id: "lotomal",
 		title: "Lotomal",
@@ -47,7 +48,7 @@ export const catalog = gameSchema.array().parse([
 	},
 	{
 		id: "wheel-show",
-		title: "Wheel Show",
+		title: "Поле чудес",
 		tagline: "Три игрока, слово и барабан.",
 		description:
 			"Будущий формат шоу со словами. Игроки открывают буквы, ведущий управляет очередностью и раундами. Пакет для Showbase пока не опубликован.",
@@ -60,3 +61,9 @@ export const catalog = gameSchema.array().parse([
 		players: "3 игрока",
 	},
 ]);
+
+// Older directory rows can retain a retired module or its original working title.
+export function storefrontGames(rows: Listing[]) {
+	return rows.filter(row => row.id !== diagnosticModule.id).map(row =>
+		row.id === "wheel-show" && row.title === "Wheel Show" ? { ...row, title: "Поле чудес" } : row);
+}

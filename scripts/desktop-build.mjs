@@ -171,14 +171,14 @@ for (const [name, source] of [
 		copy(join(source, file), join(target, file));
 	}
 }
-const { catalog } = await import("../dist/apps/platform/catalog.js");
+const { catalog, diagnosticModule } = await import("../dist/apps/platform/catalog.js");
 const modules = JSON.parse(
 	readFileSync("apps/desktop/first-party.json", "utf8"),
 );
 const lab = deployment.scope === "lotomal-lab";
 modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", files:["index.js","card.js","ui.js"]});
 for (const m of modules) {
-	const listing = catalog.find(
+	const listing = [...catalog, diagnosticModule].find(
 		(row) => row.id === m.id && (row.status === "available" || m.id === "lotomal"),
 	);
 	if (!listing)

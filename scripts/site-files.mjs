@@ -14,7 +14,7 @@ export async function writeSite(out, relay) {
 			url === "/"
 				? publicHtml(body.toString(), relay).replace(
 						"<title>",
-						`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${relay} ${relay.replace(/^ws/, "http")}; base-uri 'none'; form-action 'none'"><title>`,
+						`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${relay} ${relay.replace(/^ws/, "http")}; base-uri 'none'; form-action 'none'"><title>`,
 					)
 				: body,
 		);

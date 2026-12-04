@@ -1,4 +1,4 @@
-﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly)
+﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly, [switch]$PlayerCatalog)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -169,6 +169,7 @@ $renderer=Join-Path $testRoot 'ProductUxCapture.exe'
 $csc=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $csc /nologo /utf8output /codepage:65001 /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$renderer" (Resolve-Path -LiteralPath "scripts/ProductUxCapture.cs").Path
 if($LASTEXITCODE -ne 0){throw 'Capture helper compilation failed'}
+if (!$PlayerCatalog) {$env:SHOWBASE_DIAGNOSTIC_MODULE='1'}
 foreach($render in @($false,$true)) {
 $env:SHOWBASE_PROFILE=Join-Path $testRoot ("profile-"+[int]$render)
 $exe=if($render){$renderer}else{$source[0].FullName}
@@ -180,6 +181,38 @@ try {
   $handle = ([PreviewMeasureWindow]::HostWindow($proc.Id))
 
   Start-Sleep -Seconds 3
+  if ($PlayerCatalog) {
+    if ((Find-Button 'Счётчик') -ne [IntPtr]::Zero) {throw 'Retired diagnostic in normal library'}
+    Invoke-Button 'Lotomal'
+    Capture 1280 720 'host-library.png'
+    Capture 1920 1080 'host-library-1920.png'
+    Invoke-Button 'Showbase'
+    Capture 1280 720 'host-home.png'
+    Invoke-Button 'Магазин'
+    Invoke-Button 'Lotomal'
+    Capture 1280 720 'host-store.png'
+    Invoke-Button 'Поле чудес'
+    if ((Find-Button 'Установить Поле чудес') -ne [IntPtr]::Zero) {throw 'Announced game can be installed'}
+    Capture 1280 720 'host-upcoming.png'
+    Invoke-Button 'Страница игры'
+    Capture 1280 720 'host-game.png'
+    foreach ($view in @(@('Лобби','lobby'),@('Эфиры','streams'),@('Аккаунт','account'),@('Загрузки','downloads'),@('Настройки','settings'),@('События Host','events'))) {
+      Invoke-Button $view[0]
+      Capture 1280 720 ('host-'+$view[1]+'.png')
+    }
+    if ($LibraryInstall) {
+      Invoke-Button 'Библиотека'
+      if ((Find-Button 'Создать лобби') -eq [IntPtr]::Zero) {Invoke-Button 'Установить Lotomal'}
+      Invoke-Button 'Создать лобби'
+      Invoke-Button 'Лобби'
+      for ($i=0; $i -lt 60 -and (Find-Button 'Показать код') -eq [IntPtr]::Zero; $i++) {Start-Sleep -Milliseconds 250}
+      if ((Find-Button 'Показать код') -eq [IntPtr]::Zero) {throw 'Lotomal room did not start'}
+      Capture 1280 720 'host-running.png'
+      Invoke-Button 'Участники'
+      Capture 1280 720 'host-participants.png'
+    }
+    continue
+  }
   Capture 1280 720 'host-home.png'
   if ($TwitchOnly) {
     Invoke-Button 'Аккаунт'

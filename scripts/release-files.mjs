@@ -24,23 +24,7 @@ copyFileSync(join("artifacts", "build-manifest.json"), join(out, "build-manifest
 const { lotomal } = await import("../dist/games/lotomal/index.js");
 const lotomalPackage = `lotomal-${lotomal.manifest.version}.showbase`;
 copyFileSync(join("artifacts", lotomalPackage), join(out, lotomalPackage));
-const manifest = JSON.parse(
-	readFileSync("games/test-game/package.json", "utf8"),
-);
-const name = "showbase.test-game-" + manifest.version + ".zip";
-execFileSync("tar.exe", [
-	"-a",
-	"-cf",
-	join(out, name),
-	"-C",
-	"dist/games/test-game",
-	"index.js",
-	"ui.js",
-	"-C",
-	"../../../games/test-game",
-	"package.json",
-]);
-const sums = [setup, name, lotomalPackage, "build-manifest.json"].map(
+const sums = [setup, lotomalPackage, "build-manifest.json"].map(
 	(file) =>
 		createHash("sha256")
 			.update(readFileSync(join(out, file)))

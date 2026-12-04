@@ -33,6 +33,7 @@ public static class LauncherGallery {
 "@
 [void][LauncherGallery]::SetProcessDPIAware()
 $Executable=(Resolve-Path -LiteralPath $Executable).Path
+$env:SHOWBASE_DIAGNOSTIC_MODULE='1'
 $env:SHOWBASE_PROFILE=Join-Path (Resolve-Path .).Path ('dist/native-gallery-'+[Guid]::NewGuid().ToString('N'))
 # Games install under runtime/dist/games. Give each run its own binaries as well as its own profile.
 $runDir=[IO.Directory]::CreateDirectory((Join-Path $env:SHOWBASE_PROFILE 'app')).FullName

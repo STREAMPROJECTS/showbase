@@ -81,7 +81,7 @@ try {
   await soon.focus();
   await page.keyboard.press("Enter");
   assert(await soon.evaluate(el=>el===document.activeElement && el.getAttribute("aria-pressed")==="true"));
-  await page.locator("#results").getByRole("heading",{name:"Wheel Show"}).waitFor();
+  await page.locator("#results").getByRole("heading",{name:"Поле чудес"}).waitFor();
   assert.equal(await page.locator("#results").getByRole("heading",{name:"Lotomal"}).count(),0);
  }
  assert.deepEqual(errors,[]);

@@ -23,6 +23,7 @@ if (
 )
 	throw Error("Local player must use a loopback runtime");
 const platform = createPlatform({
+	localSdkFixture: process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1",
 	origin,
 	dataDir:
 		process.env.SHOWBASE_PLATFORM_DATA ??

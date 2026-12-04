@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { catalog } from "../apps/platform/catalog.js";
+import { catalog, diagnosticModule, storefrontGames } from "../apps/platform/catalog.js";
 import { loggedOut } from "../apps/platform/contracts.js";
 import { cards, gamePage, home } from "../apps/store/view.js";
 
@@ -32,4 +32,14 @@ test("an upcoming or unreleased module never inherits the local Host offer", () 
 	const released = { ...lotomal, status: "available" as const, free: true };
 	expect(gamePage(released, loggedOut())).toContain('id="acquire"');
 	expect(cards([released])).not.toContain("Локально в Host");
+});
+
+test("the public shelf retires the diagnostic and preserves the advertised wheel edition", () => {
+	const wheel = catalog.find(row => row.id === "wheel-show");
+	if (!wheel) throw Error("Missing upcoming game");
+	const rows = storefrontGames([diagnosticModule, lotomal, {...wheel,title:"Wheel Show"}]);
+	expect(rows.map(row => [row.id,row.title,row.status])).toEqual([
+		["lotomal","Lotomal","development"], ["wheel-show","Поле чудес","soon"]
+	]);
+	expect(gamePage(wheel, loggedOut())).not.toContain('class="purchase"');
 });

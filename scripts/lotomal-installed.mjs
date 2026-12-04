@@ -310,6 +310,13 @@ async function verifyField(api) {
 	);
 }
 async function verifyOrdinary() {
+	if (!previous) {
+		await command("state");
+		assert.equal(state.gameId, "lotomal");
+		assert.deepEqual(state.games.map(row => row.id), ["lotomal"]);
+		assert.deepEqual(state.catalog.map(row => row.title), ["Lotomal", "Поле чудес"]);
+		await assert.rejects(command("select","showbase.test-game"), /Недоступный/);
+	}
 	await command("select", "lotomal");
 	assert.equal(state.gameId, "lotomal");
 	if (external) {

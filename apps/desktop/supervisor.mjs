@@ -3,7 +3,7 @@ import {fetchPackage,readPackage} from "./module-package.mjs";
 import { exportResults } from "./results.mjs";
 import { isLotomalFieldBuild } from "./dist/apps/desktop/deployment.js";
 import deployment from "./deployment.json" with { type: "json" };
-import { catalog as publicCatalog } from "./dist/apps/platform/catalog.js";
+import { catalog as publicCatalog, diagnosticModule } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
 import { createHash, pbkdf2Sync, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -53,7 +53,14 @@ if (fieldPilot) Object.assign(config, {
 });
 if (!config.statsScope) {config.statsScope = randomUUID(); atomic(prefs,config);}
 const catalog = json(join(bundle, "packages", "manifest.json"));
-let game = catalog.find((m) => m.id === config.selected) || catalog[0];
+const diagnostic = !fieldPilot && process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1";
+const journal = () => join(config.data, "recent-room.json");
+const recent = () => (existsSync(journal()) ? json(journal()) : null);
+const saved = recent();
+const legacyRoom = !fieldPilot && saved && (saved.gameId ?? diagnosticModule.id) === diagnosticModule.id;
+const library = catalog.filter(row => row.id !== diagnosticModule.id || legacyRoom || diagnostic);
+const preferred = config.selected ?? (legacyRoom || diagnostic ? diagnosticModule.id : "lotomal");
+let game = library.find(row => row.id === preferred) ?? library.find(row => row.id === "lotomal");
 if (!game) throw Error("Missing first-party modules");
 let modulePath = join(bundle, "dist", "games", game.directory);
 const hash = (file) =>
@@ -71,8 +78,6 @@ function restoreInterruptedInstall() {
 	if (!existsSync(modulePath) && recognizedDirectory(old)) renameSync(old,modulePath);
 }
 restoreInterruptedInstall();
-const journal = () => join(config.data, "recent-room.json");
-const recent = () => (existsSync(journal()) ? json(journal()) : null);
 function canRecover(saved) {
 	if (!saved || (saved.gameId ?? "showbase.test-game") !== game.id) return false;
 	if (fieldPilot && (saved.fieldScope !== deployment.scope || saved.guests !== false || saved.publicPilot !== true)) return false;
@@ -217,12 +222,12 @@ function readState() {
 		listed: config.listed,
 		data: config.data,
 		recover: canRecover(saved),
-		catalog: publicCatalog.map(row => {
+		catalog: (diagnostic ? [diagnosticModule, ...publicCatalog] : publicCatalog).map(row => {
 			const module = catalog.find(entry => entry.id === row.id);
 			return module?.externalPackage && (deployment.scope === "lotomal-lab" || module.externalPackage.releaseTag)
 				? {...row, status:"available",version:module.version,description:module.summary} : row;
 		}),
-		games: catalog.map((m) => ({ id: m.id, title: m.title })),
+		games: library.map((m) => ({ id: m.id, title: m.title })),
 		gameId: game.id,
 		gameTitle: game.title,
 		summary: game.summary,
@@ -482,7 +487,7 @@ async function action(m) {
 	switch (m.cmd) {
 		case "select": {
 			mayChange();
-			const pick = catalog.find((entry) => entry.id === m.value);
+			const pick = library.find((entry) => entry.id === m.value);
 			if (!pick) throw Error("Недоступный игровой модуль");
 			game = pick;
 			modulePath = join(bundle, "dist", "games", game.directory);

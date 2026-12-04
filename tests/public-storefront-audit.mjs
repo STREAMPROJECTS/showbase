@@ -33,7 +33,7 @@ try {
 		await page.screenshot({ path: join(directory, name + ".png"), mask: [page.locator(".lobby code, .lobby b")] });
 	}
 	for (const [route, title] of [
-		["home", "Игровая площадка"], ["catalog", "Каталог игр"], ["game/showbase.test-game", "Счётчик"],
+		["home", "Игровая площадка"], ["catalog", "Каталог игр"], ["game/lotomal", "Lotomal"],
 		["lobbies", "Лобби"], ["streams", "Сейчас в эфире"], ["login", "Вход в Showbase"],
 		["developers", "Разработчикам"], ["profile", "Профиль"], ["library", "Библиотека"],
 	]) {

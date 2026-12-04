@@ -74,7 +74,7 @@ try {
 			"utf8",
 		),
 	);
-	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs"], {
+	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs", "--with-sdk-fixture"], {
 		encoding: "utf8",
 	});
 	assert.equal(seed.status, 0);
@@ -87,7 +87,7 @@ try {
 	sql(`insert into auth.users values('${alice}','{"name":"Alice"}'),('${bob}','{"name":"Bob"}');
  insert into sb_devices values('${a}','${alice}',false),('${b}','${bob}',false);
  insert into sb_room_presence values ('ABAB1234','${a}','showbase.test-game','Открытая',true,now()+interval '30 seconds'),('BBBB1234','${b}','showbase.test-game','Закрытая',false,now()+interval '30 seconds');`);
-	assert.equal(as("anon", "", "select count(*) from sb_catalog"), "3");
+	assert.equal(as("anon", "", "select count(*) from sb_catalog"), "4");
 	assert.equal(as("anon", "", "select code from sb_lobbies"), "ABAB1234");
 	assert.throws(
 		() => as("anon", "", "select * from sb_devices"),
