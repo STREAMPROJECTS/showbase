@@ -1,0 +1,115 @@
+{
+  "origin": "https://showbase-swart.vercel.app",
+  "browser": "158.0.8127.108",
+  "sizes": [
+    {
+      "width": 320,
+      "fieldWidth": 158,
+      "labelWidth": 73.51393127441406,
+      "clearance": 4,
+      "pageWidth": 320
+    },
+    {
+      "width": 360,
+      "fieldWidth": 168,
+      "labelWidth": 73.51393127441406,
+      "clearance": 4,
+      "pageWidth": 360
+    },
+    {
+      "width": 390,
+      "fieldWidth": 109,
+      "labelWidth": 73.51393127441406,
+      "clearance": 4,
+      "pageWidth": 390
+    },
+    {
+      "width": 600,
+      "fieldWidth": 319,
+      "labelWidth": 73.51393127441406,
+      "clearance": 4,
+      "pageWidth": 600
+    },
+    {
+      "width": 768,
+      "fieldWidth": 113,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 768
+    },
+    {
+      "width": 900,
+      "fieldWidth": 113,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 900
+    },
+    {
+      "width": 901,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 901
+    },
+    {
+      "width": 1024,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 1024
+    },
+    {
+      "width": 1180,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 1180
+    },
+    {
+      "width": 1280,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 1280
+    },
+    {
+      "width": 1440,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 1440
+    },
+    {
+      "width": 1920,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 1920
+    },
+    {
+      "width": 2560,
+      "fieldWidth": 101,
+      "labelWidth": 73.51393127441406,
+      "clearance": 8,
+      "pageWidth": 2560
+    }
+  ],
+  "routes": [
+    "",
+    "catalog",
+    "game/lotomal",
+    "game/wheel-show",
+    "game/showbase.test-game",
+    "streams",
+    "streamer/42",
+    "lobbies",
+    "library",
+    "login",
+    "profile",
+    "download",
+    "developers",
+    "settings",
+    "missing"
+  ],
+  "errors": []
+}

@@ -194,6 +194,10 @@ try {
   if ($LibraryInstall) {
     Invoke-Button 'Библиотека'
     Invoke-Button 'Lotomal'
+    # Selection is acknowledged by the installed Host before the library repaints.
+    for ($i=0; $i -lt 50 -and (Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero; $i++) {
+      Start-Sleep -Milliseconds 200
+    }
     if ((Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero) {throw 'Missing module release in library'}
     Capture 1280 720 'host-module-release.png'
     Invoke-Button 'Счётчик'
@@ -236,7 +240,12 @@ try {
   if (!$hasPlayer) {throw 'The guest did not appear in the installed Host roster'}
   Capture 1280 720 'host-participants.png'
   if (!$render) {$samples += Measure-Window 'installed-during-round' $proc}
-  if (!$driver.WaitForExit(35000) -or $driver.ExitCode -ne 0) {throw 'Round verification failed'}
+  # The driver waits for a durable acknowledgement after every one of the 40 clicks.
+  if (!$driver.WaitForExit(90000)) {
+    $driver.Kill()
+    throw 'Timed out waiting for the guest, owner and OBS to confirm the final score'
+  }
+  if ($driver.ExitCode -ne 0) {throw "Browser round verification exited with code $($driver.ExitCode)"}
   if (!$render) {@{ dpi=[PreviewMeasureWindow]::GetDpiForWindow($handle); samples=$samples; score=40; installerSHA256=(Get-FileHash $setup).Hash } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $out 'host-measurements.json') -Encoding utf8}
 } finally {
   if (!$proc.HasExited) {$proc.CloseMainWindow() | Out-Null}

@@ -1,0 +1,19 @@
+{
+  "commit": "c571272cc816e76b83c30eae289c7729f06ee531",
+  "version": "0.4.6",
+  "origin": "https://showbase-swart.vercel.app",
+  "browser": "158.0.8127.108",
+  "mobileViewport": "390x844",
+  "pageErrors": [],
+  "accessibility": {
+    "home": [],
+    "catalog": [],
+    "game/showbase.test-game": [],
+    "lobbies": [],
+    "streams": [],
+    "login": [],
+    "developers": [],
+    "profile": [],
+    "library": []
+  }
+}
