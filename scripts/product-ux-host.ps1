@@ -208,6 +208,10 @@ try {
   if (!$render) {$samples = @(Measure-Window 'installed-idle' $proc)}
   Invoke-Button 'Настройки'
   Capture 1280 720 'host-settings.png'
+  Invoke-Button 'События Host'
+  Capture 1280 720 'host-events.png'
+  Invoke-Button 'Эфиры'
+  Capture 1280 720 'host-streams.png'
   Invoke-Button 'Загрузки'
   Capture 1280 720 'host-updates.png'
   Invoke-Button 'Лобби'

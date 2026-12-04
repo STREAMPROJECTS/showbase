@@ -301,3 +301,126 @@ html[data-entry] #content { display:none }
  .bar .login { min-width:44px; justify-content:center }
  .bar .login span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 }
+
+
+/* The field, header and join ribbon reach both window edges. Reading measures
+   belong to prose and forms; navigation and games use the available width. */
+:root { --gutter:clamp(16px,3vw,56px) }
+body { background:var(--bg) url("/identity/playfield.svg") top center / 256px 120px repeat }
+main,footer { width:100%; max-width:none; padding-inline:var(--gutter) }
+footer { background:var(--bg) }
+.bar { padding-inline:var(--gutter); background:transparent }
+.playbar { margin-inline:calc(-1 * var(--gutter)); margin-bottom:clamp(18px,2vw,32px) }
+.home-title { min-height:0; padding:clamp(18px,3vh,42px) var(--gutter) clamp(24px,4vh,56px); gap:clamp(10px,2vh,24px) }
+.home-title::before { content:none }
+.game-tokens { display:flex; align-items:center; justify-content:center; gap:clamp(8px,1.4vw,22px) }
+.game-token { display:block; border-radius:50%; transform:rotate(-6deg) }
+.game-token:nth-child(2) { transform:translateY(-5px) rotate(6deg) }
+.game-token img { display:block; width:clamp(48px,5vw,84px); height:auto }
+.join-strip { border-radius:0; padding:clamp(10px,1.4vh,18px) var(--gutter) }
+.game-ticket .game-jacket { max-height:280px }
+.page-title { justify-content:center; text-align:center; flex-direction:column; gap:4px; margin-block:10px 26px }
+.join-panel,.narrow,.empty,.live-empty { background:var(--bg) }
+.community section { padding:8px 16px 12px; background:var(--bg); border-top:1px solid var(--line) }
+.header-actions { display:contents }
+@media(min-width:1180px) {
+ .header-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0 }
+ .bar { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:12px; min-height:76px }
+ .bar .brand { justify-self:start; font-size:26px }
+ #sidebar { grid-column:2 }
+ #sidebar nav { gap:6px }
+ #sidebar nav a { min-height:40px; padding:6px 14px; font-size:15px; background:var(--surface) }
+ #sidebar nav svg { display:none }
+ #sidebar nav a[aria-current] { background:var(--paper); color:var(--ink) }
+ #search { justify-self:end; width:min(100%,160px) }
+}
+@media(max-width:600px) {
+ .bar { padding-inline:12px }
+ .home-title { gap:10px; padding:18px 16px 22px }
+ .playbar h1 { max-width:14ch }
+ .game-token img { width:44px }
+}
+@media(prefers-reduced-motion:no-preference) {
+ nav a,.login,.game-token,.game-ticket,.ticket-caption svg,.chips button { transition:transform 160ms cubic-bezier(.2,.8,.2,1),background-color 130ms,color 130ms,border-color 130ms }
+ @media(hover:hover) and (pointer:fine) {
+  nav a:hover,.login:hover { transform:translateY(-2px); border-color:var(--text) }
+  .game-ticket:hover { transform:translateY(-4px) }
+  .game-ticket:hover .ticket-caption svg { transform:translateX(3px) }
+  .game-token:hover { transform:translateY(-5px) rotate(5deg) scale(1.09) }
+ }
+ nav a:active,.login:active,.chips button:active,.game-token:active,.game-ticket:has(.game-card:active) { transform:scale(.97); transition-duration:90ms }
+}
+
+nav a { position:relative; isolation:isolate }
+.nav-fill { position:absolute; inset:-1px; z-index:-1; border-radius:inherit; pointer-events:none; transform-origin:left center }
+#sidebar nav a[aria-current] { background:transparent; border-color:transparent; color:var(--ink) }
+nav a[aria-current] .nav-fill { background:var(--paper) }
+.rooms-layout { display:grid; grid-template-columns:minmax(260px, .8fr) minmax(0,1.35fr); gap:clamp(16px,2.5vw,40px); align-items:start }
+.room-entry,.room-directory { border-radius:14px; padding:clamp(16px,2vw,32px); background:var(--surface); border:1px solid var(--strong) }
+.room-entry h2,.room-directory .section-title { margin:0 0 16px }
+.room-entry .join-form,.room-directory .genre { border-top:1px solid var(--line); padding-top:16px }
+.room-entry .code-box { max-width:380px }
+.room-directory .empty { background:none; border-bottom:0 }
+@media(min-width:820px) {
+ .game-tickets { gap:clamp(12px,1.6vw,30px) }
+ .game-ticket { border-radius:18px }
+ .game-ticket .game-card { display:grid; grid-template-columns:minmax(0,.94fr) minmax(0,1fr); gap:clamp(8px,1vw,16px); align-items:center; flex:1; padding:10px }
+ .game-ticket .game-jacket { aspect-ratio:1.15; max-height:240px; border-radius:10px }
+ .ticket-caption { display:flex; align-items:flex-start; flex-direction:column; gap:8px; padding:4px }
+ .ticket-caption h2 { font-size:clamp(23px,2.1vw,42px); line-height:1.08 }
+ .ticket-caption svg { width:20px; height:20px }
+}
+@media(max-width:700px) { .rooms-layout { grid-template-columns:1fr } }
+
+:root {
+ --tab-unit:clamp(16px,1.1713vw,24px);
+ --tab-gap:calc(var(--tab-unit) * .75);
+ --tab-edge:rgba(206,210,215,.25);
+}
+#sidebar nav a,.bar .login {
+ font-family:'Showbase Controls',sans-serif; font-weight:452; font-size:var(--tab-unit);
+ font-variation-settings:'GRAD' 0,'XOPQ' 96,'XTRA' 468,'YOPQ' 79,'YTAS' 750,'YTDE' -178,'YTFI' 738,'YTLC' 541,'YTUC' 689,'slnt' 0,'wdth' 130;
+ line-height:1.375; color:#fff; border:1px solid var(--tab-edge); border-radius:2.75em / 2.625em;
+ background:rgba(206,210,215,.06); box-shadow:none;
+}
+#sidebar nav a[aria-current] { color:#101015; background:#fff; border-color:#fff }
+.bar .login svg { display:none }
+@media(min-width:901px) {
+ .bar { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:8px; min-height:calc(var(--tab-unit) * 6.16); padding-inline:clamp(16px,2vw,40px) }
+ .header-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0 }
+ .bar .brand { justify-self:start }
+ #sidebar { grid-column:2 }
+ #sidebar nav { gap:var(--tab-gap) }
+ #sidebar nav a,.bar .login { padding:.5em 1em; min-height:0 }
+ #sidebar nav svg,#sidebar nav a:is([href="#download"],[href="#developers"]) { display:none }
+ #search { width:clamp(78px,8vw,132px); min-width:0 }
+}
+@media(min-width:901px) {
+ .home-title { gap:clamp(16px,2vw,38px); padding:clamp(24px,2.8vw,52px) var(--gutter) clamp(18px,2.25vw,40px) }
+ .game-token img { width:clamp(72px,5.8vw,112px) }
+ .playbar h1 { max-width:12ch; font-size:clamp(54px,5vw,94px); line-height:1.04 }
+}
+.game-ticket { background:white; border-radius:clamp(20px,2.45vw,46px) }
+.game-ticket .game-card { display:grid; grid-template-columns:37% minmax(0,1fr); align-items:center; gap:16px; padding:clamp(14px,1.6vw,30px); border-radius:inherit }
+.game-ticket .game-jacket { display:grid; place-items:center; aspect-ratio:auto; background:none }
+.game-jacket .ticket-token { width:clamp(68px,7.8vw,146px); height:auto; object-fit:contain }
+.ticket-caption { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:0 }
+.ticket-caption h2 { padding:.12em .32em; background:#101012; color:white; font:550 clamp(24px,2.2vw,44px)/1 'Pixelify Sans',var(--mono); border-radius:.28em; letter-spacing:0 }
+.ticket-stub { padding-inline:clamp(16px,1.8vw,36px) }
+@media(prefers-reduced-motion:no-preference) {
+ #sidebar nav a,.bar .login { transition:transform .2s ease,outline .2s ease,box-shadow .2s ease }
+ @media(hover:hover) and (pointer:fine) {
+  #sidebar nav a:hover,.bar .login:hover { transform:scale(1.04); border-color:#fff; box-shadow:0 0 0 1px white; background:rgba(206,210,215,.1) }
+  #sidebar nav a[aria-current]:hover { background:white }
+ }
+ #sidebar nav a:active,.bar .login:active { transform:scale(.96) }
+}
+@media(max-width:600px) {
+ #sidebar:not(.open) nav a:is([href="#catalog"],[href="#streams"],[href="#lobbies"]) { padding:4px; gap:0 }
+ #sidebar:not(.open) nav a svg { display:none }
+ .bar .login { padding:4px 8px }
+ .game-ticket .game-card { grid-template-columns:30% minmax(0,1fr); padding:12px 18px }
+}
+@media(max-width:359px) { .bar .login svg { display:block } }
+
+.token-or { font:500 clamp(14px,1.35vw,24px)/1 "Pixelify Sans",var(--mono); padding:.45em .5em; color:var(--paper); background:rgba(206,210,215,.06); border:1px solid var(--tab-edge); border-radius:.55em }

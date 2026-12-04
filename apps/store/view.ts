@@ -27,7 +27,7 @@ export function icon(name: string, selected = false) {
 }
 const menuItems = [
 	["catalog", "Каталог игр", "catalog"],
-	["streams", "Сейчас в эфире", "streams"],
+	["streams", "Эфиры", "streams"],
 	["lobbies", "Лобби", "lobbies"],
 	["library", "Библиотека", "library"],
 	["developers", "Разработчикам", "developers"],
@@ -37,7 +37,7 @@ export function navigationLinks(path: string) {
  return menuItems.map(([id,label,symbol]) => {
   const current = path === id || (id === "streams" && path.startsWith("streamer/")) ||
    (id === "catalog" && path.startsWith("game/"));
-  return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
+  return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}><i class="nav-fill" aria-hidden="true"></i>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
  }).join("");
 }
 // The v0.4.0 Host release ships this local package even on catalogs
@@ -106,15 +106,20 @@ export function homeShelf(games: Game[]) {
 	if (!ordered.length) return "<p>В каталоге пока нет опубликованных игр.</p>";
 	return `<div class="game-tickets">${ordered.map((g, index) => `<article class="game-ticket">
 		<a class="game-card" href="${gameLink(g)}">
-			<div class="game-jacket"><img width="640" height="360" loading="${index < 3 ? "eager" : "lazy"}" src="${cover(g)}" alt=""></div>
-			<div class="ticket-caption"><span>${html(g.category)}</span><h2>${html(g.title)}</h2>${icon("arrow")}</div>
+			<div class="game-jacket">${editions[g.id] ? `<img class="ticket-token" width="100" height="100" src="/identity/tokens/${editions[g.id]}.svg" alt="">` : `<img width="640" height="360" loading="${index < 3 ? "eager" : "lazy"}" src="${cover(g)}" alt="">`}</div>
+			<div class="ticket-caption"><span>${html(g.category)}</span><h2>${html(g.title)}</h2></div>
 		</a>
 		<div class="ticket-stub">${badge(g)}${localLotomal(g) ? hostDownload("edition-download") : `<span>${html(g.players)}</span>`}</div>
 	</article>`).join("")}</div>`;
 }
+export function gameTokens(games: Game[]) {
+	return games.filter(game => editions[game.id]).slice(0, 3).map(game =>
+		`<a class="game-token" href="${gameLink(game)}" aria-label="${html(game.title)}" title="${html(game.title)}"><img width="72" height="72" src="/identity/tokens/${editions[game.id]}.svg" alt=""></a>`
+	).join('<span class="token-or" aria-hidden="true">или</span>');
+}
 export function home(games: Game[]) {
 	return `<section class="playbar">
-		<div class="home-title"><h1>Игровая площадка</h1></div>
+		<div class="home-title"><div class="game-tokens">${gameTokens(games)}</div><h1>Игровая площадка</h1></div>
 		<div class="join-strip">${joinForm()}</div></section>
 	<section class="discovery" aria-label="Игры">${homeShelf(games)}</section>
 	<div class="shelf-link"><a class="textlink" href="#catalog">Весь каталог ${icon("arrow")}</a></div>
