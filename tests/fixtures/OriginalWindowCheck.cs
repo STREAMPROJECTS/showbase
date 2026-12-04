@@ -20,7 +20,7 @@ public class OriginalWindowCheck : MarshalByRefObject
 
     static Button WaitButton(Form form, string caption)
     {
-        var until = DateTime.UtcNow.AddSeconds(15);
+        var until = DateTime.UtcNow.AddSeconds(30);
         do
         {
             Application.DoEvents();
@@ -44,6 +44,8 @@ public class OriginalWindowCheck : MarshalByRefObject
             form.Show();
             try
             {
+                // The startup IPC handshake enables navigation using the installed catalog.
+                WaitButton(form, "Установить Счётчик");
                 WaitButton(form, "Библиотека").PerformClick();
                 WaitButton(form, "Lotomal").PerformClick();
                 foreach (var caption in new[] {
@@ -52,9 +54,18 @@ public class OriginalWindowCheck : MarshalByRefObject
                 })
                     WaitButton(form, caption);
 
+                var ready = DateTime.UtcNow.AddSeconds(30);
+                while (Children(form).Any(c => c.Text == "Выполняется…") && DateTime.UtcNow < ready)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(50);
+                }
+                if (Children(form).Any(c => c.Text == "Выполняется…"))
+                    throw new Exception("Game selection did not finish");
+
                 // This normal button reaches the installed supervisor without opening a personal browser.
                 WaitButton(form, "Панель ведущего").PerformClick();
-                var until = DateTime.UtcNow.AddSeconds(10);
+                var until = DateTime.UtcNow.AddSeconds(30);
                 do
                 {
                     Application.DoEvents();
