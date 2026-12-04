@@ -30,7 +30,6 @@ header {
 .signal {
 	height: 33px;
 	width: 33px;
-	transform: rotate(-5deg);
 }
 h1 {
 	font: 900 clamp(30px, 5vw, 44px) / 1.05 var(--head);

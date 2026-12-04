@@ -104,7 +104,7 @@ export function homeShelf(games: Game[]) {
 	const ordered = [...games].sort((a, b) =>
 		Number(a.category === "Диагностика") - Number(b.category === "Диагностика"));
 	if (!ordered.length) return "<p>В каталоге пока нет опубликованных игр.</p>";
-	return `<div class="game-tickets">${ordered.map((g, index) => `<article class="game-ticket">
+	return `<div class="game-tickets">${ordered.map((g, index) => `<article class="game-ticket" data-edition="${editions[g.id] ?? "other"}">
 		<a class="game-card" href="${gameLink(g)}">
 			<div class="game-jacket">${editions[g.id] ? `<img class="ticket-token" width="100" height="100" src="/identity/tokens/${editions[g.id]}.svg" alt="">` : `<img width="640" height="360" loading="${index < 3 ? "eager" : "lazy"}" src="${cover(g)}" alt="">`}</div>
 			<div class="ticket-caption"><span>${html(g.category)}</span><h2>${html(g.title)}</h2></div>
@@ -119,7 +119,7 @@ export function gameTokens(games: Game[]) {
 }
 export function home(games: Game[]) {
 	return `<section class="playbar">
-		<div class="home-title"><div class="game-tokens">${gameTokens(games)}</div><h1>Игровая площадка</h1></div>
+		<div class="home-title"><div class="game-tokens">${gameTokens(games)}</div><h1>Игровая <span>площадка</span></h1></div>
 		<div class="join-strip">${joinForm()}</div></section>
 	<section class="discovery" aria-label="Игры">${homeShelf(games)}</section>
 	<div class="shelf-link"><a class="textlink" href="#catalog">Весь каталог ${icon("arrow")}</a></div>
@@ -180,7 +180,7 @@ export const heading = (title: string, sub = "") =>
 	(sub ? `<p class="lead">${sub}</p>` : "") +
 	"</div></div>";
 export function auth(twitch: boolean, returnTo: string, message: string) {
-	return '<div class="narrow">' + heading("Вход в Showbase", "Используйте свой аккаунт Twitch для сайта и Showbase Host.") +
+	return '<div class="narrow auth-sheet"><img src="/store-mark.svg" alt="" width="40" height="40">' + heading("Вход в Showbase", "Используйте свой аккаунт Twitch для сайта и Showbase Host.") +
 		(message ? `<p class="notice" role="status">${html(message)}</p>` : "") +
 		(twitch
 			? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`

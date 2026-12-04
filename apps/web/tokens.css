@@ -1,12 +1,12 @@
 :root {
 	color-scheme: dark;
-	--bg: #17151b;
+	--bg: #1b1724;
 	--rail: #1e1b21;
-	--panel: #242128;
+	--panel: #282231;
 	--line: #49444e;
 	--ink: #faf5e8;
 	--dim: #c3bdc6;
-	--accent: #d6f24b;
+	--accent: #ff957e;
 	--orange: #ff9666;
 	--lilac: #c7b3ff;
 	--mono: "Cascadia Mono", Consolas, monospace;

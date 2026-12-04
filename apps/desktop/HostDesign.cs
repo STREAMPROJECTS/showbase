@@ -12,6 +12,22 @@ namespace Showbase
     {
         internal static readonly Color Paper = Color.FromArgb(250, 248, 243);
         internal static readonly Color Dark = Color.FromArgb(21, 21, 22);
+        internal static readonly Color Peach = Color.FromArgb(255, 195, 159);
+        internal static readonly Color Sky = Color.FromArgb(168, 219, 250);
+        internal static readonly Color Orchid = Color.FromArgb(213, 182, 251);
+        internal static readonly Color Sun = Color.FromArgb(255, 219, 130);
+
+        internal static Color TabColor(string tab)
+        {
+            switch (tab)
+            {
+                case "store": return Peach;
+                case "lobby": case "account": return Sky;
+                case "streams": return Orchid;
+                case "library": return Sun;
+                default: return Paper;
+            }
+        }
         static readonly PrivateFontCollection headings = new PrivateFontCollection(), controls = new PrivateFontCollection();
         static readonly IntPtr displayBytes, controlBytes;
         internal static readonly FontFamily Display, Interface;

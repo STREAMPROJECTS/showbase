@@ -57,9 +57,17 @@ namespace Showbase
     {
         Image Photo;
         readonly string gameTitle, category, moduleVersion;
+        readonly Color ticketColor;
         public ModuleArt(string title, string group, string version, string asset)
         {
             gameTitle = title;
+            switch (asset)
+            {
+                case "lotomal.jpg": ticketColor = HostDesign.Peach; break;
+                case "wheel.jpg": ticketColor = HostDesign.Orchid; break;
+                case "counter.jpg": ticketColor = HostDesign.Sky; break;
+                default: ticketColor = HostDesign.Paper; break;
+            }
             category = group;
             moduleVersion = version;
             if (!String.IsNullOrEmpty(asset) && asset == Path.GetFileName(asset))
@@ -100,7 +108,7 @@ namespace Showbase
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(HostDesign.Paper);
+            g.Clear(ticketColor);
             int start = Width * 43 / 100;
             if (Photo != null && Width > 0 && Height > 0)
             {
@@ -264,8 +272,8 @@ namespace Showbase
 
     class HostWindow : Form
     {
-        internal static readonly Color Bg = Color.FromArgb(12, 12, 13), Paper = Color.FromArgb(244, 244, 245), Lime = Color.FromArgb(196, 237, 67);
-        internal static readonly Color Side = Color.FromArgb(24, 24, 26), Card = Color.FromArgb(41, 41, 46), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
+        internal static readonly Color Bg = Color.FromArgb(27, 23, 36), Paper = Color.FromArgb(244, 244, 245), Accent = Color.FromArgb(255, 149, 126);
+        internal static readonly Color Side = Color.FromArgb(40, 34, 49), Card = Color.FromArgb(64, 52, 76), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
         readonly WorkspacePanel body = new WorkspacePanel();
         readonly FlowLayoutPanel nav = new FlowLayoutPanel(), shelf = new FlowLayoutPanel();
         readonly Panel rail = new Panel();
@@ -618,7 +626,7 @@ namespace Showbase
                 Width = D(width),
                 Height = D(36),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = primary ? Lime : Card,
+                BackColor = primary ? Accent : Card,
                 ForeColor = primary ? Bg : Ink,
                 Cursor = Cursors.Hand,
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -626,7 +634,7 @@ namespace Showbase
                 UseVisualStyleBackColor = false
             };
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(212, 248, 143) : Color.FromArgb(59, 59, 66);
+            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(255, 180, 158) : Color.FromArgb(59, 59, 66);
             b.Click += delegate
             {
                 try
@@ -776,8 +784,8 @@ namespace Showbase
                     btn.TextAlign = ContentAlignment.MiddleLeft;
                     btn.Padding = new Padding(D(12), 0, 0, 0);
                     btn.Margin = new Padding(0, D(4), 0, 0);
-                    btn.ForeColor = id == (tab == "store" && storeSelection != "" ? storeSelection : Value("gameId")) ? Lime : Ink;
-                    btn.BackColor = btn.ForeColor == Lime ? Card : Side;
+                    btn.ForeColor = id == (tab == "store" && storeSelection != "" ? storeSelection : Value("gameId")) ? Accent : Ink;
+                    btn.BackColor = btn.ForeColor == Accent ? Card : Side;
                     btn.Enabled = id == Value("gameId") || FieldValue(game, "status") == "development" || FieldValue(game, "status") == "soon" || (!busy && !Flag("running"));
                     shelf.Controls.Add(btn);
                 }
@@ -956,7 +964,7 @@ namespace Showbase
             {
                 bool on = (string)item.Tag == tab;
                 ((TileButton)item).Current = on;
-                item.BackColor = on ? HostDesign.Paper : Side;
+                item.BackColor = on ? HostDesign.TabColor(tab) : Side;
                 item.ForeColor = on ? HostDesign.Dark : Ink;
                 item.FlatAppearance.MouseOverBackColor = on ? Color.White : Card;
             }
@@ -1067,7 +1075,7 @@ namespace Showbase
                     Line(Value("summary"), 11, 70, Muted);
                     if (Flag("installed"))
                     {
-                        Line("Установлена версия " + Value("version"), 10, 30, Lime);
+                        Line("Установлена версия " + Value("version"), 10, 30, Accent);
                         Row(Button("В библиотеку", 135, delegate
                         {
                             Jump("library");
@@ -1121,7 +1129,7 @@ namespace Showbase
                 }
                 else
                 {
-                    Line(Flag("online") ? "Участники могут подключиться" : "Доступно локальное управление", 11, 27, Lime, true);
+                    Line(Flag("online") ? "Участники могут подключиться" : "Доступно локальное управление", 11, 27, Accent, true);
                     Line("Код комнаты", 10, 24, Muted, true);
                     Line(showRoomCode ? Value("code") : "•••• ••••", 27, 48, DetailText, true);
                     Row(Button(showRoomCode ? "Скрыть код" : "Показать код", 135, delegate
@@ -1360,7 +1368,7 @@ namespace Showbase
             if (busy && tab != "account" && tab != "streams")
                 Line("Выполняется…", 10, 28, Muted);
             if (notice != "")
-                Line(notice, 10, 48, Lime);
+                Line(notice, 10, 48, Accent);
             body.ResumeLayout(true);
             ResizeContent();
             body.AutoScrollPosition = new Point(0, oldScroll);

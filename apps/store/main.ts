@@ -181,6 +181,7 @@ function route() {
 }
 function header(path: string) {
 	screen = path;
+	main.dataset.page = path.split("/")[0];
 	const navigation = byId("navigation");
 	if (navigation.dataset.path !== path) {
 		const previous = navigation.querySelector("[aria-current]")?.getBoundingClientRect();
@@ -555,7 +556,7 @@ function render() {
 		page = empty(
 			"Страница не найдена",
 			"Проверьте адрес или вернитесь в обзор.",
-			"#home",
+			"/",
 			"Открыть обзор",
 		);
 	if (page) main.innerHTML = page;
@@ -667,7 +668,9 @@ main.addEventListener("click", (e) => {
 	}
 	if (b.dataset.status) {
 		filters.status = b.dataset.status;
-		render();
+		for (const chip of main.querySelectorAll<HTMLButtonElement>("[data-status]"))
+			chip.setAttribute("aria-pressed", String(chip === b));
+		byId("results").innerHTML = results(search.value);
 	}
 	if (b.id === "reset-filter") {
 		filters = { status: "all", category: "all" };
@@ -692,7 +695,7 @@ main.addEventListener("click", (e) => {
 	if (b.id === "logout")
 		void run(async () => {
 			session = await request(sessionData, "logout", {});
-			location.hash = "home";
+			location.assign("/");
 		}, b);
 });
 main.addEventListener("change", (e) => {
@@ -702,7 +705,7 @@ main.addEventListener("change", (e) => {
 	}
 	if (e.target instanceof HTMLSelectElement && e.target.id === "category") {
 		filters.category = e.target.value;
-		render();
+		byId("results").innerHTML = results(search.value);
 	}
 });
 main.addEventListener("submit", (e) => {
@@ -766,7 +769,8 @@ connectionChanged();
 function searchCatalog() {
 	const q = search.value;
 	const hash = `#catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`;
-	history.replaceState(null, "", hash);
+	if (route().path === "catalog") history.replaceState(null, "", hash);
+	else history.pushState(null, "", hash);
 	render();
 	search.focus();
 }
@@ -815,6 +819,7 @@ profile.addEventListener("click", () => {
 		afterLogin = `#${path}`;
 });
 window.addEventListener("hashchange", async () => {
+	if (location.hash === "#home") history.replaceState(history.state, "", location.pathname + location.search);
 	if (["login", "profile"].includes(route().path)) {
 		await twitchConfig;
 	} else authMessage = "";
