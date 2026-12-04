@@ -1,0 +1,19 @@
+{
+  "commit": "75dcca1df8dc923526697917eade896e7da0d605",
+  "version": "0.4.8",
+  "origin": "https://showbase-swart.vercel.app",
+  "browser": "158.0.8127.108",
+  "mobileViewport": "390x844",
+  "pageErrors": [],
+  "accessibility": {
+    "home": [],
+    "catalog": [],
+    "game/lotomal": [],
+    "lobbies": [],
+    "streams": [],
+    "login": [],
+    "developers": [],
+    "profile": [],
+    "library": []
+  }
+}
