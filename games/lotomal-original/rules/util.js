@@ -1,6 +1,7 @@
 'use strict';
 // Shared helpers: card generation, input cleaning, ids. No I/O here.
 const crypto = require('crypto');
+const { PNG } = require('pngjs');
 
 const MAX_AVATAR_CHARS = 120 * 1024; // same cap as the old Cloudflare version
 const DEFAULT_AVATAR = '\u{1F464}';
@@ -32,7 +33,22 @@ function cleanAvatarInput(value) {
   const s = asString(value);
   if (!s) return null;
   if (s.startsWith('/api/avatars/') || /^https?:\/\//i.test(s)) return null;
-  if (s.startsWith('data:')) throw Error('Фотографии отключены в локальной проверке');
+  if (s.startsWith('data:')) {
+    const invalid = (message) => { throw Object.assign(new Error(message), { code: 'invalid_avatar' }); };
+    if (s.length > MAX_AVATAR_CHARS) invalid('Изображение слишком большое. Загрузите фото через обрезку аватара.');
+    // The browser converts every supported source format to a small, non-interlaced PNG.
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(s)) invalid('Загрузите изображение через окно выбора и обрезки фото.');
+    const bytes = Buffer.from(s.slice(s.indexOf(',') + 1), 'base64');
+    if (bytes.length < 33 || !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+      || bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR'
+      || bytes.readUInt32BE(16) < 1 || bytes.readUInt32BE(16) > 512
+      || bytes.readUInt32BE(20) < 1 || bytes.readUInt32BE(20) > 512 || bytes[28] !== 0) {
+      invalid('Некорректное изображение. Загрузите фото через обрезку аватара.');
+    }
+    try { PNG.sync.read(bytes, { checkCRC: true }); }
+    catch (_) { invalid('Изображение повреждено. Выберите другое фото.'); }
+    return s;
+  }
   return s.slice(0, 16); // emoji or short text
 }
 

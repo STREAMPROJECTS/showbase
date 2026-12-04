@@ -177,6 +177,9 @@ const modules = JSON.parse(
 );
 const lab = deployment.scope === "lotomal-lab";
 if (lab) {
+    const png = dep("pngjs");
+    for (const file of ["lib", "package.json", "LICENSE"])
+        copy(join(png, file), join(runtime, "node_modules/pngjs", file));
     const files = JSON.parse(readFileSync("games/lotomal-original/files.json", "utf8"));
     for (const [name, expected] of Object.entries(files)) {
         const file = join("games/lotomal-original", name);

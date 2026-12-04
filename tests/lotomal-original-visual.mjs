@@ -103,8 +103,22 @@ async function capture(browser, getStart, isReference) {
 			}, undefined, { timeout: 15000 });
 			async function shot(name) {
 				await page.evaluate(async () => {
+					const backgrounds = new Set();
+					for (const element of document.querySelectorAll("body, body *")) {
+						if (!element.getClientRects().length) continue;
+						for (const pseudo of [null, "::before", "::after"]) {
+							const style = getComputedStyle(element, pseudo);
+							for (const match of style.backgroundImage.matchAll(/url\("([^"]+)"\)/g)) backgrounds.add(match[1]);
+						}
+					}
+					await Promise.all([...backgrounds].map(src => {
+						const image = new Image();
+						image.src = src;
+						return image.decode();
+					}));
 					await document.fonts.ready;
 					await Promise.all([...document.images].filter(image => image.currentSrc).map(image => image.decode().catch(() => {})));
+					await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
 				});
 				const file = name + "-" + viewport.width;
 				const frame = await page.screenshot({ animations: "disabled", caret: "hide" });
@@ -143,6 +157,22 @@ async function capture(browser, getStart, isReference) {
 				await page.waitForFunction(t => document.documentElement.dataset.theme === t, theme);
 				if (theme !== "paper") await shot("menu-" + theme);
 			}
+			// Use the real profile picker and its crop control, without personal photos.
+			await page.getByRole("button", { name: "Профиль", exact: true }).click();
+			const stamp = new PNG({ width: 48, height: 48 });
+			stamp.data.fill(255);
+			await page.locator('#markStylePicker input[type="file"]').first().setInputFiles({
+				name: "showbase-test.png", mimeType: "image/png", buffer: PNG.sync.write(stamp),
+			});
+			await page.locator("#cropModal.show").getByRole("button", { name: "Применить" }).click();
+			const selectedStamp = page.locator('#markStylePicker button.active[title="showbase-test"] img');
+			await selectedStamp.waitFor();
+			assert.equal(await selectedStamp.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 128);
+			await page.reload();
+			await page.getByRole("button", { name: "Профиль", exact: true }).click();
+			await selectedStamp.waitFor();
+			await page.getByRole("button", { name: "Удалить отметку" }).click();
+			await selectedStamp.waitFor({ state: "detached" });
 			assert.deepEqual(errors, [], "Browser script errors");
 		} finally {
 			await context.close();

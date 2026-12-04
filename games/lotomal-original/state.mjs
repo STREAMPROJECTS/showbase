@@ -136,6 +136,9 @@ export function originalState(file) {
 	function action(role, payload, session) {
 		if (!payload || typeof payload !== "object" || Array.isArray(payload))
 			return fail("Неверная команда");
+		// The local Host provides its own role identities. Personal Twitch photos belong to the account integration.
+		if (typeof payload.avatar === "string" && payload.avatar.startsWith("data:"))
+			return fail("Фото профиля задаётся аккаунтом Twitch");
 		const name = payload.action;
 		const actor = role === "operator" ? ids.owner : ids[role];
 		const current = lobby();

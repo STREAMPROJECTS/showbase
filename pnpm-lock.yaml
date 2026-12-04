@@ -11,6 +11,9 @@ importers:
       node-datachannel:
         specifier: 0.33.7
         version: 0.33.7
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
       ws:
         specifier: 8.23.1
         version: 8.23.1
@@ -473,6 +476,10 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  pngjs@7.0.0:
+    resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
+    engines: {node: '>=14.19.0'}
+
   postcss@8.5.34:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
     engines: {node: ^10 || ^12 || >=14}
@@ -908,6 +915,8 @@ snapshots:
   picomatch@4.0.7: {}
 
   playwright-core@1.58.2: {}
+
+  pngjs@7.0.0: {}
 
   postcss@8.5.34:
     dependencies:
