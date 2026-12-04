@@ -7,7 +7,13 @@ import { DatabaseSync } from "node:sqlite";
 import { deserialize } from "node:v8";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
-import { openOriginalLab } from "../games/lotomal-original/host.mjs";
+import { pathToFileURL } from "node:url";
+const runtime = process.env.SHOWBASE_ORIGINAL_TEST_RUNTIME;
+const { openOriginalLab } = await import(
+	runtime
+		? pathToFileURL(join(runtime, "lotomal-original/host.mjs")).href
+		: "../games/lotomal-original/host.mjs"
+);
 
 test("unused seat expires on real time; reopened owner and active seat survive", {
 	timeout: 150000,
@@ -107,6 +113,49 @@ test("unused seat expires on real time; reopened owner and active seat survive",
 		assert.equal((await latest.action("list_lobbies")).length, 0);
 	} finally {
 		db.close();
+		await host.close();
+	}
+});
+
+test("maximum lobby issues a distinct invitation for each of its 999 guest seats", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "showbase-original-maximum-"));
+	const host = openOriginalLab(directory);
+	try {
+		const owner = new URL(await host.launch("owner"));
+		const headers = {
+			Origin: owner.origin,
+			Authorization:
+				"Bearer " + new URLSearchParams(owner.hash.slice(1)).get("launch"),
+		};
+		const entry = await fetch(owner.origin + "/api/launch", {
+			method: "POST",
+			headers,
+		});
+		headers.Authorization = "Bearer " + (await entry.json()).session;
+		const created = await fetch(owner.origin + "/api/loto", {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				action: "create_lobby",
+				maxPlayers: 1000,
+				commandId: randomUUID(),
+			}),
+		});
+		assert.equal((await created.json()).lobby.maxPlayers, 1000);
+		const origins = new Set(),
+			slots = new Set(),
+			grants = new Set();
+		for (let seat = 1; seat < 1000; seat++) {
+			const url = new URL(await host.launch("next-player"));
+			origins.add(url.origin);
+			slots.add(url.searchParams.get("seat"));
+			grants.add(url.hash);
+		}
+		assert.equal(origins.size, 999);
+		assert.equal(slots.size, 999);
+		assert.equal(grants.size, 999);
+		await assert.rejects(host.launch("next-player"));
+	} finally {
 		await host.close();
 	}
 });
