@@ -471,6 +471,7 @@ async function start(recover) {
 		throw e;
 	}
 }
+let originalLab;
 async function action(m) {
 	if (!m || typeof m.cmd !== "string") throw Error("Некорректная команда");
 	if (fieldPilot && ((m.cmd === "select" && m.value !== "lotomal") ||
@@ -480,6 +481,13 @@ async function action(m) {
 		m.cmd === "storage"))
 		throw Error("Закрытый пилот Lotomal использует только ролевые приглашения и защищённый WSS");
 	switch (m.cmd) {
+        case "original-lotomal": {
+            if (deployment.scope !== "lotomal-lab") throw Error("Нужна локальная сборка Lotomal");
+            const { openOriginalLab } = await import("./lotomal-original/host.mjs");
+            originalLab ??= openOriginalLab(join(profile, "original-lotomal"));
+            emit({ type: "link", open: m.open === true, url: await originalLab.launch(m.role) });
+            break;
+        }
 		case "select": {
 			mayChange();
 			const pick = catalog.find((entry) => entry.id === m.value);
@@ -613,6 +621,7 @@ async function action(m) {
 			break;
 		}
 		case "quit":
+            await originalLab?.close();
 			shutting = true;
 			await stop();
 			await stopChild(localSite);
@@ -713,7 +722,8 @@ input.on("close", () => {
 	shutting = true;
 	queue
 		.finally(() => stop())
-		.finally(() => stopChild(localSite))
+		.finally(() => originalLab?.close())
+        .finally(() => stopChild(localSite))
 		.finally(() => process.exit(0));
 });
 unpublish();

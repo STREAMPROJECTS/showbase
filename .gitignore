@@ -25,3 +25,4 @@ artifacts/releases/
 artifacts/field/
 artifacts/*.showbase
 artifacts/build-manifest.json
+artifacts/original-host-test/

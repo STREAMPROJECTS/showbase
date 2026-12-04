@@ -1,1 +1,77 @@
-{"files":{"includes":["apps/**","api/**","deploy/cloudflare/worker.mjs","games/**","packages/**","scripts/**","tests/**"]},"linter":{"enabled":true,"rules":{"recommended":true}}}
+{
+  "files": {
+    "includes": [
+      "apps/**",
+      "api/**",
+      "deploy/cloudflare/worker.mjs",
+      "games/**",
+      "packages/**",
+      "scripts/**",
+      "tests/**"
+    ]
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "games/lotomal-original/public/themes.css",
+        "games/lotomal-original/public/pregame.css"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          },
+          "complexity": {
+            "noImportantStyles": "off"
+          },
+          "correctness": {
+            "noInvalidGridAreas": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "games/lotomal-original/public/index.html",
+        "games/lotomal-original/public/overlay.html"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "games/lotomal-original/rules/game.js"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useOptionalChain": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "games/lotomal-original/public/draw-audio.js"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noRedundantUseStrict": "off"
+          }
+        }
+      }
+    }
+  ]
+}

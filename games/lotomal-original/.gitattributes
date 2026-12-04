@@ -1,0 +1,3 @@
+# These files are checked against the original byte stream on every platform.
+* -text whitespace=trailing-space,space-before-tab,cr-at-eol
+public/*-OFL.txt whitespace=-blank-at-eol,cr-at-eol

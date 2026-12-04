@@ -1,0 +1,327 @@
+/* Shared player palette, from the menu to the last draw. */
+:root {
+  --room-art:url("/lotomal/entry-sticker.webp");
+  --room-pop:#d9bdff;
+  --room-pair:#ffe1ac;
+  --room-color:#352348;
+  --room-tint:#302339;
+  --room-bg:#151318;
+  --room-panel:#201d25;
+  --room-soft:#2b2730;
+  --room-line:#443d49;
+  --room-ink:#faf7fc;
+  --room-muted:#c0b7c5;
+}
+:root[data-theme="broadcast"] {
+  --room-art:url("/lotomal/sticker-broadcast.webp");--room-pop:#d8f581;--room-pair:#dcc7ff;--room-color:#25301b;--room-tint:#30253d;--room-bg:#15131b;
+}
+:root[data-theme="spruce"] {
+  --room-art:url("/lotomal/sticker-spruce.webp");--room-pop:#a7e4c1;--room-pair:#ffe0ac;--room-color:#173c31;--room-tint:#1b3730;--room-bg:#111b18;--room-panel:#1a2823;--room-soft:#25372f;--room-line:#40544a;
+}
+:root[data-theme="midnight"] {
+  --room-art:url("/lotomal/sticker-midnight.webp");--room-pop:#a5dafa;--room-pair:#d2c6ff;--room-color:#192c4a;--room-tint:#222e49;--room-bg:#121724;--room-panel:#1d2333;--room-soft:#293245;--room-line:#404b62;
+}
+:root[data-mode="light"] {
+  --room-bg:#f6f5f7;--room-panel:#fff;--room-soft:#efedf0;--room-line:#d8d4db;--room-ink:#242028;--room-muted:#625c68;--room-tint:color-mix(in srgb,var(--room-pop) 28%,#fafafa);
+}
+:is(.player-page,.host-page,.db-page,.appearance-page) {background:var(--room-bg)}
+.player-page:has(:is(#mainMenu,#gameScreen).active) {
+  background:radial-gradient(ellipse at 73% 40%,var(--room-tint),transparent 80%) var(--room-bg);
+}
+:is(.player-page,.host-page,.db-page,.appearance-page) {
+  --bg:var(--room-bg);--display:var(--ui);
+  --ink:var(--room-ink);--muted:var(--room-muted);--surface:var(--room-panel);--soft:var(--room-soft);--line:var(--room-line);
+  --accent:var(--room-pop);--on-accent:var(--room-color);
+  color:var(--ink);
+}
+.pregame :is(h1,h2,p) {margin:0}
+.pre-sticker {background:var(--room-art) center/contain no-repeat;pointer-events:none}
+.player-page #mainMenu .menu-shell {max-width:1180px;width:calc(100% - clamp(32px,8vw,128px));margin:auto;padding-bottom:clamp(16px,5vh,54px);min-height:100svh}
+.pregame .menu-head {border:0}
+.pregame .menu-head nav button {color:var(--ink)}
+.pregame .menu-stage {
+  min-height:300px;flex:1;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,.93fr);
+  gap:4%;border:0;border-radius:0;background:transparent;overflow:visible;color:var(--ink);
+}
+.pregame .menu-play {grid-column:1;grid-row:1;align-self:center;padding:clamp(22px,4vw,62px) 0;min-width:0}
+.pregame .menu-play h2 {font:920 clamp(50px,6.8vw,100px)/.92 var(--ui);letter-spacing:-.06em;margin:0 0 clamp(18px,3.2vh,32px)}
+.pregame .menu-illustration {grid-area:1/2;justify-self:center;width:94%;height:clamp(190px,40vh,400px);transform:rotate(-4deg)}
+.pregame .code-entry label {color:var(--muted);font-weight:550}
+.pregame .code-entry>div {width:min(100%,390px);background:var(--surface);border:1px solid var(--line);padding:5px;border-radius:999px}
+.pregame .code-entry>div:focus-within {border-color:var(--room-pop);outline:0;box-shadow:0 0 0 2px var(--room-pop)}
+.pregame .code-entry button:focus-visible {outline:2px solid var(--room-color);outline-offset:-5px}
+.menu-notice {min-height:1.4em;margin-top:6px;color:var(--muted);font:540 14px/1.4 var(--ui);overflow-wrap:anywhere}
+.pregame .code-entry input {color:var(--ink);padding-left:16px}
+.pregame .code-entry input::placeholder {color:var(--muted)}
+.pregame .code-entry button {background:var(--room-pop);color:var(--room-color);border:0;border-radius:999px;padding-inline:22px}
+.pregame .menu-actions {gap:14px;margin-top:12px}
+.pregame .menu-ticket {
+  color:var(--room-color);background:var(--room-pair);border:0;border-radius:23px;
+  min-height:clamp(84px,12vh,124px);padding:18px clamp(16px,2.6vw,35px);
+  font:790 clamp(20px,2.3vw,33px)/1.1 var(--ui);letter-spacing:-.04em;
+  box-shadow:inset 0 -4px 0 #17131c22;transition:transform .14s;
+}
+.pregame .menu-ticket.primary-ticket {background:var(--room-pop)}
+.pregame .menu-ticket:hover {transform:translateY(-2px)}
+.pregame .menu-ticket .action-icon {background:#ffffff64;color:var(--room-color);width:43px;height:43px}
+.player-page .screen.pregame.active:not(#mainMenu):not(#gameScreen) {
+  display:block;max-width:1160px;width:100%;margin:auto;min-height:100svh;padding:clamp(18px,4vw,56px) clamp(16px,4vw,56px);
+}
+.pre-header,.pre-panel-head {display:flex;align-items:center;gap:14px}
+.pre-header {margin-bottom:clamp(18px,3.3vh,36px)}
+.pre-header .back-btn {flex-shrink:0}
+.pre-header h1 {font:880 clamp(32px,4.2vw,62px)/1.03 var(--ui);letter-spacing:-.056em;overflow-wrap:anywhere;min-width:0}
+.pre-panel-head {justify-content:space-between;margin-bottom:18px}
+.pregame .pre-panel,.pregame .invite-card {
+  min-width:0;padding:clamp(18px,2.5vw,32px);border:1px solid var(--line);border-radius:24px;background:var(--surface);
+}
+.pregame h2:not(.menu-play h2) {font:790 clamp(21px,2vw,29px)/1.2 var(--ui);letter-spacing:-.04em}
+.browse-layout,.create-layout,.waiting-layout {display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:18px;align-items:start}
+.pregame .join-panel,.pregame .create-form {display:grid;gap:19px}
+.join-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.join-heading .pre-sticker {width:88px;height:62px;transform:rotate(5deg)}
+.pregame .pre-field {display:grid;gap:6px;min-width:0}
+.pregame .pre-field label {font:610 15px/1.3 var(--ui)}
+.pre-field small {font:460 13px var(--ui);color:var(--muted);margin-left:4px}
+.pregame .pre-field input {width:100%;margin:0;min-width:0;background:var(--soft);border:1px solid var(--line);border-radius:13px;color:var(--ink);min-height:48px}
+.pregame .pre-field input::placeholder {color:var(--muted)}
+.pregame .pre-field input:focus-visible {outline:2px solid var(--ink);outline-offset:2px}
+.pregame .code-field {font-weight:710;letter-spacing:.14em;text-transform:uppercase}
+.pregame .btn-primary {margin:0;min-height:48px;font-weight:730;background:var(--room-pop);color:var(--room-color);box-shadow:inset 0 -3px 0 #24152c26}
+.pregame .pre-icon-btn {width:44px;height:44px;flex:none;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:50%}
+.pregame .lobbies-list {display:grid;gap:8px;max-height:min(56vh,520px);overflow-y:auto}
+.pregame .lobby-row {margin:0;border:0;border-radius:14px;min-width:0;gap:12px}
+.pregame .lobby-row-left {min-width:0}
+.pregame .lobby-row-name {overflow-wrap:anywhere}
+.pregame .lobby-row-num {display:none}
+.pregame .lobby-join-btn-sm {min-width:44px}
+.pregame .lobby-empty {display:grid;justify-items:center;align-content:center;gap:12px;min-height:210px;padding:12px;text-align:center;color:var(--muted)}
+.empty-art {width:100px;height:84px;background:url("/lotomal/sticker-tickets.webp") center/contain no-repeat;transform:rotate(-6deg)}
+.empty-create,.exit-room,.invite-copy {border-radius:999px;font:610 14px var(--ui);min-height:42px;padding:8px 16px}
+.empty-create,.exit-room {background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.pregame .create-layout {padding:8px;align-items:stretch;overflow:hidden}
+.pre-art-card,.pregame .invite-card {background:radial-gradient(circle,#ffffff20 1px,transparent 1.5px) 0 0/19px 19px,var(--room-tint)}
+.pre-art-card {border-radius:18px;display:grid;place-items:center;padding:24px;min-height:220px}
+.pre-art-card .pre-sticker {width:min(94%,310px);aspect-ratio:1;transform:rotate(-5deg)}
+.pregame .create-form {padding:clamp(16px,2.3vw,30px)}
+.waiting-layout {grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+.wait-room-main {display:grid;min-width:0;gap:14px}
+.pregame .invite-card {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(64px,28%);gap:8px}
+.invite-main {min-width:0}
+.invite-label {color:var(--muted);font:570 14px var(--ui)}
+.invite-code {font:860 clamp(29px,4vw,58px)/1.2 var(--ui);letter-spacing:.055em;margin:4px 0 12px}
+.invite-copy {background:var(--room-pair);color:var(--room-color);border:0;max-width:100%}
+.invite-sticker {aspect-ratio:1;transform:rotate(5deg)}
+.pregame #adminControls>button {width:100%}
+.host-tools {margin-top:8px}
+.host-tools summary {width:fit-content;cursor:pointer;color:var(--muted);font:550 14px var(--ui);padding:10px 2px}
+.host-tools #creatorButtons {display:flex;gap:8px}
+.pregame #playerWaiting {padding:12px 18px;background:var(--soft);border-radius:16px;color:var(--ink)}
+.pregame #lobbyPlayerCount {background:var(--soft);border-radius:999px;padding:5px 10px;font:620 14px var(--ui);white-space:nowrap}
+.pregame #playersContainer {max-height:32vh;overflow:auto}
+.pregame .player-item {padding:10px;margin-bottom:6px}
+.pregame .player-item:last-child {margin-bottom:0}
+.pregame .exit-room {justify-self:start}
+#lobbyWaitScreen .chat-card {min-width:0;border-radius:24px;margin:0;padding:clamp(16px,2vw,26px)}
+#lobbyWaitScreen .chat-box {height:clamp(185px,39vh,410px);overflow:auto}
+
+/* Ticket stock picks up both inks used on the two main menu buttons. */
+#gameScreen {
+  --stock:color-mix(in srgb,var(--room-pop) 66%,white);
+  --tile:color-mix(in srgb,var(--room-pair) 27%,white);
+  --tile-ink:var(--room-color);
+  --blank:color-mix(in srgb,var(--stock) 84%,var(--room-color));
+  --grid:color-mix(in srgb,var(--stock) 73%,var(--room-color));
+}
+#gameScreen .header-title {margin:0;color:var(--ink);font:880 clamp(22px,3vw,46px)/1.04 var(--ui);letter-spacing:-.055em}
+#gameScreen .back-btn {color:var(--ink)}
+#gameScreen :is(.drawn-numbers,.leaderboard-panel,.chat-card) {border-radius:clamp(16px,2vw,24px)}
+#gameScreen .drawn-numbers {
+  background:radial-gradient(circle,color-mix(in srgb,var(--ink) 9%,transparent) 1px,transparent 1.3px) 0 0/19px 19px,var(--room-tint);
+}
+#gameScreen .current-draw strong {background:var(--room-pair);color:var(--room-color);font-weight:820;box-shadow:inset 0 -3px 0 #20172520}
+#gameScreen :is(.leaderboard-title,.chat-title) {font-weight:790;letter-spacing:-.04em}
+#gameScreen #leaderboardTotal,#gameScreen .chat-clear-btn,#gameScreen .game-tabs,#gameScreen .game-tabs button {border-radius:999px}
+#gameScreen .chat-send {font-weight:730;box-shadow:inset 0 -3px 0 #24152c26}
+#gameScreen .chat-nick {color:color-mix(in srgb,var(--ink) 65%,var(--accent))}
+#gameScreen .card-wrapper {
+  border:1px solid var(--grid);border-radius:clamp(16px,2vw,24px);background:var(--stock);color:var(--tile-ink);
+}
+#gameScreen .ticket-heading {align-items:center;align-self:stretch}
+#gameScreen .ticket-heading strong {font-family:var(--ui);font-weight:900}
+#gameScreen .ticket-heading strong::before {content:none}
+.ticket-sticker {align-self:stretch;width:clamp(40px,7vw,85px);background:var(--room-art) center/contain no-repeat;pointer-events:none}
+#gameScreen .loto-card {
+  gap:clamp(2px,.4vw,6px);padding:0;background:transparent;overflow:visible;
+}
+#gameScreen .loto-card .cell {
+  border:0;border-radius:clamp(5px,.8vw,12px);font-weight:760;letter-spacing:-.045em;
+}
+#gameScreen .cell.empty {background:repeating-linear-gradient(135deg,transparent 0 6px,#ffffff30 6px 7px),var(--blank)}
+#gameScreen .game-stats {font-weight:630}
+@media(max-width:760px) {
+  #mainMenu {min-height:100svh;animation:none}
+  .player-page #mainMenu .menu-shell {padding-bottom:max(16px,env(safe-area-inset-bottom))}
+  .pregame .menu-stage {display:flex;flex:none;flex-direction:column;gap:10px;min-height:0;margin-top:auto;padding:8px 0 0}
+  .pregame .menu-illustration {width:min(72%,280px);height:clamp(104px,24svh,205px)}
+  .pregame .menu-play {padding:0;align-self:center;width:min(100%,390px)}
+  .menu-notice:empty {min-height:0;margin:0}
+  .pregame .menu-play h2 {font-size:clamp(37px,8.6vw,58px);text-align:center;line-height:1.04;margin-bottom:14px}
+  .pregame .menu-play h2 br {display:none}
+  .pregame .code-entry>div {width:100%}
+  .pregame .menu-actions {width:min(100%,390px);gap:8px;margin:16px auto auto}
+  .pregame .menu-ticket {min-height:66px;padding:12px 15px;border-radius:16px;font-size:20px}
+  .pregame .menu-ticket .action-icon {width:35px;height:35px}
+  .browse-layout,.create-layout,.waiting-layout {grid-template-columns:minmax(0,1fr);gap:12px}
+  .pregame .pre-panel,.pregame .invite-card,#lobbyWaitScreen .chat-card {border-radius:18px}
+  .pregame .create-layout {padding:0}
+  .pre-art-card {display:block;min-height:0;height:clamp(84px,17svh,145px);padding:8px;border-radius:16px 16px 0 0;overflow:hidden}
+  .pre-art-card .pre-sticker {width:100%;height:100%;aspect-ratio:auto;transform:none}
+  .join-heading .pre-sticker {width:65px;height:46px}
+  .pregame .create-form {padding:6px 18px 20px;gap:14px}
+  .pregame .lobby-empty {min-height:140px}
+  .pregame .invite-code {font-size:clamp(28px,8.2vw,48px)}
+  .pregame .invite-copy {font-size:13px;padding:8px 11px}
+}
+@media(max-height:480px) and (orientation:landscape) {
+  #mainMenu {min-height:100svh;animation:none}
+  .pregame .menu-head {min-height:54px}
+  .pregame .menu-stage {display:grid;flex:none;grid-template-columns:1fr 1fr;margin-top:auto;padding:8px 0 0;min-height:0}
+  .menu-notice:empty {min-height:0;margin:0}
+  .pregame .menu-play {padding:4px 0}
+  .pregame .menu-play h2 {font-size:34px;margin:0 0 6px}
+  .pregame .menu-illustration {height:29svh;margin:auto}
+  .pregame .menu-actions {width:100%;grid-template-columns:1fr 1fr;margin:12px auto auto}
+}
+
+
+/* Geometry, stock and printing patterns follow the selected design on every surface. */
+:root {
+  --frame:20px;
+  --motif:repeating-linear-gradient(0deg,transparent 0 7px,#9f75a115 7px 8px);
+  --panel-rim:1px solid;
+}
+:root[data-theme="broadcast"] {
+  --frame:4px 17px 4px 17px;
+  --motif:repeating-linear-gradient(120deg,transparent 0 13px,#a081c21b 13px 16px);
+  --panel-rim:2px solid;
+}
+:root[data-theme="spruce"] {
+  --frame:26px 8px;
+  --motif:repeating-conic-gradient(from 45deg at 50% 0%,transparent 0 80deg,#92bda51b 80deg 90deg,transparent 90deg 180deg) 0 0/24px 16px;
+  --panel-rim:3px double;
+}
+:root[data-theme="midnight"] {
+  --frame:30px;
+  --motif:radial-gradient(circle at 10px 11px,#93b5e84a 1.2px,transparent 1.8px) 0 0/57px 39px,
+         radial-gradient(circle at 19px 7px,#ae9dd856 1px,transparent 1.6px) 0 0/33px 47px;
+}
+:is(.pregame,.host-page,.player-page) :is(.pre-panel,.invite-card,.profile-card,.modal-content,.panel),
+#gameScreen :is(.card-wrapper,.leaderboard-panel,.chat-card,.drawn-numbers),
+#lobbyWaitScreen .chat-card,.pregame .menu-ticket,.db-page .stat-card,.appearance-shell form {
+  border-radius:var(--frame);
+}
+:is(.host-page,.pregame) :is(.panel,.invite-card,.pre-panel),.player-page .profile-card {border:var(--panel-rim) var(--line)}
+.pregame :is(.pre-art-card,.invite-card),#gameScreen .drawn-numbers {
+  background:var(--motif),var(--room-tint);
+}
+#gameScreen .cell {container-type:size}
+#gameScreen .cell img.mark-icon {
+  width:86cqmin;height:86cqmin;border-radius:50%;object-fit:contain;
+}
+#gameScreen .cell img.photo-mark {object-fit:cover}
+#unlockDrawSound {
+  margin-left:auto;padding:4px 8px;color:var(--on-accent);background:var(--accent);
+  border:0;border-radius:99px;font:650 12px var(--ui)
+}
+#unlockDrawSound[hidden] {display:none}
+[data-theme="paper"] #gameScreen .card-wrapper {outline:1px dashed var(--grid);outline-offset:-6px}
+[data-theme="broadcast"] #gameScreen .card-wrapper {border-left:6px solid var(--room-pop)}
+[data-theme="broadcast"] #gameScreen .loto-card .cell {border-radius:2px 9px;font-variant-numeric:tabular-nums}
+[data-theme="broadcast"] #gameScreen .ticket-heading strong {letter-spacing:.015em;text-transform:uppercase}
+[data-theme="spruce"] #gameScreen .card-wrapper {border:4px double var(--grid)}
+[data-theme="spruce"] #gameScreen .cell.empty {background:var(--motif),var(--blank)}
+[data-theme="midnight"] #gameScreen .card-wrapper {background:var(--motif),var(--stock)}
+[data-theme="midnight"] #gameScreen .loto-card .cell {border-radius:999px}
+[data-theme="midnight"] #gameScreen .cell.empty {background:var(--motif),var(--blank)}
+[data-theme="broadcast"] .menu-ticket .action-icon {border-radius:4px}
+[data-theme="spruce"] .menu-ticket .action-icon {border-radius:12px 3px}
+@media(min-width:761px) {
+  [data-theme="broadcast"] .menu-illustration {grid-column:1;transform:rotate(4deg)}
+  [data-theme="broadcast"] .menu-play {grid-column:2;justify-self:center}
+}
+[data-theme="broadcast"] .entry-sticker {content:url("/lotomal/sticker-broadcast.webp")}
+[data-theme="spruce"] .entry-sticker {content:url("/lotomal/sticker-spruce.webp")}
+[data-theme="midnight"] .entry-sticker {content:url("/lotomal/sticker-midnight.webp")}
+.login-page .login-layout::before {background:var(--motif)}
+.login-page .login-layout .twitch-button {background:var(--room-pop);color:var(--room-color);box-shadow:0 4px 0 color-mix(in srgb,var(--room-pop) 55%,#23152e)}
+.host-page,.db-page,.appearance-page {background:radial-gradient(ellipse at 80% 0%,var(--room-tint),transparent 68%) var(--bg)}
+.host-page .header {align-items:center;gap:12px;flex-wrap:wrap}
+.host-page .logo {font:900 clamp(28px,3vw,42px)/1 var(--ui);letter-spacing:-.055em}
+.host-page .subtitle {color:var(--muted)}
+.host-page .section-title {display:block;color:var(--ink);font:780 18px/1.25 var(--ui);letter-spacing:-.03em}
+.host-page .panel {min-width:0}
+.host-page .last-number {display:grid;place-items:center;background:var(--motif),var(--room-tint);border-radius:var(--frame);padding:12px}
+.host-page #lastNumber {width:76px;height:76px;background:var(--room-pair);color:var(--room-color);border:0;border-radius:50%;box-shadow:inset 0 -4px 0 #24172d23;font:840 36px/1 var(--ui)}
+.host-page .input-section {display:grid;grid-template-columns:minmax(88px,1fr) auto;gap:8px;margin:0}
+.host-page .number-input {width:100%;min-width:0;background:var(--soft);color:var(--ink);padding:10px 12px;min-height:44px}
+.host-page .number-input:focus-visible {outline:2px solid var(--ink);outline-offset:2px}
+.host-page .btn {border-radius:999px;min-height:44px;padding:10px 18px}
+.host-page .btn-clear {margin-top:12px}
+.host-page .numbers-grid {margin:0}
+.host-page .grid-number {padding:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.host-page .grid-number.drawn {color:var(--on-accent)}
+.host-page .drawn-list {min-height:52px;background:var(--soft);padding:10px;align-content:start}
+.host-page .drawn-barrel {border:0;padding:0}
+.host-page .host-summary {padding:0;border:0;background:none}
+.host-page .stats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;background:none;border:0}
+.host-page .stats .stat-item {padding:12px;background:var(--surface);border:var(--panel-rim) var(--line);border-radius:var(--frame)}
+.host-page .stats .stat-label {color:var(--muted)}
+.host-page .stats .stat-value {color:var(--ink);font:820 32px/1.2 var(--ui);font-variant-numeric:tabular-nums}
+.host-page .player-progress-name {overflow-wrap:anywhere}
+.host-page .grid-number:hover {transform:none;box-shadow:inset 0 0 0 2px currentColor}
+.db-page :is(.login-box,.stat-card,th,.search-bar) {border-color:var(--line)}
+.db-page :is(.player-tag,tr:hover td) {background:var(--soft);color:var(--ink)}
+.db-page .empty,.db-page .login-box p {color:var(--muted)}
+.db-page .tab.active,.db-page .tab.active:hover {background:var(--accent);color:var(--on-accent)}
+.db-page .tabs {flex-wrap:wrap}
+.appearance-shell #choices button {border-radius:var(--frame)}
+#choices .theme-thumb {background-size:auto 88%;background-position:center;background-repeat:no-repeat}
+#choices [data-theme="paper"] .theme-thumb {background-image:url("/lotomal/entry-sticker.webp");background-color:#302339}
+#choices [data-theme="broadcast"] .theme-thumb {background-image:url("/lotomal/sticker-broadcast.webp");background-color:#30253d}
+#choices [data-theme="spruce"] .theme-thumb {background-image:url("/lotomal/sticker-spruce.webp");background-color:#1b3730}
+#choices [data-theme="midnight"] .theme-thumb {background-image:url("/lotomal/sticker-midnight.webp");background-color:#222e49}
+.overlay-page {width:100%;height:100dvh;min-height:0}
+.overlay-page :is(.counter-text,.last-label) {color:var(--room-pop);text-shadow:0 1px 4px #171219}
+.overlay-page .divider {background:linear-gradient(90deg,transparent,var(--room-pop),transparent)}
+.overlay-page.theme-framed .panel {border-color:var(--room-pop);border-radius:var(--frame)}
+.overlay-page:not(.theme-relay) :is(.barrel,.last-barrel) {font-family:var(--ui);font-weight:850}
+@media(max-width:460px) {
+  .overlay-page .panel,.overlay-page.theme-relay .panel {inset:6px auto auto 6px;width:calc(100% - 12px);padding:8px}
+  .overlay-page .barrels-grid,.overlay-page.theme-relay .barrels-grid {width:100%;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}
+  .overlay-page .barrel,.overlay-page.theme-relay .barrel {width:100%;height:auto;aspect-ratio:1}
+}
+
+.player-page .header .back-btn,.host-page .number-input::placeholder {color:var(--ink)}
+.player-page :is(#profileScreen,#settingsScreen,#adminPanelScreen) .header-title {font:850 clamp(25px,3vw,40px)/1.1 var(--ui);letter-spacing:-.045em}
+.player-page #profileScreen .twitch-profile {background:var(--motif),var(--room-tint);border-radius:var(--frame);padding:14px}
+.player-page :is(.stat-card,.settings-item) {border-radius:var(--frame)}
+.host-page .grid-number {border-radius:min(10px,1.8vw)}
+[data-theme="spruce"] .host-page .grid-number {border-radius:12px 4px}
+[data-theme="broadcast"] .host-page .grid-number {border-radius:3px}
+[data-theme="midnight"] .host-page .grid-number {border-radius:50%}
+[data-theme="paper"] .overlay-page.theme-clean :is(.last-barrel,.barrel) {border:2px solid #f9e6a3}
+[data-theme="broadcast"] .overlay-page.theme-clean :is(.last-barrel,.barrel) {background:linear-gradient(155deg,#e9fbad 40%,#bcda72 40%);color:#18220e}
+[data-theme="spruce"] .overlay-page.theme-clean :is(.last-barrel,.barrel) {border:3px double #604526;background:linear-gradient(135deg,#fbe3b1,#dfbd87);color:#3e2e1b}
+[data-theme="midnight"] .overlay-page.theme-clean :is(.last-barrel,.barrel) {background:radial-gradient(circle at 30% 24%,#eef9ff,#9bd3f7 64%,#7576bc);color:#202645}
+[data-mode="light"] .player-page :is(.chat-nick,.drawn-numbers-title,.settings-label) {color:var(--ink)}
+
+@media(max-width:500px) {
+  .host-page .container {display:flex;flex-direction:column;gap:12px}
+  .host-page .container>.header {order:-3;margin:0;padding-bottom:4px}
+  .host-page .container>.panel {margin:0}
+  .host-page .container>.panel:nth-child(2) {order:-2}
+  .host-page .container>.host-summary {order:-1}
+  .host-page .numbers-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  .host-page .grid-number {aspect-ratio:auto;min-height:44px}
+}

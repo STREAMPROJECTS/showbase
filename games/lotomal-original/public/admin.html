@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="paper">
+<head>
+  <script src="/lotomal/local-session.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Лото - Админ панель</title>
+  <link rel="icon" type="image/svg+xml" href="/lotomal/lotomal-mark.svg">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #0f0f1e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .logo {
+            font-size: 42px;
+            font-weight: 900;
+            color: #FFD700;
+            text-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+            letter-spacing: 4px;
+            margin-bottom: 5px;
+        }
+
+        .subtitle {
+            color: rgba(255, 215, 0, 0.7);
+            font-size: 18px;
+            letter-spacing: 2px;
+        }
+
+        .panel {
+            background: linear-gradient(145deg, #2a2a3e 0%, #1f1f2e 100%);
+            border: 3px solid #FFD700;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            margin-bottom: 20px;
+        }
+
+        .section-title {
+            color: #FFD700;
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+
+        /* Ввод числа */
+        .input-section {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+            align-items: center;
+        }
+
+        .number-input {
+            flex: 1;
+            padding: 15px 20px;
+            font-size: 24px;
+            font-weight: 700;
+            text-align: center;
+            border: 3px solid #FFD700;
+            border-radius: 12px;
+            background: rgba(255, 215, 0, 0.1);
+            color: #FFD700;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+
+        .number-input:focus {
+            background: rgba(255, 215, 0, 0.2);
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.3);
+        }
+
+        .btn {
+            padding: 15px 30px;
+            border: none;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn-add {
+            background: linear-gradient(145deg, #FFD700 0%, #DAA520 100%);
+            color: #000;
+            box-shadow: 0 4px 15px rgba(255, 215, 0, 0.4);
+        }
+
+        .btn-add:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 215, 0, 0.6);
+        }
+
+        .btn-add:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-clear {
+            background: linear-gradient(145deg, #ff6b6b 0%, #ee5a6f 100%);
+            color: #fff;
+            box-shadow: 0 4px 15px rgba(255, 107, 107, 0.4);
+        }
+
+        .btn-clear:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 107, 107, 0.6);
+        }
+
+        /* Сетка всех чисел 1-90 */
+        .numbers-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        .grid-number {
+            aspect-ratio: 1;
+            background: linear-gradient(145deg, #3a3a4e 0%, #2a2a3e 100%);
+            border: 2px solid rgba(255, 215, 0, 0.2);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            font-weight: 800;
+            color: #fff;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            user-select: none;
+        }
+
+        .grid-number:hover {
+            transform: scale(1.1);
+            border-color: #FFD700;
+            box-shadow: 0 0 15px rgba(255, 215, 0, 0.5);
+        }
+
+        .grid-number.drawn {
+            background: linear-gradient(145deg, #FFD700 0%, #DAA520 100%);
+            color: #000;
+            border-color: #FFD700;
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(1);
+            }
+            50% {
+                transform: scale(1.05);
+            }
+        }
+
+        /* Список выпавших чисел */
+        .drawn-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            min-height: 60px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+        }
+
+        .drawn-barrel {
+            width: 45px;
+            height: 45px;
+            background: linear-gradient(145deg, #FFD700 0%, #DAA520 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            color: #000;
+            font-size: 18px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+            position: relative;
+            animation: popIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: pointer;
+            transition: transform 0.3s ease;
+        }
+
+        .drawn-barrel:hover {
+            transform: scale(1.1);
+        }
+
+        .drawn-barrel .remove {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            width: 18px;
+            height: 18px;
+            background: #ff6b6b;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            color: #fff;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .drawn-barrel:hover .remove {
+            opacity: 1;
+        }
+
+        @keyframes popIn {
+            0% {
+                transform: scale(0);
+                opacity: 0;
+            }
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        /* Статистика */
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            background: rgba(255, 215, 0, 0.1);
+            border: 2px solid rgba(255, 215, 0, 0.3);
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-label {
+            color: rgba(255, 215, 0, 0.7);
+            font-size: 14px;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            color: #FFD700;
+            font-size: 32px;
+            font-weight: 800;
+        }
+
+        /* Последнее выпавшее число */
+        .last-number {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .last-number-label {
+            color: rgba(255, 215, 0, 0.7);
+            font-size: 16px;
+            margin-bottom: 10px;
+        }
+
+        .last-number-value {
+            width: 100px;
+            height: 100px;
+            background: linear-gradient(145deg, #FFD700 0%, #DAA520 100%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            color: #000;
+            font-size: 48px;
+            box-shadow: 0 8px 20px rgba(255, 215, 0, 0.6);
+            margin: 0 auto;
+            animation: bounce 1s ease-in-out;
+        }
+
+        @keyframes bounce {
+            0%, 100% {
+                transform: scale(1);
+            }
+            50% {
+                transform: scale(1.2);
+            }
+        }
+
+        .empty-last {
+            background: rgba(255, 215, 0, 0.1);
+            border: 3px dashed rgba(255, 215, 0, 0.3);
+            color: rgba(255, 215, 0, 0.3);
+            font-size: 24px;
+        }
+
+
+        .lobby-admin-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            background: rgba(255,215,0,.08); border: 1px solid rgba(255,215,0,.2);
+            border-radius: 12px; padding: 14px 16px;
+        }
+        .lobby-admin-info { flex: 1; }
+        .lobby-admin-name { font-weight: 800; color: #FFD700; margin-bottom: 4px; }
+        .lobby-admin-meta { font-size: 12px; color: rgba(255,215,0,.6); }
+        .player-progress-row {
+            display: flex; align-items: center; gap: 12px;
+            background: rgba(0,0,0,.3); border-radius: 10px; padding: 12px 14px;
+        }
+        .player-progress-avatar {
+            width: 38px; height: 38px; border-radius: 50%;
+            background: linear-gradient(145deg,#FFD700,#DAA520);
+            display:flex;align-items:center;justify-content:center;
+            font-weight:800;color:#000;font-size:16px;flex-shrink:0;
+        }
+        .player-progress-info { flex:1; }
+        .player-progress-name { font-weight:700;color:#fff;margin-bottom:4px; }
+        .player-progress-bar-wrap { height:8px;background:rgba(255,215,0,.15);border-radius:4px;overflow:hidden; }
+        .player-progress-bar { height:100%;background:linear-gradient(90deg,#FFD700,#DAA520);border-radius:4px;transition:width .4s ease; }
+        .player-progress-count { font-size:13px;color:#FFD700;font-weight:800;min-width:40px;text-align:right; }
+
+        @media (max-width: 768px) {
+            .numbers-grid {
+                grid-template-columns: repeat(9, 1fr);
+                gap: 5px;
+            }
+
+            .grid-number {
+                font-size: 14px;
+            }
+        }
+    </style>
+<link rel="stylesheet" href="/lotomal/themes.css?v=5">
+  <link rel="stylesheet" href="/lotomal/pregame.css?v=3">
+  <script src="/lotomal/draw-audio.js?v=1"></script>
+  <script src="/lotomal/appearance.js?v=3"></script>
+</head>
+<body class="host-page">
+    <div class="container">
+        <div class="header">
+            <div class="logo"><img class="brand-mark" alt="" width="40" height="40" src="/lotomal/lotomal-mark.svg">Лотомаль</div>
+            <div class="subtitle">Панель ведущего</div>
+        </div>
+
+        <div class="panel">
+            <div class="section-title">Последний бочонок</div>
+            <div class="last-number">
+                <div id="lastNumber" class="last-number-value empty-last">—</div>
+            </div>
+
+            <label for="numberInput" class="section-title">Ввести номер бочонка</label>
+            <div class="input-section">
+                <input
+                    type="number"
+                    id="numberInput"
+                    class="number-input"
+                    min="1"
+                    max="90"
+                    placeholder="1-90"
+                    aria-label="Номер бочонка"
+                >
+                <button type="button" class="btn btn-add" onclick="addNumber()"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#plus"></use></svg>Добавить</button>
+            </div>
+            <button type="button" class="btn btn-clear" onclick="clearAll()">Очистить всё</button>
+        </div>
+
+        <div class="panel">
+            <div class="section-title">Выпавшие бочонки</div>
+            <div class="drawn-list" id="drawnList"></div>
+        </div>
+
+        <div class="panel">
+            <div class="section-title">Все числа (1-90)</div>
+            <div class="numbers-grid" id="numbersGrid"></div>
+        </div>
+
+        <div class="panel host-summary">
+            <div class="stats">
+                <div class="stat-item">
+                    <div class="stat-label">Выпало</div>
+                    <div class="stat-value" id="drawnCount">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Осталось</div>
+                    <div class="stat-value" id="remainingCount">90</div>
+                </div>
+            </div>
+        </div>
+
+
+        <div class="panel" id="playersPanel" style="display:none;">
+            <div class="section-title" id="playersPanelTitle">Игроки</div>
+            <div id="playersList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+    </div>
+
+    <script>
+        var drawnNumbers = new Set();  // для быстрой проверки наличия
+        var drawnOrder = [];           // порядок выпадения
+
+        // Инициализация сетки чисел
+        function initGrid() {
+            const grid = document.getElementById('numbersGrid');
+            grid.innerHTML = '';
+            for (let i = 1; i <= 90; i++) {
+                const cell = document.createElement('button');
+                cell.type = 'button';
+                cell.className = 'grid-number';
+                cell.textContent = i;
+                cell.dataset.number = i;
+                cell.addEventListener('click', () => toggleNumber(i));
+                grid.appendChild(cell);
+            }
+        }
+
+        function toggleNumber(num) {
+            if (drawnNumbers.has(num)) removeNumber(num);
+            else addNumberToDrawn(num);
+        }
+
+        async function addNumber() {
+            const input = document.getElementById('numberInput');
+            const num = input.valueAsNumber;
+            if (!Number.isInteger(num) || num < 1 || num > 90) { alert('Введите число от 1 до 90'); return; }
+            if (drawnNumbers.has(num)) { alert('Это число уже выпало!'); return; }
+            await addNumberToDrawn(num);
+            input.value = '';
+            input.focus();
+        }
+
+        function normalizeId(value) {
+            if (value === null || value === undefined) return null;
+            const normalized = String(value).trim();
+            if (!normalized || normalized === 'undefined' || normalized === 'null') return null;
+            return normalized;
+        }
+
+        function getBrowserUserId() {
+            let id = sessionStorage.getItem('browserUserId');
+            if (!id) {
+                id = 'b' + Date.now() + Math.floor(Math.random() * 10000);
+                sessionStorage.setItem('browserUserId', id);
+            }
+            return id;
+        }
+
+        const query = new URLSearchParams(window.location.search);
+        let lobbyId = normalizeId(query.get('lobbyId')) || normalizeId(sessionStorage.getItem('currentLobbyId'));
+        let userId = normalizeId(query.get('userId')) || normalizeId(sessionStorage.getItem('browserUserId')) || getBrowserUserId();
+        let adminMutating = false;
+        let adminRevision = -1;          // integer revision of the admin view (progress included)
+        let pollTimer = null;
+        let pollPending = false;
+        const playersState = new Map();  // id -> { id, name, progress, online, isAdmin }
+        const playerRows = new Map();    // id -> DOM row
+        if (lobbyId) sessionStorage.setItem('currentLobbyId', lobbyId);
+        if (userId) sessionStorage.setItem('browserUserId', userId);
+
+        // ---------- transport: WebSocket (small events) with REST fallback ----------
+        let ws = null, wsConnected = false, wsSeq = 1, reconnectDelay = 1000;
+        const pending = new Map();
+
+        function wsCall(payload) {
+            if (!wsConnected || !ws || ws.readyState !== WebSocket.OPEN) return null;
+            const requestId = 'a' + (wsSeq++);
+            return new Promise(resolve => {
+                const timer = setTimeout(() => { pending.delete(requestId); resolve({ type: 'error', message: 'timeout' }); }, 8000);
+                pending.set(requestId, (msg) => { clearTimeout(timer); resolve(msg); });
+                ws.send(JSON.stringify({ type: 'api', requestId, payload }));
+            });
+        }
+
+        async function api(payload) {
+            payload.commandId ??= crypto.randomUUID();
+            const viaWs = wsCall(payload);
+            if (viaWs) return viaWs;
+            const res = await labFetch('/api/loto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            return res.json();
+        }
+
+        async function connectWS() {
+            if (!lobbyId || !('WebSocket' in window)) return;
+            ws = await labSocket();
+            ws.onopen = async () => {
+                wsConnected = true;
+                reconnectDelay = 1000;
+                const state = await wsCall({ action: 'subscribe_admin', lobbyId, userId });
+                if (state && state.type === 'admin_state') applyAdminState(state);
+                else if (state && state.type === 'error') showServerError(state.message);
+            };
+            ws.onmessage = (event) => {
+                let msg = null;
+                try { msg = JSON.parse(event.data); } catch (_) { return; }
+                if (msg.requestId && pending.has(msg.requestId)) { const cb = pending.get(msg.requestId); pending.delete(msg.requestId); cb(msg); return; }
+                handleEvent(msg);
+            };
+            ws.onclose = () => {
+                wsConnected = false;
+                for (const cb of pending.values()) cb({ type: 'error', message: 'disconnected' });
+                pending.clear();
+                setTimeout(connectWS, reconnectDelay);
+                reconnectDelay = Math.min(reconnectDelay * 2, 15000);
+            };
+            ws.onerror = () => {};
+        }
+
+        function handleEvent(msg) {
+            if (!msg || !msg.type) return;
+            if (msg.revision !== undefined && msg.type !== 'number_drawn' && msg.type !== 'numbers_updated') adminRevision = msg.revision;
+            switch (msg.type) {
+                case 'admin_state': applyAdminState(msg); break;
+                case 'number_drawn':
+                    if (!drawnNumbers.has(Number(msg.number))) drawAudio.play(lobbyId, Number(msg.number), msg.revision);
+                    setDrawn(msg.all || msg.drawn);
+                    break;
+                case 'numbers_updated': setDrawn(msg.all || msg.drawnNumbers); break;
+                case 'player_progress': (msg.updates || []).forEach(updatePlayer); break;
+                case 'player_joined':
+                    if (msg.player) upsertPlayer({ id: msg.player.id, name: msg.player.nickname, progress: msg.player.progress || 0, online: true, isAdmin: !!msg.player.isAdmin });
+                    break;
+                case 'player_updated':
+                    if (msg.player) upsertPlayer({ id: msg.player.id, name: msg.player.nickname, progress: msg.player.progress || 0, isAdmin: !!msg.player.isAdmin });
+                    break;
+                case 'player_left': removePlayer(msg.userId); break;
+                case 'game_started': applyAdminState(msg); break;
+                case 'game_finished':
+                    showWinner(msg.winnerName);
+                    break;
+                case 'lobby_closed':
+                    document.getElementById('drawnList').innerHTML = '<div style="color:rgba(255,100,100,.8);font-size:14px;">Лобби закрыто</div>';
+                    break;
+            }
+        }
+
+        function applyAdminState(state) {
+            if (state.revision !== undefined) adminRevision = state.revision;
+            setDrawn(state.drawn || state.drawnNumbers || []);
+            playersState.clear();
+            (state.players || []).forEach(p => { playersState.set(String(p.id), p); });
+            renderPlayersFull();
+        }
+
+        function setDrawn(arr) {
+            drawnOrder = (arr || []).map(Number);
+            drawnNumbers = new Set(drawnOrder);
+            updateDisplay();
+        }
+
+        function showServerError(message) {
+            document.getElementById('drawnList').textContent = message || 'Ошибка соединения';
+        }
+
+        function showWinner(name) {
+            const el = document.getElementById('playersPanelTitle');
+            if (el) el.textContent = 'Игроки — 🎉 ЛОТО у ' + (name || 'игрока');
+        }
+
+        // REST fallback: only when the WebSocket is down. Light payload, integer revision.
+        async function pollOnce() {
+            if (wsConnected || !lobbyId || pollPending) return;
+            pollPending = true;
+            try {
+                const res = await labFetch('/api/admin-state?lobbyId=' + encodeURIComponent(lobbyId) + '&userId=' + encodeURIComponent(userId) + '&rev=' + encodeURIComponent(adminRevision), { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+                const data = await res.json();
+                if (wsConnected) return;
+                if (data.type === 'admin_state') applyAdminState(data);
+                else if (data.type === 'error') showServerError(data.message);
+            } catch (e) {
+                if (wsConnected) return;
+                document.getElementById('drawnList').innerHTML =
+                    '<div style="color:rgba(255,100,100,.8);font-size:14px;">⚠️ Сервер недоступен</div>';
+            } finally {
+                pollPending = false;
+            }
+        }
+
+        async function resolveLobbyBinding() {
+            if (lobbyId || !userId) return;
+            try {
+                const res = await labFetch('/api/loto?action=list_lobbies', { cache: 'no-store' });
+                if (!res.ok) return;
+                const lobbies = await res.json();
+                const owned = Array.isArray(lobbies) ? lobbies.find(l => String(l.admin_id || '') === String(userId)) : null;
+                if (owned?.id) {
+                    lobbyId = normalizeId(owned.id);
+                    sessionStorage.setItem('currentLobbyId', lobbyId);
+                }
+            } catch (_) {}
+        }
+
+        // ---------- actions ----------
+        async function addNumberToDrawn(num) {
+            if (!lobbyId || !userId) {
+                alert('Ошибка: Отсутствует ID лобби или пользователя в URL. Перезайдите в админку из игры.');
+                return;
+            }
+            if (adminMutating) return;
+            adminMutating = true;
+            // OPTIMISTIC UPDATE — рисуем сразу
+            drawnOrder = [...drawnOrder, num];
+            drawnNumbers = new Set(drawnOrder);
+            updateDisplay();
+            showLastNumber(num);
+            try {
+                const data = await api({ action: 'draw_number', lobbyId, userId, number: num });
+                if (!data || data.type === 'error' || data.error) {
+                    drawnOrder = drawnOrder.filter(n => n !== num);
+                    drawnNumbers = new Set(drawnOrder);
+                    updateDisplay();
+                    alert('Ошибка: ' + ((data && (data.message || data.error)) || 'нет связи'));
+                } else {
+                    setDrawn(data.all || data.drawn || drawnOrder);
+                    if (data.type === 'number_drawn') drawAudio.play(lobbyId, num, data.revision);
+                }
+            } catch (e) {
+                drawnOrder = drawnOrder.filter(n => n !== num);
+                drawnNumbers = new Set(drawnOrder);
+                updateDisplay();
+                await pollOnce();
+            } finally {
+                adminMutating = false;
+            }
+        }
+
+        async function removeNumber(num) {
+            if (!lobbyId || !userId) return;
+            if (!confirm(`Удалить бочонок ${num}?`)) return;
+            if (adminMutating) return;
+            adminMutating = true;
+            try {
+                const data = await api({ action: 'undo_number', lobbyId, userId, number: num });
+                if (!data || data.type === 'error') alert(data?.message || 'Нет связи с сервером');
+                else setDrawn(data.all || data.drawn || []);
+            } catch (e) {
+                await pollOnce();
+            } finally {
+                adminMutating = false;
+            }
+        }
+
+        window.clearAll = async () => {
+            if (!lobbyId || !userId) return;
+            if (!confirm('Удалить все выпавшие бочонки?')) return;
+            if (adminMutating) return;
+            adminMutating = true;
+            try {
+                const data = await api({ action: 'reset_numbers', lobbyId, userId });
+                if (!data || data.type === 'error') alert(data?.message || 'Нет связи с сервером');
+                else setDrawn([]);
+            } catch (e) {
+                await pollOnce();
+            } finally {
+                adminMutating = false;
+            }
+        }
+
+        function showLastNumber(num) {
+            const el = document.getElementById('lastNumber');
+            el.textContent = num;
+            el.classList.remove('empty-last');
+            el.style.animation = 'none';
+            setTimeout(() => { el.style.animation = 'bounce 1s ease-in-out'; }, 10);
+        }
+
+        function updateDisplay() {
+            document.querySelectorAll('.grid-number').forEach(cell => {
+                const num = parseInt(cell.dataset.number);
+                cell.classList.toggle('drawn', drawnNumbers.has(num));
+                cell.setAttribute('aria-pressed', String(drawnNumbers.has(num)));
+            });
+
+            const drawnList = document.getElementById('drawnList');
+            drawnList.innerHTML = '';
+            drawnOrder.forEach(num => {
+                const barrel = document.createElement('button');
+                barrel.type = 'button';
+                barrel.setAttribute('aria-label', 'Убрать бочонок ' + num);
+                barrel.onclick = () => removeNumber(num);
+                barrel.className = 'drawn-barrel';
+                barrel.textContent = num;
+                drawnList.appendChild(barrel);
+            });
+
+            document.getElementById('drawnCount').textContent = drawnOrder.length;
+            document.getElementById('remainingCount').textContent = 90 - drawnOrder.length;
+
+            if (drawnOrder.length > 0) showLastNumber(drawnOrder[drawnOrder.length - 1]);
+            else {
+                const el = document.getElementById('lastNumber');
+                el.textContent = '—';
+                el.classList.add('empty-last');
+            }
+        }
+
+        // ---------- players: rows are keyed by id and updated in place ----------
+        function makeRow(p) {
+            const row = document.createElement('div');
+            row.className = 'player-progress-row';
+            row.style.cssText = 'background:var(--soft); padding:10px; border-radius:10px; margin-bottom:5px;';
+            row.innerHTML = `
+                <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                    <span class="pp-name" style="font-weight:bold; color:var(--accent);"></span>
+                    <span class="pp-count" style="font-size:12px; color:var(--muted);"></span>
+                </div>
+                <div style="width:100%; height:4px; background:var(--soft); border-radius:2px;">
+                    <div class="pp-bar" style="width:0%; height:100%; background:var(--accent); border-radius:2px; box-shadow:0 0 10px #FFD700; transition:width .3s;"></div>
+                </div>
+            `;
+            playerRows.set(String(p.id), row);
+            fillRow(row, p);
+            return row;
+        }
+
+        function fillRow(row, p) {
+            const marked = parseInt(p.progress || 0);
+            const pct = Math.round(marked / 15 * 100);
+            row.querySelector('.pp-name').textContent = p.name || p.nickname || 'Игрок';
+            row.querySelector('.pp-count').textContent = marked + '/15';
+            row.querySelector('.pp-bar').style.width = pct + '%';
+            row.style.opacity = p.online === false ? '0.55' : '1';
+            row.title = p.online === false ? 'не в сети' : 'в сети';
+        }
+
+        function renderPlayersFull() {
+            const list = document.getElementById('playersList');
+            const panel = document.getElementById('playersPanel');
+            list.innerHTML = '';
+            playerRows.clear();
+            if (panel) panel.style.display = 'block';
+            if (!playersState.size) {
+                list.innerHTML = '<div style="color:var(--muted);font-size:14px;text-align:center;">Нет игроков</div>';
+                return;
+            }
+            for (const p of playersState.values()) list.appendChild(makeRow(p));
+            updatePlayersTitle();
+        }
+
+        function updatePlayer(u) {
+            const p = playersState.get(String(u.id));
+            if (!p) { upsertPlayer(u); return; }
+            Object.assign(p, u);
+            const row = playerRows.get(String(u.id));
+            if (row) fillRow(row, p);
+        }
+
+        function upsertPlayer(p) {
+            const key = String(p.id);
+            if (playersState.has(key)) { updatePlayer(p); return; }
+            playersState.set(key, { online: true, progress: 0, ...p });
+            const list = document.getElementById('playersList');
+            if (playersState.size === 1) list.innerHTML = '';
+            list.appendChild(makeRow(playersState.get(key)));
+            updatePlayersTitle();
+        }
+
+        function removePlayer(id) {
+            const key = String(id);
+            playersState.delete(key);
+            const row = playerRows.get(key);
+            if (row) row.remove();
+            playerRows.delete(key);
+            if (!playersState.size) renderPlayersFull();
+            updatePlayersTitle();
+        }
+
+        function updatePlayersTitle() {
+            const el = document.getElementById('playersPanelTitle');
+            if (el && !el.textContent.includes('ЛОТО')) el.textContent = 'Игроки (' + playersState.size + ')';
+        }
+
+        // Enter в поле ввода
+        document.getElementById('numberInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addNumber();
+        });
+
+        // Инициализация
+        window.addEventListener('DOMContentLoaded', async () => {
+            // The panel acts as the signed-in host: identity comes from the session cookie, not from the URL.
+            try {
+                const res = await labFetch('/api/session', { cache: 'no-store', credentials: 'same-origin' });
+                if (res.ok) {
+                    const s = await res.json();
+                    if (s?.userId) { userId = String(s.userId); sessionStorage.setItem('browserUserId', userId); }
+                }
+            } catch (_) {}
+            await resolveLobbyBinding();
+            initGrid();
+            if (!lobbyId) {
+                showServerError('Не указан lobbyId. Откройте админку из игры.');
+                return;
+            }
+            connectWS();
+            if (!('WebSocket' in window)) pollOnce();
+            if (!pollTimer) pollTimer = setInterval(pollOnce, 2000);
+        });
+    </script>
+</body>
+</html>
