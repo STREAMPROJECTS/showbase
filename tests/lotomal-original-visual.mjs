@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -14,7 +15,9 @@ const referenceRequire = createRequire(join(referenceDirectory, "package.json"))
 const { createApp } = referenceRequire("./server/app.js");
 const { PNG } = referenceRequire("pngjs");
 const output = resolve("test-results/lotomal-original-visual");
+const referenceAdmin = randomBytes(32).toString("hex");
 const reference = createApp({
+	adminToken: referenceAdmin,
 	dbPath: ":memory:",
 	requireTwitch: false,
 	log: { info() {}, warn() {}, error() {} },
@@ -38,7 +41,7 @@ async function openHost(directory) {
 	const done = once(child, "close");
 	const lines = createInterface({ input: child.stdout });
 	return {
-		async ownerLink() {
+		async link(role) {
 			const waiting = new Promise((ok, fail) => {
 				const timer = setTimeout(() => finish(null), 15000);
 				function finish(url) {
@@ -60,7 +63,7 @@ async function openHost(directory) {
 				lines.on("line", onLine);
 				child.once("close", onClose);
 			});
-			child.stdin.write(JSON.stringify({ cmd: "original-lotomal", role: "owner", open: false }) + "\n");
+			child.stdin.write(JSON.stringify({ cmd: "original-lotomal", role, open: false }) + "\n");
 			return waiting;
 		},
 		async close() {
@@ -75,7 +78,7 @@ async function openHost(directory) {
 async function capture(browser, getStart, isReference) {
 	const results = new Map();
 	for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-		const start = await getStart();
+		const start = await getStart("owner");
 		const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });
 		try {
 			await context.route(/^https?:/, (route) => {
@@ -118,6 +121,28 @@ async function capture(browser, getStart, isReference) {
 			await page.locator("#settingsScreen.active").waitFor();
 			await page.mouse.move(0, 0);
 			await shot("settings");
+			await page.getByRole("button", { name: "Назад", exact: true }).click();
+			await page.mouse.move(0, 0);
+			let appearance;
+			if (!isReference) {
+				appearance = await context.newPage();
+				const url = await getStart("appearance");
+				assert.equal(url.origin, start.origin);
+				try { await appearance.goto(url.href); }
+				catch { throw new Error("Could not open the local theme picker"); }
+			}
+			for (const theme of ["broadcast", "spruce", "midnight", "paper"]) {
+				if (isReference) {
+					const response = await context.request.put(new URL("/api/admin/appearance", start).href, {
+						headers: { Origin: start.origin, "x-admin-token": referenceAdmin }, data: { theme },
+					});
+					assert.ok(response.ok(), "Reference theme was not saved");
+				} else {
+					await appearance.locator('button[data-theme="' + theme + '"]').click();
+				}
+				await page.waitForFunction(t => document.documentElement.dataset.theme === t, theme);
+				if (theme !== "paper") await shot("menu-" + theme);
+			}
 			assert.deepEqual(errors, [], "Browser script errors");
 		} finally {
 			await context.close();
@@ -130,11 +155,12 @@ await mkdir(output, { recursive: true });
 let browser, host;
 try {
 	const port = await reference.listen(0, "127.0.0.1");
-	browser = await chromium.launch({ channel: "chrome" });
+	// Use the same software compositor for both windows, including antialiased edges.
+	browser = await chromium.launch({ channel: "chrome", args: ["--disable-gpu", "--force-color-profile=srgb"] });
 	const original = await capture(browser, () => new URL("http://127.0.0.1:" + port), true);
 	if (mode === "--compare") {
 		host = await openHost(runtimeDirectory);
-		const actual = await capture(browser, () => host.ownerLink(), false);
+		const actual = await capture(browser, role => host.link(role), false);
 		const comparisons = {};
 		for (const [name, referenceImage] of original) {
 			const a = PNG.sync.read(referenceImage);
