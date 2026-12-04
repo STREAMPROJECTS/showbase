@@ -987,7 +987,7 @@ namespace Showbase
             else if (tab == "library")
             {
                 Head("Библиотека", "");
-                if (LotomalLab && acknowledged)
+                if (LotomalLab && acknowledged && Value("gameId") == "lotomal")
                 {
                     Line("Оригинальный Lotomal · локальная проверка", 14, 34, Ink, true);
                     Row(OriginalScreen("Открыть Lotomal", "owner", true, 180), OriginalScreen("Игрок 1", "player1", true, 115), OriginalScreen("Игрок 2", "player2", true, 115));
@@ -996,6 +996,7 @@ namespace Showbase
                     body.Controls.Add(seat);
                     Row(Button("Вернуть игрока по месту", 218, delegate { Send(new { cmd = "original-lotomal", role = "player" + ((int)seat.Value).ToString(), open = false }); }));
                     Row(OriginalScreen("Панель ведущего", "operator", true, 180), OriginalScreen("Ссылка OBS", "overlay", false, 145));
+                    Line("Модуль 0.1.1 · прежние комнаты", 12, 32, Muted);
                 }
                 Hero();
                 if (!acknowledged)

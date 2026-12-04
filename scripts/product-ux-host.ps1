@@ -1,4 +1,4 @@
-﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly)
+﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly, [switch]$OriginalLotomal)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -180,6 +180,17 @@ try {
   $handle = ([PreviewMeasureWindow]::HostWindow($proc.Id))
 
   Start-Sleep -Seconds 3
+  if ($OriginalLotomal) {
+    Invoke-Button 'Библиотека'
+    if ((Find-Button 'Открыть Lotomal') -ne [IntPtr]::Zero) {throw 'Original game action shown for the default Counter'}
+    Invoke-Button 'Lotomal'
+    foreach ($button in @('Открыть Lotomal','Пригласить игрока','Темы игры','Панель ведущего','Ссылка OBS')) {
+      if ((Find-Button $button) -eq [IntPtr]::Zero) {throw "Missing local Lotomal control: $button"}
+    }
+    Capture 1280 720 'host-original-library.png'
+    Write-Output 'Verified the original Lotomal library controls'
+    continue
+  }
   Capture 1280 720 'host-home.png'
   if ($TwitchOnly) {
     Invoke-Button 'Аккаунт'
@@ -241,7 +252,6 @@ try {
 } finally {
   if (!$proc.HasExited) {$proc.CloseMainWindow() | Out-Null}
   if (!$proc.WaitForExit(3000)) {$proc.Kill()}
-
-}
   [void][PreviewMeasureWindow]::CloseDesktop([PreviewMeasureWindow]::TestDesktop)
+}
 }
