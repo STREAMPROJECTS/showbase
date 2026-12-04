@@ -102,6 +102,8 @@ test("original Lotomal from Host: role projections, original controls, victory a
 	const origins = new Set();
 	const external = new Set();
 	const errors = [];
+	const presentationFrames = { operator: 0, overlay: 0 };
+	const privateKeys = new Set(["card", "markedCells", "cardSet", "password", "token"]);
 	let privateFieldInPresentation = false;
 	async function screen(role) {
 		const url = await host.launch(role);
@@ -117,12 +119,11 @@ test("original Lotomal from Host: role projections, original controls, victory a
 		if (role === "overlay" || role === "operator")
 			page.on("websocket", (ws) => {
 				ws.on("framereceived", (frame) => {
-					if (
-						/"(?:card|markedCells|cardSet|password|token)"\\s*:/.test(
-							String(frame.payload),
-						)
-					)
-						privateFieldInPresentation = true;
+					presentationFrames[role]++;
+					JSON.parse(String(frame.payload), (key, value) => {
+						if (privateKeys.has(key)) privateFieldInPresentation = true;
+						return value;
+					});
 				});
 			});
 		page.on("pageerror", (e) => errors.push(e.name));
@@ -146,10 +147,13 @@ test("original Lotomal from Host: role projections, original controls, victory a
 		await owner.locator("#lobbyWaitScreen.active").waitFor();
 		const lobbyId = await owner.evaluate(() => window.currentLobbyId);
 		const code = await owner.locator("#currentLobbyCode").textContent();
+		assert.match(code, /^[A-Z0-9]{6}$/);
 		const first = await screen("player1");
 		const second = await screen("player2");
 		for (const page of [first, second]) {
-			await page.waitForFunction(() => wsReady && wsConnected);
+			await page.waitForFunction(
+				() => wsConnected && !recoveryTask && document.querySelector("#connStatus.connected"),
+			);
 			await page.locator("#menuCode").fill(code);
 			await page.locator(".code-entry button").click();
 			await page.locator("#lobbyWaitScreen.active").waitFor();
@@ -271,6 +275,10 @@ test("original Lotomal from Host: role projections, original controls, victory a
 			JSON.stringify(thirdSnapshot.card.flat().filter((n) => n !== null)) ===
 				JSON.stringify(thirdTicket),
 			"Recovered invitation must return the same third player's card",
+		);
+		assert.ok(
+			presentationFrames.operator > 0 && presentationFrames.overlay > 0,
+			"Both presentation roles must receive WebSocket frames",
 		);
 		assert.equal(privateFieldInPresentation, false);
 		assert.deepEqual(errors, []);
