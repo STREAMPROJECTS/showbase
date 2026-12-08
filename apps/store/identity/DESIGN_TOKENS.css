@@ -1,17 +1,23 @@
+/* Showbase Arcade · общая палитра сайта, экрана участника и клиента Windows.
+   Чёрная сцена, белые карточки и насыщенные игровые цвета. */
 :root {
   color-scheme: dark;
-  --bg:#131416; --surface:#1b1d1f; --hover:#222226; --active:#29292e;
-  --line:#323536; --strong:#464a49; --control:#777781;
-  --text:#f4f4f5; --secondary:#aaaab4; --muted:#9797a1;
-  --accent:#ff957e; --on-accent:#241522; --success:#80ce92;
-  --live:#f05260; --error:#ff8992; --warning:#e8b75b; --twitch:#7431c9;
-  --ui:'Geist Variable',sans-serif; --display:'Manrope Variable',sans-serif;
-  --mono:'Geist Mono Variable',monospace;
-  --s1:2px; --s2:4px; --s3:6px; --s4:8px; --s5:12px; --s6:16px;
-  --s7:20px; --s8:24px; --s9:32px; --s10:40px;
-  --small-radius:4px; --control-radius:6px; --cover-radius:8px; --dialog-radius:12px;
-  --cover-type:#fafafa;
-  --masthead-size:clamp(26px, 2.2vw, 34px);
-  --reading-width:1248px; --button-height:38px; --header-height:56px; --sidebar:232px; --statusbar:32px;
-  --motion:120ms; --dialog-motion:180ms;
+  --bg:#080808; --surface:#131314; --surface-2:#1b1b1d; --surface-3:#252528;
+  --line:rgba(206,210,215,.24); --line-soft:rgba(206,210,215,.09); --line-strong:rgba(255,255,255,.7);
+  --text:#ffffff; --secondary:rgba(255,255,255,.76); --muted:rgba(255,255,255,.58);
+  --ink:#0b0b0c; --ink-soft:#55555c; --paper:#ffffff; --cream:#fff3d1;
+
+  --lime:#b8ec2f; --violet:#7a63ff; --orange:#ff7a3d; --yellow:#ffd52e;
+  --mint:#7cf0a4; --pink:#ff5c93; --sky:#4fc3ff; --red:#ff4d6d; --twitch:#9146ff;
+  --accent:var(--lime); --on-accent:var(--ink);
+  --success:var(--mint); --live:var(--red); --error:#ff6b81; --warning:var(--yellow);
+
+  --display:'Roboto Flex Variable','Manrope Variable',system-ui,sans-serif;
+  --ui:'Roboto Flex Variable','Geist Variable',system-ui,sans-serif;
+  --pixel:'Pixelify Sans','Geist Mono Variable',monospace;
+  --mono:'Geist Mono Variable',ui-monospace,monospace;
+
+  --pill:999px; --r-card:30px; --r-panel:26px; --r-field:16px; --r-chip:12px;
+  --reading-width:1240px; --header-height:76px;
+  --motion:140ms; --spring:cubic-bezier(.2,.9,.25,1.15);
 }

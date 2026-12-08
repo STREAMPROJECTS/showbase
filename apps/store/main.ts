@@ -291,11 +291,17 @@ async function destination(code: string) {
 		return player(code);
 	}
 }
+// The home ticker only shows counts that a feed has just confirmed; otherwise it keeps a dash.
+function stat(name: "games" | "lobbies" | "streams", value: number | undefined) {
+	for (const node of main.querySelectorAll<HTMLElement>(`[data-stat="${name}"]`))
+		node.textContent = value === undefined ? "—" : String(value);
+}
 async function loadLobbies(id: number, gameId?: string) {
 	try {
 		const feed = await request(lobbyList, "lobbies");
 		const lobbies = feed.lobbies.filter(l => games.some(g => g.id === l.gameId) && (!gameId || l.gameId === gameId));
 		if (id !== epoch) return;
+		stat("lobbies", lobbies.length);
 		const group = byId("live-list").closest<HTMLElement>(".game-activity > section");
 		if (group) group.hidden = lobbies.length === 0;
 		byId("live-list").innerHTML = lobbies.length
@@ -424,6 +430,7 @@ async function loadStreams(id: number, gameId?: string) {
   const group = byId("streams-list").closest<HTMLElement>(".game-activity > section");
   if (group) group.hidden = feed.status !== "ok" || !feed.streams.some(stream => stream.gameId === gameId);
   updateStreamsRegion(streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100));
+  stat("streams", feed.status === "ok" ? feed.streams.length : undefined);
  }
 	if (!document.hidden)
 		streamTimer = window.setTimeout(() => void loadStreams(id, gameId), 75000);
@@ -463,6 +470,7 @@ function render() {
 				container.replaceChildren(updated);
 			}
 		}
+		stat("games", games.length);
 	} else if (path === "home") page = home(games);
 	else if (path === "catalog") {
 		search.value = query.get("q") ?? "";

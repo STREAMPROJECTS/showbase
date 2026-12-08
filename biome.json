@@ -51,6 +51,18 @@
     },
     {
       "includes": [
+        "apps/store/style.css"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
         "games/lotomal-original/rules/game.js"
       ],
       "linter": {

@@ -54,20 +54,20 @@ export const badge = (g: Game) =>
 export const cover = (g: Game) =>
 	/^\/art\/[a-z0-9_-]+\.webp$/.test(g.cover) ? g.cover : "/art/counter.webp";
 export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
-const editions: Record<string,string> = {
- lotomal: "lotomal", "wheel-show": "wheel",
+// Each game owns a sticker and a colour, shared by the storefront and the Windows client.
+const stickers: Record<string, string> = {
+ lotomal: "/identity/stickers/lotomal.webp", "wheel-show": "/identity/stickers/wheel.svg",
 };
+const tones: Record<string, string> = { lotomal: "violet", "wheel-show": "yellow" };
+export const sticker = (g: Game) => stickers[g.id] ?? "/identity/stickers/counter.svg";
+export const tone = (g: Game) => tones[g.id] ?? "sky";
 export const categoryLabel = (category: string) => category === "Диагностика" ? "Разминка" : category;
+const players = (g: Game) => g.players ? `<span class="players">${html(g.players)}</span>` : "";
 export function cards(games: Game[]) {
-	return `<div class="grid editions">${games.map(g => {
-		const edition = editions[g.id];
-		return `<article><a class="game-card" href="${gameLink(g)}">
-			<div class="game-jacket"><picture>
-				${edition ? `<source media="(max-width:600px)" srcset="/identity/portraits/${edition}.webp">` : ""}
-				<img width="640" height="360" loading="lazy" src="${cover(g)}" alt="">
-			</picture><div class="jacket-title"><span>${html(categoryLabel(g.category))}</span><h3>${html(g.title)}</h3></div></div></a>
-			<div class="edition-foot"><div class="edition-info">${badge(g)}<span>${html(g.players)}</span></div></div></article>`;
-	}).join("")}</div>`;
+	return `<div class="grid editions">${games.map(g => `<article class="game-tile" data-tone="${tone(g)}"><a class="game-card" href="${gameLink(g)}">
+			<div class="game-jacket"><img width="320" height="240" loading="lazy" src="${sticker(g)}" alt=""></div>
+			<div class="jacket-title"><span>${html(categoryLabel(g.category))}</span><h3>${html(g.title)}</h3></div></a>
+			<div class="edition-foot"><div class="edition-info">${badge(g)}${players(g)}</div></div></article>`).join("")}</div>`;
 }
 export const empty = (
 	head: string,
@@ -101,25 +101,38 @@ export const lobbyRegion = () =>
 export const section = (title: string, link: string, label: string) =>
 	`<div class="section-title"><h2>${title}</h2><a href="${link}">${label} ${icon("arrow")}</a></div>`;
 export function homeShelf(games: Game[]) {
-	const ordered = games;
-	if (!ordered.length) return "<p>В каталоге пока нет опубликованных игр.</p>";
-	return `<div class="game-tickets">${ordered.map((g, index) => `<article class="game-ticket" data-edition="${editions[g.id] ?? "other"}">
+	if (!games.length) return "<p>В каталоге пока нет опубликованных игр.</p>";
+	return `<div class="game-tickets">${games.map(g => `<article class="game-ticket" data-tone="${tone(g)}">
 		<a class="game-card" href="${gameLink(g)}">
-			<div class="game-jacket">${editions[g.id] ? `<img class="ticket-token" width="100" height="100" src="/identity/tokens/${editions[g.id]}.svg" alt="">` : `<img width="640" height="360" loading="${index < 3 ? "eager" : "lazy"}" src="${cover(g)}" alt="">`}</div>
+			<div class="game-jacket"><img class="ticket-sticker" width="240" height="180" src="${sticker(g)}" alt=""></div>
 			<div class="ticket-caption"><span>${html(categoryLabel(g.category))}</span><h2>${html(g.title)}</h2></div>
 		</a>
-		<div class="ticket-stub">${badge(g)}<span>${html(g.players)}</span></div>
+		<div class="ticket-stub">${badge(g)}${players(g)}</div>
 	</article>`).join("")}</div>`;
 }
 export function gameTokens(games: Game[]) {
-	return games.filter(game => editions[game.id]).slice(0, 3).map(game =>
-		`<a class="game-token" href="${gameLink(game)}" aria-label="${html(game.title)}" title="${html(game.title)}"><img width="72" height="72" src="/identity/tokens/${editions[game.id]}.svg" alt=""></a>`
+	return games.slice(0, 3).map(game =>
+		`<a class="game-token" data-tone="${tone(game)}" href="${gameLink(game)}" aria-label="${html(game.title)}" title="${html(game.title)}"><img width="88" height="88" src="${sticker(game)}" alt=""></a>`
 	).join('<span class="token-or" aria-hidden="true">или</span>');
+}
+// Facts the page can prove: the catalogue count, plus live counts filled in from the lobby and stream feeds.
+export function ticker(games: Game[]) {
+	const facts = [
+		["Игр в каталоге", '<b data-stat="games">' + games.length + "</b>"],
+		["Открытых лобби", '<b data-stat="lobbies">—</b>'],
+		["В эфире", '<b data-stat="streams">—</b>'],
+		["Игрокам не нужна установка", ""],
+		["Вход по коду или ссылке", ""],
+	];
+	const row = facts.map(([label, value]) => `<span class="fact">${label}${value}</span>`).join('<i aria-hidden="true"></i>');
+	return `<section class="ticker" aria-label="Showbase сейчас"><div class="ticker-track"><div class="ticker-row">${row}</div><div class="ticker-row" aria-hidden="true">${row}</div></div></section>`;
 }
 export function home(games: Game[]) {
 	return `<section class="playbar">
-		<div class="home-title"><div class="game-tokens">${gameTokens(games)}</div><h1>Игровая <span>площадка</span></h1></div>
+		<div class="home-title"><div class="game-tokens">${gameTokens(games)}</div><h1>Игровая <span>площадка</span></h1>
+		<p class="hero-lead">Шоу-игры для стримов и вечеринок. Ведущий запускает комнату, игроки и зрители входят с телефона.</p></div>
 		<div class="join-strip">${joinForm()}</div></section>
+	${ticker(games)}
 	<section class="discovery" aria-label="Игры">${homeShelf(games)}</section>
 	<div class="community"><section>${section("Публичные лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
 	<section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
@@ -146,7 +159,7 @@ export function gamePage(g: Game, session: Session, back = "#catalog") {
 		action = '<p>Чтобы провести игру, скачайте и установите Showbase Host. Игроки входят по приглашению в браузере.</p>' + hostDownload("button primary");
 	}
 	return `<a class="crumb" href="${html(back)}">${icon("back")} ${back === "/" ? "На главную" : back === "#library" ? "В библиотеку" : "В каталог"}</a>
-		<section class="game-spread"><div class="game-banner"><img width="760" height="428" src="${cover(g)}" alt=""></div>
+		<section class="game-spread" data-tone="${tone(g)}"><div class="game-banner"><img width="480" height="360" src="${sticker(g)}" alt=""></div>
 		<div class="detail"><div>${badge(g)}<h1>${html(g.title)}</h1><p class="lead">${html(guide?.intro ?? (g.description || g.tagline))}</p></div>
 		${action ? `<div class="purchase">${action}</div>` : ""}</div></section>
 		${guide ? `<section class="game-guide"><h2>Как играть</h2><ol>${guide.steps.map(step => `<li>${html(step)}</li>`).join("")}</ol></section>` : ""}
