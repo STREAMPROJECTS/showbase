@@ -184,11 +184,11 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	assert.equal(await p.locator(".game-card").count(), 1);
 	assert.equal(await p.locator(".editions").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await p.locator(".game-card").click();
-	await p.getByRole("heading", { name: "Поле чудес", exact: true }).waitFor();
+	await p.getByRole("heading", { name: "Барабан", exact: true }).waitFor();
 	assert.equal(await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await page("catalog", "Каталог игр");
 	await p.getByRole("button", { name: "Все игры", exact: true }).click();
-	await p.getByRole("searchbox").fill("Поле чудес");
+	await p.getByRole("searchbox").fill("Барабан");
 	assert.equal(await p.locator(".game-card").count(), 1);
 	await p.getByRole("searchbox").fill("неизвестное название");
 	await p.getByText("Игры не найдены").waitFor();

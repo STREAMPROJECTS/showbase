@@ -314,7 +314,7 @@ async function verifyOrdinary() {
 		await command("state");
 		assert.equal(state.gameId, "lotomal");
 		assert.deepEqual(state.games.map(row => row.id), ["lotomal"]);
-		assert.deepEqual(state.catalog.map(row => row.title), ["Lotomal", "Поле чудес"]);
+		assert.deepEqual(state.catalog.map(row => row.title), ["Lotomal", "Барабан"]);
 		await assert.rejects(command("select","showbase.test-game"), /Недоступный/);
 	}
 	await command("select", "lotomal");

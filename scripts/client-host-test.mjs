@@ -29,6 +29,24 @@ const profile = join(root, "profile");
 mkdirSync(profile, { recursive: true });
 const platformPort = await freePort();
 const env = { ...process.env, SHOWBASE_PROFILE: profile, SHOWBASE_PLATFORM_PORT: String(platformPort) };
+// The negative launch gets its own profile: a WebView2 browser left from it would otherwise be reused without the debugging port.
+const quietProfile = join(root, "quiet-profile");
+mkdirSync(quietProfile, { recursive: true });
+
+function stop(pid) {
+	if (pid) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+	// WebView2 processes can outlive the Host; anything whose command line names this test folder goes too.
+	const folder = root.replace(/'/g, "''");
+	spawnSync(
+		"powershell.exe",
+		[
+			"-NoProfile",
+			"-Command",
+			`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('${folder}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+		],
+		{ stdio: "ignore" },
+	);
+}
 
 // Install through the same broker the Host uses; the native file picker is not scriptable.
 async function preinstall() {
@@ -60,30 +78,36 @@ let browser;
 const problems = [];
 try {
 	await preinstall();
-	const debugPort = await freePort();
 	// A normal launch must ignore inherited WebView2 flags such as a debugging port.
+	const quietPort = await freePort();
 	host = spawn(executable, [], {
-		env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` },
+		env: {
+			...env,
+			SHOWBASE_PROFILE: quietProfile,
+			SHOWBASE_PLATFORM_PORT: String(await freePort()),
+			WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${quietPort}`,
+		},
 		stdio: "ignore",
 	});
 	const started = Date.now();
-	while (!existsSync(join(profile, "client-webview", "EBWebView"))) {
-		if (Date.now() - started > 45000) throw Error("WebView2 client did not create its profile");
+	while (!existsSync(join(quietProfile, "client-webview", "EBWebView"))) {
+		if (Date.now() - started > 90000) throw Error("WebView2 client did not create its profile");
 		await new Promise((ok) => setTimeout(ok, 500));
 	}
 	await new Promise((ok) => setTimeout(ok, 5000));
-	const exposed = await fetch(`http://127.0.0.1:${debugPort}/json/version`).then(
+	const exposed = await fetch(`http://127.0.0.1:${quietPort}/json/version`).then(
 		() => true,
 		() => false,
 	);
-	spawnSync("taskkill", ["/PID", String(host.pid), "/T", "/F"], { stdio: "ignore" });
-	await new Promise((ok) => setTimeout(ok, 2000));
+	stop(host.pid);
+	host = undefined;
 	assert.equal(exposed, false, "Host opened a WebView2 debugging port outside developer mode");
+	const debugPort = await freePort();
 	host = spawn(executable, [], {
 		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` },
 		stdio: "ignore",
 	});
-	const deadline = Date.now() + 45000;
+	const deadline = Date.now() + 90000;
 	while (!browser) {
 		try {
 			browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
@@ -159,7 +183,7 @@ try {
 	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, stop and recover, store, settings");
 } finally {
 	await browser?.close().catch(() => {});
-	if (host?.pid) spawnSync("taskkill", ["/PID", String(host.pid), "/T", "/F"], { stdio: "ignore" });
+	stop(host?.pid);
 	await new Promise((ok) => setTimeout(ok, 1500));
 	rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }

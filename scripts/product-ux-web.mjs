@@ -65,7 +65,7 @@ try {
  await page.locator("#offline").waitFor({state:"hidden"});
  await page.setViewportSize({width:1440,height:900});
  for (const [route,title,name] of [
-  ["catalog","Каталог игр","catalog"],["game/lotomal","Lotomal","lotomal"],["game/wheel-show","Поле чудес","game"],
+  ["catalog","Каталог игр","catalog"],["game/lotomal","Lotomal","lotomal"],["game/wheel-show","Барабан","game"],
   ["lobbies","Лобби","lobbies"],["streams","Сейчас в эфире","streams"],
   ["streamer/42","Профиль стримера","streamer-unlisted"],
   ["login","Вход в Showbase","login"],["developers","Разработчикам","developers"]
