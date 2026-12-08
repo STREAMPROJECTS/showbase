@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { gameSchema } from "./catalog.js";
+import { gameSchema, storefrontGames } from "./catalog.js";
 import { twitchImage } from "./twitch-streams.js";
 import {
 	type Context,
@@ -132,11 +132,11 @@ export class SupabasePlatform implements PlatformStore {
 		return (text ? JSON.parse(text) : null) as unknown;
 	}
 	async games() {
-		return gameSchema
+		return storefrontGames(gameSchema
 			.array()
 			.parse(
 				await this.call("/rest/v1/sb_catalog?select=*&order=sort_order.asc"),
-			);
+			));
 	}
 	async lobbies() {
 		return z

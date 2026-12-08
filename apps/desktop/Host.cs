@@ -56,12 +56,20 @@ namespace Showbase
     class ModuleArt : Control
     {
         Image Photo;
-        readonly string gameTitle, category, moduleVersion;
+        readonly string gameTitle, category;
+        readonly Color ticketColor;
         public ModuleArt(string title, string group, string version, string asset)
         {
             gameTitle = title;
+            switch (asset)
+            {
+                case "lotomal.jpg": ticketColor = HostDesign.Peach; break;
+                case "wheel.jpg": ticketColor = HostDesign.Orchid; break;
+                case "counter.jpg": ticketColor = HostDesign.Sky; break;
+                default: ticketColor = HostDesign.Paper; break;
+            }
             category = group;
-            moduleVersion = version;
+
             if (!String.IsNullOrEmpty(asset) && asset == Path.GetFileName(asset))
             {
                 try
@@ -100,27 +108,25 @@ namespace Showbase
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(HostDesign.Paper);
-            int start = Width * 43 / 100;
+            g.Clear(ticketColor);
+            if (Width < 2 || Height < 2) return;
             if (Photo != null && Width > 0 && Height > 0)
             {
-                int width = Width - start;
+                int width = Width;
                 var scale = Math.Max((double)width / Photo.Width, (double)Height / Photo.Height);
                 int sourceWidth = Math.Max(1, (int)(width / scale));
                 int sourceHeight = Math.Max(1, (int)(Height / scale));
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(Photo, new Rectangle(start, 0, width, Height),
+                g.DrawImage(Photo, new Rectangle(0, 0, width, Height),
                     new Rectangle((Photo.Width-sourceWidth)/2, (Photo.Height-sourceHeight)/2, sourceWidth, sourceHeight), GraphicsUnit.Pixel);
             }
-            int pad = Math.Max(12, Height / 9);
-            int textWidth = (Photo == null ? Width : start) - pad * 2;
-            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
-            TextRenderer.DrawText(g, category, Font, new Rectangle(pad, Height/9, textWidth, Height/5), HostDesign.Dark, flags);
-            HostDesign.Title(g, gameTitle, new Rectangle(pad, Height/4, textWidth, Height/2), Math.Min(Height/4, (int)(46*g.DpiX/96)), HostDesign.Dark);
-            using (var perforation = new Pen(Color.FromArgb(156,150,142)) { DashStyle = DashStyle.Dash })
-                g.DrawLine(perforation, 0, Height*3/4, Photo == null ? Width : start, Height*3/4);
-            if (moduleVersion.Length > 0)
-                TextRenderer.DrawText(g, "Версия " + moduleVersion, Font, new Rectangle(pad, Height*3/4, textWidth, Height/4), HostDesign.Dark, flags);
+            using (var shade = new LinearGradientBrush(ClientRectangle, Color.FromArgb(10, 18, 15, 26), Color.FromArgb(226, 18, 15, 26), 90f))
+                g.FillRectangle(shade, ClientRectangle);
+            int pad = Math.Max(14, Height / 10);
+            int titleHeight = Math.Min(Height / 3, (int)(58 * g.DpiX / 96));
+            TextRenderer.DrawText(g, category, Font, new Rectangle(pad, Height-pad-titleHeight-Font.Height, Width-pad*2, Font.Height+2), Color.White,
+                TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            HostDesign.Title(g, gameTitle, new Rectangle(pad, Height-pad-titleHeight, Width-pad*2, titleHeight), (int)(titleHeight*.82), Color.White);
         }
     }
 
@@ -129,7 +135,7 @@ namespace Showbase
         bool hover, down;
         float lift, target;
         System.Windows.Forms.Timer motion;
-        public bool SymbolOnly, Current;
+        public bool Current;
         void Feedback()
         {
             target = down ? -1f : hover ? 1f : 0f;
@@ -202,20 +208,26 @@ namespace Showbase
                 return;
             }
             bool tabButton = Tag is string;
-            var rect = tabButton ? new Rectangle(3, 3, Width - 7, Height - 7) : new Rectangle(0, 0, Width - 1, Height - 1);
+            if (tabButton)
+            {
+                g.Clear(Parent == null ? HostWindow.Bg : Parent.BackColor);
+                var color = Current ? HostDesign.TabColor((string)Tag) : hover ? Color.White : HostWindow.Muted;
+                var bounds = Rectangle.Inflate(ClientRectangle,-6,-4);
+                if (down) bounds.Offset(0,1);
+                HostDesign.Title(g, Text, bounds, (int)(16*g.DpiX/96), color, true, true);
+                if (Current)
+                    using (var line = new SolidBrush(color))
+                        g.FillRectangle(line, 9, Height-4, Width-18, Math.Max(2,(int)(3*g.DpiX/96)));
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,bounds,color,HostWindow.Bg);
+                return;
+            }
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
             int pressInset = (int)Math.Round(Math.Max(0f, -lift) * 2);
             rect.Inflate(-pressInset, -pressInset);
             rect.Offset(0, 1 - (int)Math.Round(Math.Max(0f, lift)));
             rect.Height -= 2;
             int radius = Tag is string ? rect.Height : Math.Min(rect.Height, Math.Max(10, Height / 3));
             g.Clear(Parent == null ? HostWindow.Bg : Parent.BackColor);
-            if (tabButton)
-            {
-                float factor = 1 + lift * .04f;
-                g.TranslateTransform(Width/2f,Height/2f);
-                g.ScaleTransform(factor,factor);
-                g.TranslateTransform(-Width/2f,-Height/2f);
-            }
             using (var path = new GraphicsPath())
             {
                 path.AddArc(rect.Left, rect.Top, radius, radius, 180, 90);
@@ -236,17 +248,6 @@ namespace Showbase
 
             var textRect = Rectangle.Inflate(rect, -6, -1);
             var align = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
-            if (SymbolOnly && Image != null)
-            {
-                if (Enabled) g.DrawImage(Image, (Width-Image.Width)/2, (Height-Image.Height)/2);
-                else ControlPaint.DrawImageDisabled(g, Image, (Width-Image.Width)/2, (Height-Image.Height)/2, BackColor);
-                return;
-            }
-            if (tabButton)
-            {
-                HostDesign.Title(g, Text, textRect, (int)(16*g.DpiX/96), ForeColor, true, true);
-                return;
-            }
             if (align == TextFormatFlags.Left)
             {
                 int inset = Padding.Left;
@@ -264,13 +265,12 @@ namespace Showbase
 
     class HostWindow : Form
     {
-        internal static readonly Color Bg = Color.FromArgb(12, 12, 13), Paper = Color.FromArgb(244, 244, 245), Lime = Color.FromArgb(196, 237, 67);
-        internal static readonly Color Side = Color.FromArgb(24, 24, 26), Card = Color.FromArgb(41, 41, 46), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
+        internal static readonly Color Bg = Color.FromArgb(25,25,23), Paper = Color.FromArgb(244, 244, 245), Accent = Color.FromArgb(255, 149, 126);
+        internal static readonly Color Side = Color.FromArgb(35,35,32), Card = Color.FromArgb(54,54,50), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
         readonly WorkspacePanel body = new WorkspacePanel();
         readonly FlowLayoutPanel nav = new FlowLayoutPanel(), shelf = new FlowLayoutPanel();
         readonly Panel rail = new Panel();
-        readonly TextBox search = new TextBox();
-        readonly Label foot = new Label();
+        readonly TextBox search;
         readonly NotifyIcon tray = new NotifyIcon();
         readonly JavaScriptSerializer json = new JavaScriptSerializer
         {
@@ -278,15 +278,14 @@ namespace Showbase
         };
         internal static readonly Color Subtitle = Color.FromArgb(190, 192, 190);
         readonly List<Image> navImages = new List<Image>();
-        readonly ToolTip hints = new ToolTip();
         readonly List<Button> navigation = new List<Button>();
         readonly List<string> history = new List<string>
         {
-            "home"
+            "library"
         };
         int historyIndex, originGeneration;
         readonly float dpiScale;
-        Button back, forward, profileNav;
+        Button profileNav;
         HttpClient http;
         CookieContainer cookies;
         Uri sessionOrigin;
@@ -344,7 +343,7 @@ namespace Showbase
 
         Process broker;
         Dictionary<string, object> state = new Dictionary<string, object>();
-        string tab = "home", lastState = "", notice = "";
+        string tab = "library", lastState = "", notice = "";
         bool busy = true, closing = false, acknowledged = false, brokerStopped;
         readonly Dictionary<string, Image> shelfArt = new Dictionary<string, Image>();
         readonly HashSet<string> entitlements = new HashSet<string>();
@@ -357,7 +356,7 @@ namespace Showbase
         }
 
         string displayName = "", storeSelection = "";
-        bool showRoomCode;
+        bool showRoomCode, moreLobbyActions;
         string selectedParticipant = "";
         readonly Queue<string> events = new Queue<string>();
         public HostWindow()
@@ -368,7 +367,7 @@ namespace Showbase
             StartPosition = FormStartPosition.CenterScreen;
             using (var graphics = CreateGraphics())
                 dpiScale = graphics.DpiX / 96;
-            Font = new Font("Segoe UI", 10);
+            Font = new Font(HostDesign.TextFace, 10);
             AutoScaleMode = AutoScaleMode.None;
             var area = Screen.FromControl(this).WorkingArea;
             ClientSize = new Size(Math.Min(D(1150), area.Width - D(22)), Math.Min(D(715), area.Height - D(44)));
@@ -413,29 +412,10 @@ namespace Showbase
             };
             leading.Controls.Add(brand);
             var logo = Button("Showbase", 130, delegate { Jump("home"); });
-            logo.Font = new Font("Segoe UI", 12, FontStyle.Bold);
             logo.Tag = "home";
             logo.AccessibleName = "Showbase — главная";
             navigation.Add(logo);
             leading.Controls.Add(logo);
-            back = Button("‹", 34, delegate
-            {
-                Travel(-1);
-            });
-            forward = Button("›", 34, delegate
-            {
-                Travel(1);
-            });
-            back.Text = back.AccessibleName = "Назад";
-            forward.Text = forward.AccessibleName = "Вперёд";
-            back.Image = navImages[0];
-            forward.Image = navImages[1];
-            ((TileButton)back).SymbolOnly = ((TileButton)forward).SymbolOnly = true;
-            hints.SetToolTip(back, "Назад (Alt+←)");
-            hints.SetToolTip(forward, "Вперёд (Alt+→)");
-            forward.AccessibleName = "Вперёд";
-            leading.Controls.Add(back);
-            leading.Controls.Add(forward);
             nav.AutoSize = true;
             nav.WrapContents = false;
             nav.Margin = Padding.Empty;
@@ -457,7 +437,7 @@ namespace Showbase
             var searchBlock = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = D(56)
+                Height = D(64)
             };
             var shelfTitle = new Label
             {
@@ -465,16 +445,36 @@ namespace Showbase
                 Dock = DockStyle.Top,
                 Height = D(29),
                 ForeColor = Muted,
-                Font = new Font("Segoe UI", 10)
+                Font = new Font(HostDesign.TextFace, 10)
             };
+            var searchBar = new ToolStrip {
+                Dock = DockStyle.Bottom, Height = D(36), AutoSize = false, BackColor = Card,
+                GripStyle = ToolStripGripStyle.Hidden, CanOverflow = false, TabStop = true,
+                Padding = new Padding(D(10), 0, D(10), 0), RenderMode = ToolStripRenderMode.System
+            };
+            var searchItem = new ToolStripTextBox {
+                AutoSize = false, Width = D(174), Name = "ShelfFilter", Font = Font, AccessibleName = "Поиск игр",
+                ForeColor = Ink, BackColor = Card, BorderStyle = BorderStyle.None, MaxLength = 80,
+                Margin = Padding.Empty
+            };
+            search = searchItem.TextBox;
             search.Name = "GameSearch";
             search.AccessibleName = "Поиск игр";
-            search.MaxLength = 80;
-            search.Dock = DockStyle.Bottom;
-            search.ForeColor = Ink;
-            search.BackColor = Card;
-            search.BorderStyle = BorderStyle.FixedSingle;
-            searchBlock.Controls.Add(search);
+            if (SystemInformation.HighContrast)
+            {
+                searchItem.BackColor = searchBar.BackColor = SystemColors.Window;
+                searchItem.ForeColor = SystemColors.WindowText;
+            }
+            searchBar.Items.Add(searchItem);
+            searchBar.Paint += delegate(object sender, PaintEventArgs args) {
+                var rect = searchBar.ClientRectangle;
+                using (var edge = new Pen(search.Focused ? Accent : Muted, search.Focused ? D(2) : 1))
+                    args.Graphics.DrawLine(edge, 0, rect.Height-2, rect.Width, rect.Height-2);
+            };
+            search.Enter += delegate { searchBar.Invalidate(); };
+            search.Leave += delegate { searchBar.Invalidate(); };
+            searchBar.MouseDown += delegate { search.Focus(); };
+            searchBlock.Controls.Add(searchBar);
             searchBlock.Controls.Add(shelfTitle);
             shelf.Dock = DockStyle.Fill;
             shelf.FlowDirection = FlowDirection.TopDown;
@@ -492,7 +492,6 @@ namespace Showbase
             body.WrapContents = false;
             body.Padding = new Padding(D(24), D(14), D(16), D(12));
             body.BackColor = Bg;
-            if (!SystemInformation.HighContrast) { body.BackgroundImage = HostDesign.Field; body.BackgroundImageLayout = ImageLayout.Tile; }
             var bottom = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
@@ -529,11 +528,6 @@ namespace Showbase
                 navigation.Add(btn);
             }
 
-            foot.Width = D(490);
-            foot.Height = D(40);
-            foot.ForeColor = Muted;
-            foot.TextAlign = ContentAlignment.MiddleLeft;
-            bottom.Controls.Add(foot);
             Controls.Add(body);
             Controls.Add(rail);
             Controls.Add(bottom);
@@ -570,7 +564,6 @@ namespace Showbase
             tray.Visible = true;
             Resize += delegate
             {
-                back.Visible = forward.Visible = ClientSize.Width >= D(1080);
                 if (WindowState == FormWindowState.Minimized)
                     Hide();
             };
@@ -618,7 +611,7 @@ namespace Showbase
                 Width = D(width),
                 Height = D(36),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = primary ? Lime : Card,
+                BackColor = primary ? Accent : Card,
                 ForeColor = primary ? Bg : Ink,
                 Cursor = Cursors.Hand,
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -626,7 +619,7 @@ namespace Showbase
                 UseVisualStyleBackColor = false
             };
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(212, 248, 143) : Color.FromArgb(59, 59, 66);
+            b.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(255, 180, 158) : Color.FromArgb(59, 59, 66);
             b.Click += delegate
             {
                 try
@@ -658,7 +651,7 @@ namespace Showbase
                 Width = Span,
                 Height = D(height),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
+                Font = new Font(HostDesign.TextFace, size, bold ? FontStyle.Bold : FontStyle.Regular),
                 ForeColor = color,
                 Margin = new Padding(0, 0, 0, 4)
             };
@@ -776,8 +769,8 @@ namespace Showbase
                     btn.TextAlign = ContentAlignment.MiddleLeft;
                     btn.Padding = new Padding(D(12), 0, 0, 0);
                     btn.Margin = new Padding(0, D(4), 0, 0);
-                    btn.ForeColor = id == (tab == "store" && storeSelection != "" ? storeSelection : Value("gameId")) ? Lime : Ink;
-                    btn.BackColor = btn.ForeColor == Lime ? Card : Side;
+                    btn.ForeColor = id == (tab == "store" && storeSelection != "" ? storeSelection : Value("gameId")) ? Accent : Ink;
+                    btn.BackColor = btn.ForeColor == Accent ? Card : Side;
                     btn.Enabled = id == Value("gameId") || FieldValue(game, "status") == "development" || FieldValue(game, "status") == "soon" || (!busy && !Flag("running"));
                     shelf.Controls.Add(btn);
                 }
@@ -814,22 +807,6 @@ namespace Showbase
         string Value(string key)
         {
             return state.ContainsKey(key) && state[key] != null ? state[key].ToString() : "";
-        }
-
-        string Mode
-        {
-            get
-            {
-                switch (Value("mode"))
-                {
-                    case "direct-only":
-                        return "Прямое соединение";
-                    case "prefer-direct":
-                        return "Прямое соединение с резервом";
-                    default:
-                        return "Через сервер Showbase";
-                }
-            }
         }
 
         void Jump(string key)
@@ -946,10 +923,7 @@ namespace Showbase
             rail.Visible = tab == "store" || tab == "library";
             if (rail.Visible && !search.Focused)
                 PopulateShelf();
-            back.Enabled = historyIndex > 0;
-            forward.Enabled = historyIndex + 1 < history.Count;
             profileNav.Text = accountId.Length > 0 ? "Профиль" : "Аккаунт";
-            foot.Text = "Host " + Updates.Current + "    /    " + (Flag("running") ? (Flag("online") ? "Лобби на связи" : "Локальное управление") : acknowledged ? "Можно начать игру" : brokerStopped ? "Соединение с Host потеряно" : "Запуск Host…");
             while (body.Controls.Count > 0)
             {
                 var c = body.Controls[0];
@@ -961,7 +935,7 @@ namespace Showbase
             {
                 bool on = (string)item.Tag == tab;
                 ((TileButton)item).Current = on;
-                item.BackColor = on ? HostDesign.Paper : Side;
+                item.BackColor = on ? HostDesign.TabColor(tab) : Side;
                 item.ForeColor = on ? HostDesign.Dark : Ink;
                 item.FlatAppearance.MouseOverBackColor = on ? Color.White : Card;
             }
@@ -986,7 +960,6 @@ namespace Showbase
             }
             else if (tab == "library")
             {
-                Head("Библиотека", "");
                 if (LotomalLab && acknowledged && Value("gameId") == "lotomal")
                 {
                     Line("Оригинальный Lotomal · локальная проверка", 14, 34, Ink, true);
@@ -1001,39 +974,27 @@ namespace Showbase
                 Hero();
                 if (!acknowledged)
                     Line(brokerStopped ? "Связь с Host потеряна. Откройте клиент заново." : "Загружаем библиотеку…", 11, 34, Muted);
-                else if (Flag("installed"))
-                {
-                    Line("Установлено на этом компьютере", 10, 26, Muted);
-                    if (Flag("running"))
-                        Row(Button("Управление лобби", 195, delegate
-                        {
-                            Jump("lobby");
-                        }, true));
-                    else
-                        Row(Cmd(Flag("recover") ? "Продолжить лобби" : "Создать лобби", 200, Flag("recover") ? "recover" : "start", true, true));
-                    Line("Об игре", 16, 36, Ink, true);
-                    Line(Value("summary"), 11, 70, Muted);
-                    var details = CatalogItem(Value("gameId"));
-                    if (details != null)
-                        Line(FieldValue(details, "developer") + "    /    " + FieldValue(details, "players"), 11, 34, DetailText);
-                    Row(Button("Управление файлами", 190, delegate
-                    {
-                        storeSelection = Value("gameId");
-                        Jump("store");
-                    }));
-                }
                 else
                 {
-                    Line("Модуль не установлен", 12, 34, Ink, true);
-                    if (Value("gameId") == "lotomal")
+                    bool installed = Flag("installed");
+                    if (!installed && Value("gameId") == "lotomal")
                         Row(InstallAction(), ModuleRelease());
-                    else
+                    else if (!installed)
                         Row(InstallAction());
+                    else if (Flag("running"))
+                        Row(Button("Управление лобби", 195, delegate { Jump("lobby"); }, true));
+                    else
+                        Row(Cmd(Flag("recover") ? "Продолжить лобби" : "Создать лобби", 200, Flag("recover") ? "recover" : "start", true, true));
+                    Line(installed ? "Установлено на этом компьютере" : "Требуется установка", 10, 27, Muted);
                     Line("Об игре", 16, 36, Ink, true);
-                    Line(Value("summary"), 11, 60, Muted);
+                    Line(Value("summary"), 11, 44, Muted);
+                    if (installed)
+                    {
+                        var files = Button("Управление файлами", 190, delegate { storeSelection = Value("gameId"); Jump("store"); });
+                        if (Value("gameId") == "lotomal") Row(files, ModuleRelease());
+                        else Row(files);
+                    }
                 }
-                if (Flag("installed") && Value("gameId") == "lotomal")
-                    Row(ModuleRelease());
             }
             else if (tab == "game")
             {
@@ -1059,7 +1020,7 @@ namespace Showbase
             else if (tab == "store")
             {
                 Head("Магазин", "");
-                var listing = CatalogItem(storeSelection);
+                var listing = CatalogItem(storeSelection.Length == 0 ? Value("gameId") : storeSelection);
                 if (listing != null && (FieldValue(listing, "status") != "available" || FieldValue(listing,"id") != Value("gameId")))
                 {
                     var title = FieldValue(listing, "title");
@@ -1083,7 +1044,7 @@ namespace Showbase
                     Line(Value("summary"), 11, 70, Muted);
                     if (Flag("installed"))
                     {
-                        Line("Установлена версия " + Value("version"), 10, 30, Lime);
+                        Line("Установлена версия " + Value("version"), 10, 30, Accent);
                         Row(Button("В библиотеку", 135, delegate
                         {
                             Jump("library");
@@ -1119,32 +1080,37 @@ namespace Showbase
             }
             else if (tab == "lobby")
             {
-                Head("Лобби", "Управление игровой сессией на вашем Host.");
-                if (!Flag("running"))
+                string gameName = Value("gameTitle");
+                if (!acknowledged)
+                    Head("Лобби", brokerStopped ? "Связь с Host потеряна. Откройте клиент заново." : "Открываем библиотеку…");
+                else if (!Flag("running"))
                 {
-                    Hero();
-                    Line(Flag("recover") ? "Есть сохранённая комната" : "Новая игровая комната", 15, 33, Ink, true);
-                    Line("Режим подключения  ·  " + Mode, 11, 33, Muted);
-                    if (Flag("recover"))
-                        Row(Cmd("Продолжить лобби", 175, "recover", Flag("installed"), true), Cmd("Создать новое", 155, "start", Flag("installed")));
-                    else
-                        Row(Cmd("Создать лобби", 165, "start", Flag("installed"), true));
+                    Head("Лобби " + gameName, Flag("recover") ? "Есть сохранённое лобби" : "Лобби ещё не создано");
                     if (!Flag("installed"))
-                        Row(Button("Установить модуль", 173, delegate
-                        {
-                            Jump("store");
-                        }));
+                    {
+                        Line("Установите игру, чтобы провести первый раунд.", 11, 34, Ink);
+                        Row(InstallAction());
+                    }
+                    else if (Flag("recover"))
+                        Row(Cmd("Продолжить лобби", 175, "recover", true, true), Cmd("Создать новое", 155, "start", true));
+                    else
+                        Row(Cmd("Создать лобби", 165, "start", true, true));
                 }
                 else
                 {
-                    Line(Flag("online") ? "Участники могут подключиться" : "Доступно локальное управление", 11, 27, Lime, true);
-                    Line("Код комнаты", 10, 24, Muted, true);
-                    Line(showRoomCode ? Value("code") : "•••• ••••", 27, 48, DetailText, true);
-                    Row(Button(showRoomCode ? "Скрыть код" : "Показать код", 135, delegate
+                    Head("Лобби " + gameName, !Flag("publicPilot") ? "В эту комнату можно войти только с этого компьютера." :
+                        Flag("online") ? "Лобби открыто для приглашённых игроков" : "Лобби открыто локально. Подключение игроков недоступно.");
+                    Row(Link("Открыть экран ведущего", "local_owner", true, 216, true),
+                        Flag("publicPilot") ? Link("Скопировать ссылку игрока", "player", false, 225) : Link("Открыть экран игрока", "player", true, 202));
+                    if (!Flag("guestOpen"))
+                        Line("Приглашение действует 5 минут и подходит одному игроку.", 10, 28, Muted);
+                    if (Flag("guestOpen"))
                     {
-                        showRoomCode = !showRoomCode;
-                        Render();
-                    }));
+                        Row(Button(showRoomCode ? "Скрыть код" : "Показать код", 140, delegate { showRoomCode = !showRoomCode; Render(); }),
+                            Button("Участники", 140, delegate { Jump("participants"); }));
+                        if (showRoomCode) Line(Value("code"), 20, 42, Ink, true);
+                    }
+                    else Row(Button("Участники", 140, delegate { Jump("participants"); }));
                     if (Flag("publicPilot"))
                     {
                         if (!Flag("online"))
@@ -1185,25 +1151,20 @@ namespace Showbase
                         }));
                     }
 
-                    if (Flag("publicPilot"))
-                        Row(Button("Устройства на сайте", 190, delegate
+                    Row(Button(moreLobbyActions ? "Свернуть" : "Ещё действия", 150, delegate { moreLobbyActions = !moreLobbyActions; Render(); }));
+                    if (moreLobbyActions)
+                    {
+                        Row(Link("Ссылка зрителю", "spectator", false, 160), Link("Ссылка оператору", "admin", false, 174),
+                            Flag("publicPilot") ? Link("Открыть как игрок", "player", true, 174) : Link("Скопировать ссылку игрока", "player", false, 225));
+                        Row(Link("Ссылка для OBS", "local_overlay", false, 170), Link("Открыть экран OBS", "local_overlay", true, 180));
+                        if (Flag("publicPilot"))
+                            Row(Button("Устройства на сайте", 190, delegate { Open(new Uri(new Uri(PublicSite), "/#profile").AbsoluteUri); }));
+                        Row(Button("Остановить лобби", 168, delegate
                         {
-                            Open(new Uri(new Uri(PublicSite), "/#profile").AbsoluteUri);
+                            if (MessageBox.Show(this, "Остановить лобби и сохранить игру?", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                                Send("stop");
                         }));
-                    Line("Подключение: " + Mode, 11, 32, Muted);
-                    Row(Link("Управление игрой", "local_owner", true, 184, true), Link("Открыть как игрок", "player", true, 169));
-                    Line(Flag("guestOpen") ? "Приглашения" : "Одноразовые приглашения · 5 минут", 15, 37, Ink, true);
-                    Row(Link("Ссылка игрока", "player", false, 145), Link("Для зрителя", "spectator", false, 130), Link("Для оператора", "admin", false, 142));
-                    Row(Link("OBS Browser Source", "local_overlay", false, 179), Link("Открыть overlay", "local_overlay", true, 145));
-                    Line(Flag("publicPilot") ? "Игроки входят через сайт. Управление и OBS доступны на этом компьютере." : "Локальная комната. Ссылки открываются на этом компьютере.", 10, 34, Muted);
-                    Row(Button("Участники", 140, delegate
-                    {
-                        Jump("participants");
-                    }), Button("Остановить лобби", 161, delegate
-                    {
-                        if (MessageBox.Show(this, "Остановить сервер и сохранить комнату?", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
-                            Send("stop");
-                    }));
+                    }
                 }
             }
             else if (tab == "settings")
@@ -1376,7 +1337,7 @@ namespace Showbase
             if (busy && tab != "account" && tab != "streams")
                 Line("Выполняется…", 10, 28, Muted);
             if (notice != "")
-                Line(notice, 10, 48, Lime);
+                Line(notice, 10, 48, Accent);
             body.ResumeLayout(true);
             ResizeContent();
             body.AutoScrollPosition = new Point(0, oldScroll);
@@ -1397,10 +1358,12 @@ namespace Showbase
             {
                 Line(Flag("hasRoomPassword") ? "Общий пароль включён" : "Вход по персональным приглашениям", 11, 32, Muted);
                 Row(Button("Изменить общий пароль", 215, delegate {
-                    using (var dialog = new Form {Text="Пароль для новых игроков", Width=410, Height=143, StartPosition=FormStartPosition.CenterParent})
-                    using (var input = new TextBox {Dock=DockStyle.Top, UseSystemPasswordChar=true, MaxLength=60})
+                    using (var dialog = new Form {Text="Пароль для новых игроков", ClientSize=new Size(D(404),D(138)), Font=Font, BackColor=Side, ForeColor=Ink, Padding=new Padding(D(14)), StartPosition=FormStartPosition.CenterParent})
+                    using (var input = new TextBox {Dock=DockStyle.Top, UseSystemPasswordChar=true, MaxLength=60, AccessibleName="Пароль для новых игроков", BackColor=Card, ForeColor=Ink, BorderStyle=BorderStyle.FixedSingle})
                     using (var apply = new System.Windows.Forms.Button {Text="Сохранить (пустой — отключить)", Dock=DockStyle.Bottom, DialogResult=DialogResult.OK}) {
-                        dialog.Controls.Add(input); dialog.Controls.Add(apply); dialog.AcceptButton=apply;
+                        var label = new Label {Text="Пароль для новых игроков", Dock=DockStyle.Top, Height=D(26)};
+                        apply.BackColor=Card; apply.ForeColor=Ink; apply.FlatStyle=FlatStyle.Flat; apply.Height=D(32);
+                        dialog.Controls.Add(input); dialog.Controls.Add(label); dialog.Controls.Add(apply); dialog.AcceptButton=apply;
                         if (dialog.ShowDialog(this)==DialogResult.OK) Send(new {cmd="room-password", value=input.Text});
                     }
                 }));
@@ -2151,9 +2114,9 @@ namespace Showbase
                 {
                     await TwitchLogin();
                 }, true);
-                connect.BackColor = Color.FromArgb(112,47,194);
-                connect.ForeColor = Color.White;
-                connect.FlatAppearance.MouseOverBackColor = Color.FromArgb(130,56,216);
+                connect.BackColor = HostDesign.Paper;
+                connect.ForeColor = HostDesign.Dark;
+                connect.FlatAppearance.MouseOverBackColor = Color.White;
                 Row(connect, Button("Открыть библиотеку", 198, delegate { Jump("library"); }));
             }
             else
@@ -2336,8 +2299,7 @@ namespace Showbase
                     var wasOnline = Flag("online");
                     bool lastPlatformReady = Flag("publicPilot") || Flag("platformReady");
                     state = message;
-                    if (!Flag("running"))
-                        showRoomCode = false;
+                    if (!Flag("running")) { showRoomCode = false; moreLobbyActions = false; }
                     if (wasRunning != Flag("running"))
                         Event(Flag("running") ? "Лобби запущено" : "Лобби остановлено");
                     if (wasOnline != Flag("online"))
@@ -2420,7 +2382,6 @@ namespace Showbase
             tray.Dispose();
             http.Dispose();
             images.Dispose();
-            hints.Dispose();
             foreach (var image in navImages) image.Dispose();
             foreach (var thumbnail in shelfArt.Values) if (thumbnail != null) thumbnail.Dispose();
             if (broker != null && !broker.HasExited)

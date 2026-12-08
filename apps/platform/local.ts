@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { catalog } from "./catalog.js";
+import { catalog, diagnosticModule } from "./catalog.js";
 import {
 	type Context,
 	loggedOut,
@@ -26,6 +26,7 @@ export class LocalPlatform implements PlatformStore {
 	constructor(
 		dir: string,
 		private readonly lobbyFile?: string,
+		private readonly sdkFixture = false,
 	) {
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		this.db = new DatabaseSync(join(dir, "platform.sqlite"));
@@ -66,7 +67,7 @@ export class LocalPlatform implements PlatformStore {
 			)
 				return null;
 			const { code, port, gameId } = row.data;
-			const game = catalog.find(
+			const game = [...catalog, diagnosticModule].find(
 				(game) => game.id === gameId && game.status === "available",
 			);
 			return game ? { code, port, gameId, title: game.title } : null;
@@ -118,7 +119,8 @@ export class LocalPlatform implements PlatformStore {
 	}
 	async acquire(id: string, ctx: Context) {
 		const user = await this.requireUser(ctx);
-		if (!catalog.some((g) => g.id === id && g.status === "available" && g.free))
+		const listings = this.sdkFixture ? [...catalog, diagnosticModule] : catalog;
+		if (!listings.some((g) => g.id === id && g.status === "available" && g.free))
 			throw new PlatformError(409, "Модуль пока недоступен.");
 		this.db
 			.prepare("INSERT INTO library VALUES(?,?) ON CONFLICT DO NOTHING")

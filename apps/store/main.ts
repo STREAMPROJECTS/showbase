@@ -1,7 +1,8 @@
-import { channelProfile, publicChannel, streamCards, streamFeed, type PublicChannel, type StreamFeed } from "./streams.js";
+import { channelProfile, publicChannel, streamCards, streamFeed, type PublicChannel } from "./streams.js";
 import {
 	auth,
 	cards,
+	categoryLabel,
 	developers,
 	download,
 	empty,
@@ -179,8 +180,22 @@ function route() {
 	const [path, query = ""] = (location.hash.slice(1) || "home").split("?");
 	return { path: path === "register" || path === "confirm" ? "login" : path || "home", query: new URLSearchParams(query) };
 }
+function updateAccountLink(path: string) {
+	const guest = !accountError && !session.user;
+	const destination = /^(?:home|catalog|library|lobbies|streams|download|developers|settings|game\/[\w.-]+|streamer\/[\w.-]+)$/.test(path) ? "#" + path : afterLogin || "#profile";
+	profile.href = guest ? (twitchAvailable ? "/api/twitch/start?returnTo=" + encodeURIComponent(destination) : "#login") : "#profile";
+	profile.classList.toggle("twitch-entry", guest);
+	if (guest) {
+		profile.setAttribute("aria-label", "Войти с Twitch");
+		profile.innerHTML = icon("twitch") + '<span>Войти</span>';
+	} else {
+		profile.removeAttribute("aria-label");
+		profile.innerHTML = icon("user") + "<span>" + html(accountError ? "Аккаунт недоступен" : session.user?.name) + "</span>";
+	}
+}
 function header(path: string) {
 	screen = path;
+	main.dataset.page = path.split("/")[0];
 	const navigation = byId("navigation");
 	if (navigation.dataset.path !== path) {
 		const previous = navigation.querySelector("[aria-current]")?.getBoundingClientRect();
@@ -196,8 +211,7 @@ function header(path: string) {
 		}
 		navigation.dataset.path = path;
 	}
-	profile.href = accountError || session.user ? "#profile" : "#login";
-	profile.innerHTML = `${icon("user")}<span>${html(accountError ? "Аккаунт недоступен" : (session.user?.name ?? "Войти"))}</span>`;
+	updateAccountLink(path);
 	byId("sidebar").classList.remove("open");
 	byId("menu").setAttribute("aria-expanded", "false");
 	announce("");
@@ -222,10 +236,10 @@ function catalogPage(term: string) {
 		[...new Set(games.map((g) => g.category))]
 			.map(
 				(c) =>
-					"<option " +
+					'<option value="' + html(c) + '" ' +
 					(filters.category === c ? "selected" : "") +
 					">" +
-					html(c) +
+					html(categoryLabel(c)) +
 					"</option>",
 			)
 			.join("") +
@@ -239,7 +253,7 @@ function results(term: string) {
 		(g) =>
 			(filters.status === "all" || filters.status === g.status) &&
 			(filters.category === "all" || filters.category === g.category) &&
-			`${g.title} ${g.category}`
+			`${g.title} ${categoryLabel(g.category)} ${g.category}`
 				.toLocaleLowerCase("ru")
 				.includes(term.toLocaleLowerCase("ru")),
 	);
@@ -279,8 +293,10 @@ async function destination(code: string) {
 async function loadLobbies(id: number, gameId?: string) {
 	try {
 		const feed = await request(lobbyList, "lobbies");
-		const lobbies = feed.lobbies.filter((l) => !gameId || l.gameId === gameId);
+		const lobbies = feed.lobbies.filter(l => games.some(g => g.id === l.gameId) && (!gameId || l.gameId === gameId));
 		if (id !== epoch) return;
+		const group = byId("live-list").closest<HTMLElement>(".game-activity > section");
+		if (group) group.hidden = lobbies.length === 0;
 		byId("live-list").innerHTML = lobbies.length
 			? '<div class="list">' +
 				lobbies
@@ -361,7 +377,6 @@ async function loadDevices(id: number) {
 }
 let streamTimer: number | undefined;
 let streamRequestId = 0;
-let lastFeed: StreamFeed | undefined;
 let lastStreamMarkup = "";
 function updateStreamsRegion(markup: string) {
  const target = byId("streams-list");
@@ -379,9 +394,6 @@ function updateStreamsRegion(markup: string) {
  if (retryButton) retryButton.disabled = false;
  if (screen.startsWith("streamer/")) document.title = (target.querySelector("h1")?.textContent ?? "Профиль стримера") + " · Showbase";
 }
-function displayFeed(feed: StreamFeed, gameId?: string) {
- updateStreamsRegion(streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100, screen === "streams", byId<HTMLInputElement>("stream-query")?.value));
-}
 async function loadChannel(key: string): Promise<PublicChannel | undefined> {
  let channelId = key;
  if (!/^[1-9][0-9]{0,21}$/.test(key)) {
@@ -395,9 +407,6 @@ async function loadChannel(key: string): Promise<PublicChannel | undefined> {
  if (data.profile.id !== channelId) throw Error("Некорректный ответ профиля");
  return data.profile;
 }
-main.addEventListener("input", (event) => {
- if ((event.target as HTMLElement).id === "stream-query" && lastFeed) displayFeed(lastFeed);
-});
 async function loadStreams(id: number, gameId?: string) {
 	clearTimeout(streamTimer);
 	const serial = ++streamRequestId;
@@ -411,8 +420,9 @@ async function loadStreams(id: number, gameId?: string) {
  } else {
   const feed = await request(streamFeed, "streams").catch(() => ({ status: "unavailable" as const, streams: [] }));
   if (id !== epoch || serial !== streamRequestId) return;
-  lastFeed = feed;
-  displayFeed(feed, gameId);
+  const group = byId("streams-list").closest<HTMLElement>(".game-activity > section");
+  if (group) group.hidden = feed.status !== "ok" || !feed.streams.some(stream => stream.gameId === gameId);
+  updateStreamsRegion(streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100));
  }
 	if (!document.hidden)
 		streamTimer = window.setTimeout(() => void loadStreams(id, gameId), 75000);
@@ -422,7 +432,6 @@ function render() {
 	if (!initialized) return;
 	clearTimeout(streamTimer);
 	const id = ++epoch;
-	lastFeed = undefined;
 	lastStreamMarkup = "";
 	header(path);
 	main.setAttribute("aria-busy", "false");
@@ -460,7 +469,7 @@ function render() {
 	} else if (path.startsWith("game/")) {
 		const game = games.find((g) => g.id === path.slice(5));
 		page = game
-			? gamePage(game, session)
+			? gamePage(game, session, gameReturnTarget(history.state?.gameReturn))
 			: empty(
 					"Игра не найдена",
 					"Проверьте адрес страницы.",
@@ -469,8 +478,7 @@ function render() {
 				);
 	} else if (path === "streams") {
 		page =
-			heading("Сейчас в эфире", "Трансляции ведущих Showbase на Twitch.") +
-			'<label class="stream-search">Найти эфир<input type="search" id="stream-query" placeholder="Канал или название эфира" maxlength="100"></label>' + liveRegion();
+			heading("Сейчас в эфире") + liveRegion();
 	} else if (/^streamer\/[a-z0-9_]{1,25}$/i.test(path)) {
 		page = liveRegion();
 	} else if (path === "lobbies") {
@@ -543,6 +551,11 @@ function render() {
 			location.replace("#profile");
 			return;
 		}
+		if (query.has("direct") && twitchAvailable) {
+			location.replace("/api/twitch/start?returnTo=" + encodeURIComponent(afterLogin || "#profile"));
+			return;
+		}
+
 		page = auth(
 			twitchAvailable,
 			afterLogin || "#profile",
@@ -555,7 +568,7 @@ function render() {
 		page = empty(
 			"Страница не найдена",
 			"Проверьте адрес или вернитесь в обзор.",
-			"#home",
+			"/",
 			"Открыть обзор",
 		);
 	if (page) main.innerHTML = page;
@@ -575,9 +588,11 @@ async function start() {
 	twitchConfig = request(validEnabled, "twitch/config").then(
 		(config) => {
 			twitchAvailable = config.enabled;
+			if (initialized) updateAccountLink(route().path);
 		},
 		() => {
 			twitchAvailable = false;
+			if (initialized) updateAccountLink(route().path);
 		},
 	);
 	const [catalog, account] = await Promise.allSettled([
@@ -612,6 +627,11 @@ async function run(
 	}
 }
 main.addEventListener("click", (e) => {
+	if ((e.target as Element).closest("a.crumb") && history.state?.returnByHistory && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+		e.preventDefault();
+		history.back();
+		return;
+	}
 	const b = (e.target as Element).closest<HTMLButtonElement>("button");
 	if (!b) return;
 	if (b.hasAttribute("data-device-retry")) {
@@ -667,7 +687,9 @@ main.addEventListener("click", (e) => {
 	}
 	if (b.dataset.status) {
 		filters.status = b.dataset.status;
-		render();
+		for (const chip of main.querySelectorAll<HTMLButtonElement>("[data-status]"))
+			chip.setAttribute("aria-pressed", String(chip === b));
+		byId("results").innerHTML = results(search.value);
 	}
 	if (b.id === "reset-filter") {
 		filters = { status: "all", category: "all" };
@@ -692,7 +714,7 @@ main.addEventListener("click", (e) => {
 	if (b.id === "logout")
 		void run(async () => {
 			session = await request(sessionData, "logout", {});
-			location.hash = "home";
+			location.assign("/");
 		}, b);
 });
 main.addEventListener("change", (e) => {
@@ -702,7 +724,7 @@ main.addEventListener("change", (e) => {
 	}
 	if (e.target instanceof HTMLSelectElement && e.target.id === "category") {
 		filters.category = e.target.value;
-		render();
+		byId("results").innerHTML = results(search.value);
 	}
 });
 main.addEventListener("submit", (e) => {
@@ -766,7 +788,8 @@ connectionChanged();
 function searchCatalog() {
 	const q = search.value;
 	const hash = `#catalog${q ? `?q=${encodeURIComponent(q)}` : ""}`;
-	history.replaceState(null, "", hash);
+	if (route().path === "catalog") history.replaceState(null, "", hash);
+	else history.pushState(null, "", hash);
 	render();
 	search.focus();
 }
@@ -814,7 +837,18 @@ profile.addEventListener("click", () => {
 	)
 		afterLogin = `#${path}`;
 });
-window.addEventListener("hashchange", async () => {
+function gameReturnTarget(value: unknown): string {
+	if (value === "/" || value === "#library") return value;
+	return typeof value === "string" && /^#catalog(?:\?[^#]*)?$/.test(value) ? value : "#catalog";
+}
+window.addEventListener("hashchange", async (event) => {
+	if (route().path.startsWith("game/") && !history.state?.gameReturn) {
+		const previous = new URL(event.oldURL).hash;
+		const from = !previous || previous === "#home" ? "/" : previous;
+		const target = gameReturnTarget(from);
+		history.replaceState({ ...history.state, gameReturn: target, returnByHistory: target === from }, "");
+	}
+	if (location.hash === "#home") history.replaceState(history.state, "", location.pathname + location.search);
 	if (["login", "profile"].includes(route().path)) {
 		await twitchConfig;
 	} else authMessage = "";

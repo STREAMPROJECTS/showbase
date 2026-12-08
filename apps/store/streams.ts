@@ -74,41 +74,33 @@ export function streamCards(
 	player: (code: string) => string,
 	gameId?: string,
 	limit = 100,
-	grouped = false,
- query = "",
 ) {
 	const streams = feed.streams
 		.filter((s) => !gameId || s.gameId === gameId)
-		.filter(s => [s.name, s.login, s.title].some(value => value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())))
   .slice(0, limit);
 	if (feed.status !== "ok" || !streams.length) {
 		const failed = feed.status !== "ok";
-  if (!failed && query.trim()) return '<p class="notice">По этому запросу эфиры не найдены.</p>';
-		return `<section class="live-empty"><span class="air-icon">${icon("streams")}</span><div><h3>${failed ? "Не удалось проверить эфиры" : "Сейчас нет открытых эфиров"}</h3><p>${failed ? "Данные о трансляциях временно недоступны." : "Здесь появляются ведущие, которые включили показ на Twitch."}</p></div><button type="button" class="button secondary" data-stream-retry>Обновить</button></section>`;
+		return failed
+			? '<div class="live-empty"><p>Не удалось проверить эфиры</p><button type="button" class="button secondary" data-stream-retry>Повторить</button></div>'
+			: '<p class="live-empty">Сейчас нет открытых эфиров</p>';
 	}
-	const grid = (rows: Stream[]) => (
+	return (
 		'<div class="stream-grid">' +
-		rows
+		streams
 			.map((s) => {
 				const avatar = imageUrl(s.avatar),
 					thumbnail = imageUrl(s.thumbnail);
 				const title = games.find((g) => g.id === s.gameId)?.title;
 				return `<article class="stream-card">
 			<div class="stream-preview">${thumbnail ? `<img src="${thumbnail}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon("streams")}<span class="on-air">В эфире</span><span class="viewer-count">${html(s.viewers.toLocaleString("ru"))} смотрят</span></div>
-			<div class="stream-info"><div class="stream-byline">${avatar ? `<img width="32" height="32" alt="" src="${avatar}" referrerpolicy="no-referrer">` : ""}<a href="#streamer/${encodeURIComponent(s.id)}"><strong>${html(s.name)}</strong></a>${s.hostOnline === true ? "<small>Host на связи</small>" : ""}</div>
-			<h3>${html(s.title)}</h3><p>${html(s.language.toUpperCase())}${title ? ` · ${html(title)}` : ""}</p>
+			<div class="stream-info"><div class="stream-byline">${avatar ? `<img width="32" height="32" alt="" src="${avatar}" referrerpolicy="no-referrer">` : ""}<a href="#streamer/${encodeURIComponent(s.id)}"><strong>${html(s.name)}</strong></a></div>
+			<h3>${html(s.title)}</h3>${title ? `<p>${html(title)}</p>` : ""}
 			<a class="button secondary" href="https://www.twitch.tv/${encodeURIComponent(s.login)}" target="_blank" rel="noopener noreferrer">Смотреть на Twitch ${icon("external")}</a>
-			${s.roomCode ? `<a class="textlink" href="${html(player(s.roomCode))}">Войти в лобби ${icon("arrow")}</a>` : "<small>Публичного лобби нет</small>"}</div></article>`;
+			${s.roomCode ? `<a class="textlink" href="${html(player(s.roomCode))}">Войти в лобби ${icon("arrow")}</a>` : ""}</div></article>`;
 			})
 			.join("") +
 		"</div>"
 	);
-	if (!grouped) return grid(streams);
-	const playing = streams.filter(s => s.gameId && s.roomCode);
-	const other = streams.filter(s => !(s.gameId && s.roomCode));
-	const section = (title: string, rows: Stream[]) =>
-		rows.length ? `<section><h2>${title}</h2>${grid(rows)}</section>` : "";
-	return section("Ведут открытую игру", playing) + section("Другие эфиры", other);
 }
 
 export interface PublicChannel {

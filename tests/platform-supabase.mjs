@@ -205,7 +205,7 @@ try {
 				"utf8",
 			),
 		);
-	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs"], {
+	const seed = spawnSync(process.execPath, ["apps/platform/seed.mjs", "--with-sdk-fixture"], {
 		encoding: "utf8",
 	});
 	assert.equal(seed.status, 0);
@@ -270,9 +270,10 @@ try {
 		b, true,
 	);
 	assert.notEqual(bob.user.id, signup.user.id);
+	await assert.rejects(() => adapter.acquire("showbase.test-game", a), e => e.status === 409);
 	for (let i = 0; i < 2; i++)
-		assert.deepEqual((await adapter.acquire("showbase.test-game", a)).library, [
-			"showbase.test-game",
+		assert.deepEqual((await adapter.acquire("showbase.sdk-fixture", a)).library, [
+			"showbase.sdk-fixture",
 		]);
 	assert.deepEqual((await adapter.session(b)).library, []);
 	await assert.rejects(
@@ -293,7 +294,7 @@ try {
 				a,
 			)
 		).library,
-		["showbase.test-game"],
+		["showbase.sdk-fixture"],
 	);
 	console.log(
 		"PASS real GoTrue + PostgREST local signup, login, profile, account isolation, free module, token refresh and logout",

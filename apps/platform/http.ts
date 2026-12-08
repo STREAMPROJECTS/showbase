@@ -17,6 +17,7 @@ type Options = {
 	origin: string;
 	dataDir?: string;
 	publicLobbyFile?: string;
+	localSdkFixture?: boolean;
 	supabase?: { url: string; publishableKey: string };
 };
 const maxBody = 8192;
@@ -82,7 +83,7 @@ export function createPlatform(options: Options) {
 			: undefined);
 	const store: PlatformStore = options.supabase
 		? new SupabasePlatform(options.supabase)
-		: new LocalPlatform(options.dataDir ?? ".showbase/platform", localFile);
+		: new LocalPlatform(options.dataDir ?? ".showbase/platform", localFile, options.localSdkFixture);
 	const twitch = new TwitchRoutes(
 		endpoint.origin,
 		store instanceof SupabasePlatform ? store : undefined,

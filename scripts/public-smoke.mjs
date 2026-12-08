@@ -28,12 +28,9 @@ try {
 			() => document.documentElement.scrollWidth <= innerWidth,
 		),
 	);
-	await guest.goto(home + "/#game/showbase.test-game");
-	await guest.getByRole("heading", { name: "Счётчик", level: 1 }).waitFor();
-	await guest.goto(home + "/#lobbies");
-	await guest
-		.getByText(publicURL.searchParams.get("room"), { exact: true })
-		.click();
+	await guest.goto(home + "/#game/lotomal");
+	await guest.getByRole("heading", { name: "Lotomal", level: 1 }).waitFor();
+	await guest.goto(publicURL.href);
 	async function enter(page, name) {
 		await page.getByLabel("Имя", { exact: true }).fill(name);
 		await page.getByRole("button", { name: "Войти", exact: true }).click();

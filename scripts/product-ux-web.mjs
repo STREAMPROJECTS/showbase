@@ -65,7 +65,7 @@ try {
  await page.locator("#offline").waitFor({state:"hidden"});
  await page.setViewportSize({width:1440,height:900});
  for (const [route,title,name] of [
-  ["catalog","Каталог игр","catalog"],["game/lotomal","Lotomal","lotomal"],["game/showbase.test-game","Счётчик","game"],
+  ["catalog","Каталог игр","catalog"],["game/lotomal","Lotomal","lotomal"],["game/wheel-show","Поле чудес","game"],
   ["lobbies","Лобби","lobbies"],["streams","Сейчас в эфире","streams"],
   ["streamer/42","Профиль стримера","streamer-unlisted"],
   ["login","Вход в Showbase","login"],["developers","Разработчикам","developers"]
@@ -78,10 +78,7 @@ try {
  await page.reload();
  await visit("profile","Профиль");
  await capture("profile");
- await visit("game/showbase.test-game","Счётчик");
- await page.getByRole("button",{name:"Добавить в библиотеку"}).click();
- await page.getByRole("link",{name:"В библиотеке",exact:true}).click();
- await page.getByRole("heading",{name:"Счётчик"}).waitFor();
+ await visit("library","Библиотека");
  await capture("library");
  await writeFile(join(out,"web-audit.json"), JSON.stringify({browser:browser.version(),results,errors},null,2)+"\n");
  assert.deepEqual(errors,[]);

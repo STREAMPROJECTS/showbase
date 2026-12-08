@@ -12,10 +12,30 @@ namespace Showbase
     {
         internal static readonly Color Paper = Color.FromArgb(250, 248, 243);
         internal static readonly Color Dark = Color.FromArgb(21, 21, 22);
+        internal static readonly Color Peach = Color.FromArgb(255, 195, 159);
+        internal static readonly Color Sky = Color.FromArgb(168, 219, 250);
+        internal static readonly Color Orchid = Color.FromArgb(213, 182, 251);
+        internal static readonly Color Sun = Color.FromArgb(255, 219, 130);
+
+        internal static Color TabColor(string tab)
+        {
+            switch (tab)
+            {
+                case "store": return Peach;
+                case "lobby": case "account": return Sky;
+                case "streams": return Orchid;
+                case "library": return Sun;
+                default: return Paper;
+            }
+        }
         static readonly PrivateFontCollection headings = new PrivateFontCollection(), controls = new PrivateFontCollection();
         static readonly IntPtr displayBytes, controlBytes;
         internal static readonly FontFamily Display, Interface;
-        internal static readonly Bitmap Field;
+        static readonly PrivateFontCollection bodyFonts = new PrivateFontCollection();
+        static readonly IntPtr bodyBytes, gdiFont;
+        internal static readonly FontFamily TextFace;
+        [DllImport("gdi32.dll")] static extern IntPtr AddFontMemResourceEx(IntPtr data, uint bytes, IntPtr reserved, ref uint count);
+        [DllImport("gdi32.dll")] static extern bool RemoveFontMemResourceEx(IntPtr handle);
         static IntPtr LoadFace(PrivateFontCollection fonts, string resource)
         {
             using (var stream = typeof(HostDesign).Assembly.GetManifestResourceStream(resource))
@@ -35,14 +55,19 @@ namespace Showbase
             controlBytes = LoadFace(controls,"showbase-control.ttf");
             Display = headings.Families[0];
             Interface = controls.Families[0];
-            using (var stream = assembly.GetManifestResourceStream("playfield.png"))
-            using (var image = Image.FromStream(stream))
-                Field = new Bitmap(image);
+            bodyBytes = LoadFace(bodyFonts,"showbase-text.ttf");
+            TextFace = bodyFonts.Families[0];
+            uint count = 0;
+            using (var stream = assembly.GetManifestResourceStream("showbase-text.ttf"))
+                gdiFont = AddFontMemResourceEx(bodyBytes, checked((uint)stream.Length), IntPtr.Zero, ref count);
         }
 
         internal static void Dispose()
         {
-            Field.Dispose();
+            if (gdiFont != IntPtr.Zero) RemoveFontMemResourceEx(gdiFont);
+            TextFace.Dispose();
+            bodyFonts.Dispose();
+            Marshal.FreeCoTaskMem(bodyBytes);
             Display.Dispose();
             Interface.Dispose();
             headings.Dispose();

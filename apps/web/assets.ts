@@ -15,6 +15,7 @@ export const assets = new Map([
 	["/registry.js", ["dist/apps/web/registry.js", "text/javascript"]],
 	["/games/test-game/ui.js", [moduleView("test-game"), "text/javascript"]],
 	["/games/lotomal/ui.js", [moduleView("lotomal"), "text/javascript"]],
+	["/brand.webp", ["apps/web/brand.webp", "image/webp"]],
 	["/tokens.css", ["apps/web/tokens.css", "text/css"]],
 	["/style.css", ["apps/web/style.css", "text/css"]],
 ] as const);

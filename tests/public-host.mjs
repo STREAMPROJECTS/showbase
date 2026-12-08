@@ -24,6 +24,7 @@ const site = "https://showbase-swart.vercel.app";
 const profile = await mkdtemp(join(tmpdir(), "showbase-public-test-"));
 const env = {
 	...process.env,
+	SHOWBASE_DIAGNOSTIC_MODULE: "1",
 	SHOWBASE_PROFILE: profile,
 	SHOWBASE_PLATFORM_PORT: "4380",
 };
@@ -92,7 +93,7 @@ try {
 	assert.equal(updated.data.user.id, owner.user.id);
 	assert.equal(
 		(await owner.api("library", { gameId: "showbase.test-game" })).status,
-		200,
+		409,
 	);
 	assert.equal((await other.api("session")).data.library.length, 0);
 	assert.equal((await other.api("library", { gameId: "lotomal" })).status, 409);

@@ -46,6 +46,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	const proc = processFor("scripts/alpha-server.mjs", {
 		...process.env,
 		SHOWBASE_PLATFORM_PORT: String(port),
+		SHOWBASE_DIAGNOSTIC_MODULE: "1",
 		SHOWBASE_PLATFORM_DATA: files,
 		SHOWBASE_ALPHA_LOCAL_PLAYER: "http://127.0.0.1:1/",
 		SHOWBASE_ALPHA_LOBBY_FILE: listing,
@@ -133,12 +134,12 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		await cold.goto(origin + "/#home", { waitUntil: "commit" });
 		await cold.locator(".discovery").getByText("Локально в Host", { exact: true }).waitFor();
 		assert.ok(await cold.locator("#navigation a").count() > 0);
-		assert.equal(await cold.locator(".game-ticket img").count(), 3);
+		assert.equal(await cold.locator(".game-ticket img").count(), 2);
 		const input = cold.getByLabel("Код лобби", { exact: true });
 		await input.fill("A1B2");
 		await input.evaluate(el => el.setSelectionRange(2, 2));
 		releaseScript();
-		await cold.locator(".lobby").first().waitFor();
+		await cold.getByText("Публичных лобби пока нет").waitFor();
 		assert.equal(await input.inputValue(), "A1B2");
 		assert.ok(await input.evaluate(el => document.activeElement === el && el.selectionStart === 2));
 	} finally {
@@ -156,11 +157,15 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		"/build-manifest.json",
 	);
 	await page("home", "Игровая площадка", "web-home");
-	await p.locator(".discovery").getByRole("link", { name: /Счётчик/ }).click();
+	await p.locator(".discovery").getByRole("link", { name: /Lotomal/ }).click();
 	await p
-		.getByRole("heading", { name: "Счётчик", exact: true, level: 1 })
+		.getByRole("heading", { name: "Lotomal", exact: true, level: 1 })
 		.waitFor();
 	await shot(p, "web-game");
+	await p.getByRole("link", {name:"На главную", exact:true}).click();
+	await p.getByRole("heading",{name:"Игровая площадка"}).waitFor();
+	await p.goto(origin + "/#game/showbase.test-game");
+	await p.getByRole("heading",{name:"Игра не найдена"}).waitFor();
 	await page("streams", "Сейчас в эфире", "web-streams");
 	await p
 		.getByText(/Не удалось проверить эфиры|Сейчас нет открытых эфиров/)
@@ -168,9 +173,9 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await page("catalog", "Каталог игр", "web-catalog");
 	const lotomalCard = p.locator("article").filter({ has: p.locator('a[href="#game/lotomal"]') });
 	await lotomalCard.getByText("Локально в Host").waitFor();
-	assert.equal(await lotomalCard.getByRole("link", { name: "Скачать Showbase Host" }).getAttribute("href"), "#download");
+	assert.equal(await lotomalCard.getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await lotomalCard.locator(".game-card").click();
-	await p.getByText(/Вход в публичные комнаты Lotomal пока закрыт/).waitFor();
+	await p.getByText(/Чтобы провести игру, скачайте/).waitFor();
 	assert.equal(await p.getByText(/Установка (станет доступна|откроется)/).count(), 0);
 	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).click();
 	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
@@ -179,11 +184,11 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	assert.equal(await p.locator(".game-card").count(), 1);
 	assert.equal(await p.locator(".editions").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await p.locator(".game-card").click();
-	await p.getByRole("heading", { name: "Wheel Show", exact: true }).waitFor();
+	await p.getByRole("heading", { name: "Поле чудес", exact: true }).waitFor();
 	assert.equal(await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await page("catalog", "Каталог игр");
 	await p.getByRole("button", { name: "Все игры", exact: true }).click();
-	await p.getByRole("searchbox").fill("Wheel Show");
+	await p.getByRole("searchbox").fill("Поле чудес");
 	assert.equal(await p.locator(".game-card").count(), 1);
 	await p.getByRole("searchbox").fill("неизвестное название");
 	await p.getByText("Игры не найдены").waitFor();
@@ -249,6 +254,16 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		.waitFor();
 	await p.unroute("**/api/devices");
 
+	// An explicitly injected SDK fixture exercises acquisition while the public shelf has no free module.
+	const { diagnosticModule } = await import("../dist/apps/platform/catalog.js");
+	const sdkCatalog = async route => {
+		const response = await route.fetch();
+		const {games} = await response.json();
+		assert(!games.some(row => row.id === diagnosticModule.id));
+		await route.fulfill({json:{games:[...games,diagnosticModule]}});
+	};
+	await p.route("**/api/catalog", sdkCatalog);
+	await p.reload();
 	await page("game/showbase.test-game", "Счётчик");
 	await p.getByRole("button", { name: "Добавить в библиотеку" }).click();
 	await p.getByRole("link", { name: "В библиотеке", exact: true }).click();
@@ -268,6 +283,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			viewport: { width: 1440, height: 960 },
 		}),
 		guest = await guestCtx.newPage();
+	await guest.route("**/api/catalog", sdkCatalog);
 	await guest.goto(`${origin}/#lobbies`);
 	await guest.getByText(host.code, { exact: true }).waitFor();
 	await shot(guest, "web-lobbies");
@@ -370,13 +386,13 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		title: "Тестовый эфир",
 		viewers: 3,
 		language: "ru",
-		gameId: "showbase.test-game",
+		gameId: "lotomal",
 	};
 	await p.unroute("**/api/streams");
 	await p.route("**/api/streams", (r) =>
 		r.fulfill({ json: { status: "ok", streams: [fixture] } }),
 	);
-	await p.getByRole("button", { name: "Обновить" }).click();
+	await p.reload();
 	await p.getByText(fixture.title).waitFor();
 	assert.equal(
 		await p
@@ -385,9 +401,8 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		"https://www.twitch.tv/showbase_fixture",
 	);
 	assert.equal(await p.getByRole("link", { name: /Войти в лобби/ }).count(), 0);
- await p.getByLabel("Найти эфир").fill("несуществующий");
- await p.getByText("По этому запросу эфиры не найдены.").waitFor();
- await p.getByLabel("Найти эфир").fill("showbase");
+ assert.equal(await p.getByLabel("Найти эфир").count(), 0);
+ assert.equal(await p.getByText("Другие эфиры").count(), 0);
  let profileStatus = 200;
  let twitchLive = true;
  await p.route("**/api/streamer?id=42", r => r.fulfill({status:profileStatus, json: profileStatus === 200
@@ -413,7 +428,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			json: { status: "ok", streams: [{ ...fixture, roomCode: "AB1234CD" }] },
 		}),
 	);
-	await page("game/showbase.test-game", "Счётчик");
+	await page("game/lotomal", "Lotomal");
 	assert.match(
 		await p.getByRole("link", { name: /Войти в лобби/ }).getAttribute("href"),
 		/room=AB1234CD/,
@@ -442,6 +457,17 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 			.getAttribute("href"),
 		/^\/api\/twitch\/start\?/,
 	);
+	await page("game/lotomal", "Lotomal");
+	const signIn = p.locator("#account-link");
+	await signIn.getByText("Войти", {exact:true}).waitFor();
+	assert.equal(await signIn.locator("use").getAttribute("href"), "/identity/icons.svg#twitch-logo");
+	assert.equal(await signIn.getAttribute("href"), "/api/twitch/start?returnTo=%23game%2Flotomal");
+	await p.route("**/api/twitch/start?*", route => route.fulfill({contentType:"text/plain", body:"OAuth start"}));
+	await signIn.click();
+	await p.waitForURL("**/api/twitch/start?*");
+	await p.goBack();
+	await p.unroute("**/api/twitch/start?*");
+
 	await p.unroute("**/api/session");
 	const twitchUser = {
 		id: "42",

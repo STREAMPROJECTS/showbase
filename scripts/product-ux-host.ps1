@@ -1,4 +1,4 @@
-﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly, [switch]$OriginalLotomal)
+﻿param([string]$Installer="artifacts/Showbase-Alpha-Setup.exe", [string]$OutputDirectory="docs/product-ux", [switch]$LibraryInstall, [switch]$TwitchOnly, [switch]$OriginalLotomal, [switch]$PlayerCatalog)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -51,6 +51,16 @@ public class PreviewMeasureWindow {
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent,Callback callback,IntPtr data);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder name,int size);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr WriteText(IntPtr window,int message,IntPtr count,string text);
+  public static bool FilterLibrary(IntPtr window,string text) {
+    bool found=false;
+    EnumChildWindows(window,delegate(IntPtr child,IntPtr state) {
+      var cls=new System.Text.StringBuilder(128); GetClassName(child,cls,cls.Capacity);
+      if(!IsWindowVisible(child) || !cls.ToString().StartsWith("WindowsForms10.EDIT")) return true;
+      WriteText(child,12,IntPtr.Zero,text); found=true; return false;
+    },IntPtr.Zero);
+    return found;
+  }
   public static IntPtr Button(IntPtr window,string label) { return Child(window,label,true); }
   public static IntPtr Child(IntPtr window,string label,bool buttonOnly) {
     IntPtr result=IntPtr.Zero;
@@ -170,6 +180,7 @@ $renderer=Join-Path $testRoot 'ProductUxCapture.exe'
 $csc=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $csc /nologo /utf8output /codepage:65001 /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$renderer" (Resolve-Path -LiteralPath "scripts/ProductUxCapture.cs").Path
 if($LASTEXITCODE -ne 0){throw 'Capture helper compilation failed'}
+if (!$PlayerCatalog) {$env:SHOWBASE_DIAGNOSTIC_MODULE='1'}
 foreach($render in @($false,$true)) {
 $env:SHOWBASE_PROFILE=Join-Path $testRoot ("profile-"+[int]$render)
 $exe=if($render){$renderer}else{$source[0].FullName}
@@ -212,6 +223,50 @@ try {
     Write-Output 'Verified eight native original Lotomal controls and the supervisor response'
     continue
   }
+  if ($PlayerCatalog) {
+    if ((Find-Button 'Счётчик') -ne [IntPtr]::Zero) {throw 'Retired diagnostic in normal library'}
+    foreach ($retired in @('Назад','Вперёд')) {
+      if ((Find-Button $retired) -ne [IntPtr]::Zero) { throw "Retired navigation visible: $retired" }
+    }
+    if (![PreviewMeasureWindow]::FilterLibrary($handle,'нет такой игры')) {throw 'Native library search missing'}
+    if ((Find-Button 'Lotomal') -ne [IntPtr]::Zero) {throw 'Library still shows a non-matching game'}
+    [void][PreviewMeasureWindow]::FilterLibrary($handle,'lOt')
+    Invoke-Button 'Lotomal'
+    [void][PreviewMeasureWindow]::FilterLibrary($handle,'')
+    Capture 1280 720 'host-library.png'
+    Capture 1920 1080 'host-library-1920.png'
+    Invoke-Button 'Showbase'
+    Capture 1280 720 'host-home.png'
+    Invoke-Button 'Магазин'
+    Invoke-Button 'Lotomal'
+    Capture 1280 720 'host-store.png'
+    Invoke-Button 'Поле чудес'
+    if ((Find-Button 'Установить Поле чудес') -ne [IntPtr]::Zero) {throw 'Announced game can be installed'}
+    Capture 1280 720 'host-upcoming.png'
+    Invoke-Button 'Страница игры'
+    Capture 1280 720 'host-game.png'
+    foreach ($view in @(@('Лобби','lobby'),@('Эфиры','streams'),@('Аккаунт','account'),@('Загрузки','downloads'),@('Настройки','settings'),@('События Host','events'))) {
+      Invoke-Button $view[0]
+      Capture 1280 720 ('host-'+$view[1]+'.png')
+    }
+    if ($LibraryInstall) {
+      Invoke-Button 'Библиотека'
+      if ((Find-Button 'Создать лобби') -eq [IntPtr]::Zero) {Invoke-Button 'Установить Lotomal'}
+      Invoke-Button 'Создать лобби'
+      Invoke-Button 'Лобби'
+      for ($i=0; $i -lt 60 -and (Find-Button 'Показать код') -eq [IntPtr]::Zero; $i++) {Start-Sleep -Milliseconds 250}
+      if ((Find-Button 'Показать код') -eq [IntPtr]::Zero) {throw 'Lotomal room did not start'}
+      Capture 1280 720 'host-running.png'
+      if ((Find-Button 'Ссылка для OBS') -ne [IntPtr]::Zero) {throw 'Technical links visible before disclosure'}
+      Invoke-Button 'Ещё действия'
+      if ((Find-Button 'Ссылка для OBS') -eq [IntPtr]::Zero) {throw 'Missing expanded OBS link'}
+      Capture 1280 720 'host-room-actions.png'
+      Invoke-Button 'Свернуть'
+      Invoke-Button 'Участники'
+      Capture 1280 720 'host-participants.png'
+    }
+    continue
+  }
   Capture 1280 720 'host-home.png'
   if ($TwitchOnly) {
     Invoke-Button 'Аккаунт'
@@ -226,6 +281,10 @@ try {
   if ($LibraryInstall) {
     Invoke-Button 'Библиотека'
     Invoke-Button 'Lotomal'
+    # Selection is acknowledged by the installed Host before the library repaints.
+    for ($i=0; $i -lt 50 -and (Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero; $i++) {
+      Start-Sleep -Milliseconds 200
+    }
     if ((Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero) {throw 'Missing module release in library'}
     Capture 1280 720 'host-module-release.png'
     Invoke-Button 'Счётчик'
@@ -268,7 +327,12 @@ try {
   if (!$hasPlayer) {throw 'The guest did not appear in the installed Host roster'}
   Capture 1280 720 'host-participants.png'
   if (!$render) {$samples += Measure-Window 'installed-during-round' $proc}
-  if (!$driver.WaitForExit(35000) -or $driver.ExitCode -ne 0) {throw 'Round verification failed'}
+  # The driver waits for a durable acknowledgement after every one of the 40 clicks.
+  if (!$driver.WaitForExit(90000)) {
+    $driver.Kill()
+    throw 'Timed out waiting for the guest, owner and OBS to confirm the final score'
+  }
+  if ($driver.ExitCode -ne 0) {throw "Browser round verification exited with code $($driver.ExitCode)"}
   if (!$render) {@{ dpi=[PreviewMeasureWindow]::GetDpiForWindow($handle); samples=$samples; score=40; installerSHA256=(Get-FileHash $setup).Hash } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $out 'host-measurements.json') -Encoding utf8}
 } finally {
   if (!$proc.HasExited) {$proc.CloseMainWindow() | Out-Null}

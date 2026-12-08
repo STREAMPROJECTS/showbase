@@ -9,7 +9,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { createPlatform } from "../apps/platform/server.mjs";
 
-async function launch(dir, supabase) {
+async function launch(dir, supabase, localSdkFixture = false) {
 	let platform;
 	const server = createServer((req, res) => {
 		platform.handle(req, res).then((handled) => {
@@ -22,6 +22,7 @@ async function launch(dir, supabase) {
 	platform = createPlatform({
 		origin,
 		dataDir: dir,
+		localSdkFixture,
 		supabase,
 		publicLobbyFile: join(dir, "opt-in.json"),
 	});
@@ -118,14 +119,13 @@ test("hosted password and email-code routes are retired and loopback room resolu
 });
 test("existing local sessions persist with isolated libraries; new sessions require Twitch", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "showbase-account-"));
-	const app = await launch(dir);
+	const app = await launch(dir, undefined, true);
 	t.after(async () => {
 		await app.stop();
 		await rm(dir, { recursive: true, force: true });
 	});
 	const games = await app.api("catalog");
-	assert.equal(games.body.games.length, 3);
-	assert.equal(games.body.games.filter((game) => game.status === "available").length, 1);
+	assert.deepEqual(games.body.games.map(row => [row.id,row.title]), [["lotomal","Lotomal"],["wheel-show","Поле чудес"]]);
 	assert.deepEqual((await app.api("session")).body, { user: null, library: [] });
 	for (const path of ["register", "login", "confirm"]) {
 		const result = await app.api(path, { data: {} });
@@ -154,6 +154,7 @@ test("existing local sessions persist with isolated libraries; new sessions requ
 	try {
 		const restored = await again.api("session", { cookie: `${localCookieName(again.origin)}=${owner.value}` });
 		assert.equal(restored.body.user.name, "Анна");
+		assert.equal((await again.api("library", {data:{gameId:"showbase.test-game"},cookie:`${localCookieName(again.origin)}=${owner.value}`})).status,409);
 		assert.deepEqual(restored.body.library, ["showbase.test-game"]);
 	} finally {
 		await again.stop();

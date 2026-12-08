@@ -17,3 +17,13 @@
 ## Проверка
 
 `pnpm run build:site`, `pnpm run build:desktop`, `pnpm run alpha:test`, `pnpm run e2e`, `node scripts/product-ux-web.mjs dist/fullfield-audit`, `node scripts/store-interaction-review.mjs dist/fullfield-motion`. Последний сценарий измеряет положение полосы и вкладок от 320 до 2560 px, удерживает кнопку, проверяет выбранное состояние и записывает видео. В Windows `scripts/product-ux-host.ps1 -Installer <путь> -OutputDirectory <папка> -LibraryInstall -TwitchOnly` дважды проходит маршрут изолированной установки и сохраняет страницы через DrawToBitmap из установленной WinForms-сборки.
+
+## Приёмка выпуска 0.4.5 на основном домене
+
+**PASS · сайт.** Основной домен и тег указывают на `0b0ef595bc115c3c1e96f02dfe0a90abd1333518`. Chrome проверил девять страниц. Ошибок JavaScript и нарушений по проверенным правилам axe нет. На ширине 320, 390 и 1440 px первый кадр содержит витрину, после загрузки данных сохраняются введённый код и положение курсора. Прямая ссылка на игру открывается без показа главной. Во время проверки production сообщил, что вход через Twitch отключён. Проверено отображение этого состояния. [Публикация](https://github.com/STREAMPROJECTS/showbase/actions/runs/47307621735) · [Протокол axe](production-axe.json)
+
+[Главная на основном сайте, 1920 × 1080](home-1920.png) · [Мобильный экран, 390 × 844](mobile.png) · [Лобби](rooms.png) · [Сравнение кнопок](buttons.png) · [Запись взаимодействий в Chrome](interactions.mp4) · [Замеры вкладок и ширины](controls.json)
+
+**PASS · Windows.** Ссылка на странице Lotomal ведёт к загрузке Host. Chrome получил опубликованный установщик размером 39 532 032 байта. Его SHA-256 совпал с подписанным манифестом и с установщиком, из которого снята галерея. В установленном клиенте проведён раунд со счётом 40. Суммарный рабочий набор процессов составил 175 МиБ в покое и 321,1 МиБ во время раунда. [Загрузка в Chrome](download.json) · [Замеры Host](host-measurements.json) · [Галерея 14 PNG](host/README.md) · [Windows-релиз](https://github.com/STREAMPROJECTS/showbase/releases/tag/v0.4.5)
+
+**NOT TESTED · физические устройства.** Мобильная проверка выполнена в Chrome с заданным размером окна. Снимки Windows получены при 96 DPI. Для этого выпуска результат на физическом телефоне и других системных масштабах не подтверждён.

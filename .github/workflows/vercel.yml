@@ -80,7 +80,7 @@ jobs:
           vercel promote "$url" --yes --scope showbase
           for attempt in {1..6}; do
             if curl -fsS "https://$domain/build-manifest.json" | jq -e --arg sha "$sha" '.commit==$sha' && \
-               curl -fsS "https://$domain/api/catalog" | jq -e '.games | any(.id=="showbase.test-game")' && \
+               curl -fsS "https://$domain/api/catalog" | jq -e '.games | any(.id=="lotomal") and any(.id=="wheel-show" and .title=="Поле чудес" and .status=="soon") and all(.id!="showbase.test-game")' && \
                curl -fsS "https://$domain/api/twitch/config" | jq -e '.enabled | type=="boolean"' && \
                curl -fsS "https://$domain/api/session" | jq -e 'has("user") and .user==null'; then
               echo "Verified production: $url ($sha)" >> "$GITHUB_STEP_SUMMARY"

@@ -25,6 +25,7 @@ for (const [iteration, install] of [oldBuild, newBuild, oldBuild].entries()) {
 			TEMP: process.env.TEMP,
 			TMP: process.env.TMP,
 			SHOWBASE_PROFILE: profile,
+			...(iteration === 0 ? { SHOWBASE_DIAGNOSTIC_MODULE: "1" } : {}),
 			SHOWBASE_PLATFORM_PORT: String(await freePort()),
 		},
 		windowsHide: true,
