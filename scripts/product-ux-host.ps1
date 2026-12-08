@@ -242,8 +242,8 @@ try {
     Invoke-Button 'Магазин'
     Invoke-Button 'Lotomal'
     Capture 1280 720 'host-store.png'
-    Invoke-Button 'Барабан'
-    if ((Find-Button 'Установить Барабан') -ne [IntPtr]::Zero) {throw 'Announced game can be installed'}
+    Invoke-Button 'Поле чудес'
+    if ((Find-Button 'Установить Поле чудес') -ne [IntPtr]::Zero) {throw 'Announced game can be installed'}
     Capture 1280 720 'host-upcoming.png'
     Invoke-Button 'Страница игры'
     Capture 1280 720 'host-game.png'

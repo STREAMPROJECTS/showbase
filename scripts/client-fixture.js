@@ -5,7 +5,7 @@
 	const now = Date.now();
 	const catalog = [
 		{ id: "lotomal", title: "Lotomal", tagline: "Числа, карточки и живой ведущий.", description: "Настольное лото с живым ведущим. Установите модуль в Showbase Host, чтобы проводить локальные раунды с карточками, ручным вводом чисел и экраном для OBS.", status: "development", category: "Лото", version: "0.1.2", developer: "Showbase", players: "Игроки и зрители", free: false },
-		{ id: "wheel-show", title: "Барабан", tagline: "Три игрока, слово и барабан.", description: "Будущий формат шоу со словами.", status: "soon", category: "Слова", version: "", developer: "Showbase", players: "3 игрока", free: false },
+		{ id: "wheel-show", title: "Поле чудес", tagline: "Три игрока, слово и барабан.", description: "Будущий формат шоу со словами.", status: "soon", category: "Слова", version: "", developer: "Showbase", players: "3 игрока", free: false },
 	];
 	const running = scene === "running";
 	const signedIn = scene !== "guest";

@@ -48,7 +48,7 @@ export const catalog = gameSchema.array().parse([
 	},
 	{
 		id: "wheel-show",
-		title: "Барабан",
+		title: "Поле чудес",
 		tagline: "Три игрока, слово и барабан.",
 		description:
 			"Будущий формат шоу со словами. Игроки открывают буквы, ведущий управляет очередностью и раундами. Пакет для Showbase пока не опубликован.",
@@ -62,8 +62,8 @@ export const catalog = gameSchema.array().parse([
 	},
 ]);
 
-// Older directory rows can retain a retired module or an earlier title; the public name never uses the TV show title (docs/PRODUCT.md).
+// Older directory rows can retain a retired module or its original working title.
 export function storefrontGames(rows: Listing[]) {
 	return rows.filter(row => row.id !== diagnosticModule.id).map(row =>
-		row.id === "wheel-show" && (row.title === "Wheel Show" || row.title === "Поле чудес") ? { ...row, title: "Барабан" } : row);
+		row.id === "wheel-show" && row.title === "Wheel Show" ? { ...row, title: "Поле чудес" } : row);
 }
