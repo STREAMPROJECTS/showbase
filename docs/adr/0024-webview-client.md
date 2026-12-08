@@ -8,7 +8,7 @@
 
 Все действия идут через `chrome.webview.postMessage` в C#. Host принимает только перечисленные операции: команды broker из списка, чтение `/api/social` и `/api/session`, изменения `/api/friends`, `/api/squads`, `/api/profile` от имени вошедшего аккаунта и на его же origin. Каждая операция проверяет аргументы. Ссылки открываются через существующий `Open`: только сайт Showbase, loopback комнаты и каналы Twitch. Сессионные cookie и токены остаются в C#, страница их не видит. Навигация за пределы клиента, новые окна, загрузки и запросы разрешений отклоняются.
 
-DevTools, контекстное меню и горячие клавиши браузера включаются только при `SHOWBASE_CLIENT_DEVTOOLS=1` вместе с отдельным `SHOWBASE_PROFILE`. Вне этого режима Host очищает унаследованные `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` и `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`, чтобы переменная окружения не открыла порт отладки.
+DevTools, контекстное меню и горячие клавиши браузера включаются только при `SHOWBASE_CLIENT_DEVTOOLS=1` вместе с отдельным `SHOWBASE_PROFILE`. Вне этого режима Host очищает унаследованные `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` и `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`, чтобы переменная окружения не открыла порт отладки. Порт отладки для автоматической проверки клиента Host передаёт браузеру сам, через `CoreWebView2EnvironmentOptions`, и только в том же режиме: `SHOWBASE_CLIENT_DEBUG_PORT=<порт>` (0 — свободный порт, его номер браузер пишет в `EBWebView/DevToolsActivePort`). На раннере GitHub переменная `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` порт не открывала.
 
 Если WebView2 Runtime отсутствует, не запустился или его процесс упал, Host показывает прежний нативный интерфейс. `SHOWBASE_CLASSIC_UI=1` включает его принудительно, на нём остаются проверки `product-ux-host.ps1`.
 

@@ -37,14 +37,20 @@ mkdirSync(quietProfile, { recursive: true });
 function diagnose() {
 	const folder = join(profile, "client-webview", "EBWebView");
 	console.error(`client-webview: ${existsSync(folder) ? readdirSync(folder).join(", ") : "missing"}`);
-	const script = [
-		"Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'ShowbaseHost.exe','msedgewebview2.exe' } |",
-		" ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.Name, $_.CommandLine }",
-		"foreach ($key in 'HKLM:/SOFTWARE/Policies/Microsoft/Edge','HKLM:/SOFTWARE/Policies/Microsoft/Edge/WebView2') {",
-		" if (Test-Path $key) { $key; (Get-ItemProperty $key | Out-String).Trim() } }",
-	].join("; ");
-	const out = spawnSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" });
-	console.error(out.stdout.slice(0, 6000));
+	console.error(`Host process: ${host ? `pid ${host.pid}, exit ${host.exitCode}` : "none"}`);
+	const script = `
+$ProgressPreference = 'SilentlyContinue'
+Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'ShowbaseHost.exe','msedgewebview2.exe' } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.Name, $_.CommandLine }
+foreach ($key in 'HKLM:/SOFTWARE/Policies/Microsoft/Edge','HKLM:/SOFTWARE/Policies/Microsoft/Edge/WebView2','HKCU:/SOFTWARE/Policies/Microsoft/Edge','HKCU:/SOFTWARE/Policies/Microsoft/Edge/WebView2') {
+  if (Test-Path $key) { $key; (Get-ItemProperty $key | Out-String).Trim() }
+}
+foreach ($key in 'HKLM:/SOFTWARE/WOW6432Node/Microsoft/EdgeUpdate/Clients/{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}','HKLM:/SOFTWARE/Microsoft/EdgeUpdate/Clients/{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') {
+  if (Test-Path $key) { 'WebView2 runtime ' + (Get-ItemProperty $key).pv }
+}
+'elevated: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+`;
+	const out = spawnSync("powershell.exe", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { encoding: "utf8" });
+	console.error(`${out.stdout}${out.stderr}`.slice(0, 8000));
 }
 
 function stop(pid) {
@@ -92,7 +98,7 @@ let browser;
 const problems = [];
 try {
 	await preinstall();
-	// A normal launch must ignore inherited WebView2 flags such as a debugging port.
+	// A normal launch must ignore both ways of asking for a debugging port: the WebView2 variable and the Host's own.
 	const quietPort = await freePort();
 	host = spawn(executable, [], {
 		env: {
@@ -100,6 +106,7 @@ try {
 			SHOWBASE_PROFILE: quietProfile,
 			SHOWBASE_PLATFORM_PORT: String(await freePort()),
 			WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${quietPort}`,
+			SHOWBASE_CLIENT_DEBUG_PORT: String(quietPort),
 		},
 		stdio: "ignore",
 	});
@@ -119,7 +126,7 @@ try {
 	assert.equal(exposed || announced, false, "Host opened a WebView2 debugging port outside developer mode");
 	// Port 0 lets the browser pick a free port and write it to DevToolsActivePort in its profile.
 	host = spawn(executable, [], {
-		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0" },
+		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", SHOWBASE_CLIENT_DEBUG_PORT: "0" },
 		stdio: "ignore",
 	});
 	const portFile = join(profile, "client-webview", "EBWebView", "DevToolsActivePort");

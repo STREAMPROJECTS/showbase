@@ -95,7 +95,12 @@ namespace Showbase
                     Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", null);
                     Environment.SetEnvironmentVariable("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", null);
                 }
-                var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Profile.Root, "client-webview"), new CoreWebView2EnvironmentOptions());
+                var options = new CoreWebView2EnvironmentOptions();
+                int debugPort;
+                // The automated client check asks for a debugging port here; port 0 lets the browser pick one and name it in DevToolsActivePort.
+                if (developer && Int32.TryParse(Environment.GetEnvironmentVariable("SHOWBASE_CLIENT_DEBUG_PORT"), out debugPort) && debugPort >= 0 && debugPort <= 65535)
+                    options.AdditionalBrowserArguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + debugPort;
+                var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Profile.Root, "client-webview"), options);
                 await shell.EnsureCoreWebView2Async(environment);
                 var core = shell.CoreWebView2;
                 var settings = core.Settings;
