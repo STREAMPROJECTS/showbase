@@ -41,6 +41,9 @@ describe("production quota admission", () => {
 		["POST", "/api/profile"],
 		["POST", "/api/library"],
 		["POST", "/api/devices"],
+		["GET", "/api/social"],
+		["POST", "/api/friends"],
+		["POST", "/api/squads"],
 	])("checks shared quotas for %s %s", async (method, url) => {
 		const authenticated = {
 			method,

@@ -16,6 +16,10 @@ const groups = new Map([
 	["POST /api/library", "account"],
 	["POST /api/profile", "account"],
 	["POST /api/logout", "account"],
+	// Existing categories only: quota.sql rejects unknown groups.
+	["GET /api/social", "read"],
+	["POST /api/friends", "account"],
+	["POST /api/squads", "account"],
 	["POST /api/host-presence", "presence"],
 	["POST /api/discovery", "device"],
 	["POST /api/resolve", "join"],

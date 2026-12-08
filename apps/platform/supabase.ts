@@ -3,9 +3,15 @@ import { gameSchema, storefrontGames } from "./catalog.js";
 import { twitchImage } from "./twitch-streams.js";
 import {
 	type Context,
+	type FriendAction,
+	isSocialFailure,
 	loggedOut,
 	PlatformError,
 	type PlatformStore,
+	type SocialSnapshot,
+	type SquadAction,
+	socialError,
+	socialLimits,
 } from "./contracts.js";
 
 const authUser = z.object({
@@ -50,6 +56,75 @@ const pair = z.object({
 	access_token: z.string().min(1),
 	refresh_token: z.string().min(1),
 });
+// social.sql builds the snapshot; this projection drops any extra column and
+// keeps only approved Twitch CDN avatars.
+const socialPerson = {
+	id: z.uuid(),
+	name: z.string().max(100),
+	avatar: z
+		.string()
+		.max(1000)
+		.nullable()
+		.transform((raw) => (raw ? twitchImage(raw) : "") || null),
+};
+const epochMs = z.number().int().nonnegative();
+const presence = z.enum(["online", "offline"]);
+const socialView = z.object({
+	me: z.object({
+		...socialPerson,
+		friendCode: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{8}$/),
+	}),
+	friends: z.array(
+		z.object({
+			...socialPerson,
+			status: presence,
+			lastSeen: epochMs.nullable(),
+			squadId: z.uuid().nullable(),
+		}),
+	),
+	incoming: z.array(z.object({ ...socialPerson, at: epochMs })),
+	outgoing: z.array(z.object({ ...socialPerson, at: epochMs })),
+	squad: z
+		.object({
+			id: z.uuid(),
+			name: z.string().max(32),
+			leaderId: z.uuid(),
+			createdAt: epochMs,
+			members: z.array(
+				z.object({ ...socialPerson, status: presence, leader: z.boolean() }),
+			),
+			invited: z.array(z.object({ id: z.uuid(), name: z.string().max(100) })),
+			lobby: z
+				.object({
+					code: z.string().regex(/^[0-9A-F]{8}$/),
+					gameId: z.string().max(80).nullable(),
+					sharedAt: epochMs,
+				})
+				.nullable(),
+		})
+		.nullable(),
+	squadInvites: z.array(
+		z.object({
+			squadId: z.uuid(),
+			name: z.string().max(32),
+			from: z.object({ id: z.uuid(), name: z.string().max(100) }),
+			at: epochMs,
+		}),
+	),
+});
+const raised = z.object({ code: z.literal("P0001"), message: z.string() });
+// Until the owner applies social.sql, PostgREST answers 404 (PGRST202).
+function socialFailure(status: number, body: unknown) {
+	if (status === 404)
+		return new PlatformError(
+			503,
+			"Друзья и сквады появятся после обновления сервера.",
+		);
+	const failure = raised.safeParse(body);
+	if (status === 400 && failure.success && isSocialFailure(failure.data.message))
+		return socialError(failure.data.message);
+	return undefined;
+}
 type ProviderOptions = { url: string; publishableKey: string };
 export class SupabasePlatform implements PlatformStore {
 	private readonly base: URL;
@@ -71,6 +146,7 @@ export class SupabasePlatform implements PlatformStore {
 		payload?: unknown,
 		access?: string,
 		prefer?: string,
+		failure?: (status: number, body: unknown) => PlatformError | undefined,
 	) {
 		let result: Response;
 		try {
@@ -91,6 +167,13 @@ export class SupabasePlatform implements PlatformStore {
 			throw new PlatformError(503, "Сервис аккаунтов временно недоступен.");
 		}
 		if (!result.ok) {
+			if (failure) {
+				const mapped = failure(
+					result.status,
+					await result.json().catch(() => null),
+				);
+				if (mapped) throw mapped;
+			}
 			if (
 				result.status === 400 &&
 				path === "/rest/v1/rpc/sb_manage_device" &&
@@ -446,6 +529,69 @@ export class SupabasePlatform implements PlatformStore {
 			"resolution=ignore-duplicates,return=minimal",
 		);
 		return this.session(ctx);
+	}
+	private async socialRpc(
+		name: "sb_social" | "sb_friends" | "sb_squads",
+		payload: Record<string, string | null>,
+		ctx: Context,
+	): Promise<SocialSnapshot> {
+		await this.requireUser(ctx);
+		const value = await this.call(
+			`/rest/v1/rpc/${name}`,
+			"POST",
+			payload,
+			ctx.tokens.access,
+			undefined,
+			socialFailure,
+		);
+		// An unknown friend code is returned, not raised, so its throttle commits.
+		const failure = z.object({ error: z.string() }).safeParse(value);
+		if (failure.success)
+			throw isSocialFailure(failure.data.error)
+				? socialError(failure.data.error)
+				: new PlatformError(503, "Центральная платформа временно недоступна.");
+		return {
+			...socialView.parse(value),
+			limits: {
+				friends: socialLimits.friends,
+				squadMembers: socialLimits.squadMembers,
+			},
+		};
+	}
+	social(ctx: Context) {
+		return this.socialRpc("sb_social", {}, ctx);
+	}
+	friends(args: FriendAction, ctx: Context) {
+		return this.socialRpc(
+			"sb_friends",
+			{
+				p_action: args.action,
+				p_code: args.action === "request" ? args.code : null,
+				p_user: args.action === "request" ? null : args.userId,
+			},
+			ctx,
+		);
+	}
+	squads(args: SquadAction, ctx: Context) {
+		return this.socialRpc(
+			"sb_squads",
+			{
+				p_action: args.action,
+				p_name: args.action === "create" ? args.name : null,
+				p_user:
+					args.action === "invite" || args.action === "kick"
+						? args.userId
+						: null,
+				p_squad:
+					args.action === "join" || args.action === "decline"
+						? args.squadId
+						: null,
+				p_code: args.action === "lobby" ? args.code : null,
+				p_game:
+					args.action === "lobby" && args.code ? (args.gameId ?? null) : null,
+			},
+			ctx,
+		);
 	}
 	close() {}
 }

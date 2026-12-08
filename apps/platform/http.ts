@@ -6,8 +6,10 @@ import {
 	acquisition,
 	type Context,
 	editProfile,
+	friendAction,
 	PlatformError,
 	type PlatformStore,
+	squadAction,
 } from "./contracts.js";
 import { TwitchRoutes } from "./twitch-routes.js";
 import { LocalPlatform } from "./local.js";
@@ -60,6 +62,11 @@ function validate<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
 	if (!parsed.success) throw new PlatformError(400, message);
 	return parsed.data;
 }
+// Picks a precise validation message; the strict schema still decides.
+const actionOf = (data: unknown) =>
+	typeof data === "object" && data !== null && "action" in data
+		? data.action
+		: undefined;
 export function createPlatform(options: Options) {
 	const endpoint = new URL(options.origin),
 		secure = endpoint.protocol === "https:";
@@ -89,13 +96,13 @@ export function createPlatform(options: Options) {
 		store instanceof SupabasePlatform ? store : undefined,
 	);
 	const attempts = new Map<string, { count: number; until: number }>();
-	function limit(ip: string) {
+	function limit(ip: string, max = 20) {
 		// The Vercel entry has already enforced the shared, per-client SQL quota.
 		if (process.env.VERCEL === "1") return;
 		const now = Date.now(),
 			prior = attempts.get(ip);
 		if (prior && prior.until > now) {
-			if (++prior.count > 20)
+			if (++prior.count > max)
 				throw new PlatformError(
 					429,
 					"Слишком много попыток. Повторите через минуту.",
@@ -203,6 +210,10 @@ export function createPlatform(options: Options) {
 						case "/api/session":
 							result = await store.session(ctx);
 							break;
+						case "/api/social":
+							limit(`social:${peer}`, 120);
+							result = await store.social(ctx);
+							break;
 						default:
 							throw new PlatformError(404, "Страница не найдена.");
 					}
@@ -215,6 +226,8 @@ export function createPlatform(options: Options) {
 						throw new PlatformError(410, "Войдите в Showbase через Twitch.");
 					if (["/api/device", "/api/devices", "/api/resolve"].includes(path))
 						limit(`${path}:${peer}`);
+					if (["/api/friends", "/api/squads"].includes(path))
+						limit(`social-change:${peer}`, 60);
 					const data = await body(req);
 					switch (path) {
 						case "/api/devices": {
@@ -286,6 +299,35 @@ export function createPlatform(options: Options) {
 								ctx,
 							);
 							break;
+						case "/api/friends": {
+							const args = validate(
+								friendAction,
+								data,
+								actionOf(data) === "request"
+									? "Введите код друга из восьми символов, например K7M2-Q9XD."
+									: "Проверьте параметры заявки в друзья.",
+							);
+							// Friend codes are only looked up under the stricter budget.
+							if (args.action === "request") limit(`friend-code:${peer}`);
+							result = await store.friends(args, ctx);
+							break;
+						}
+						case "/api/squads": {
+							const action = actionOf(data);
+							result = await store.squads(
+								validate(
+									squadAction,
+									data,
+									action === "create"
+										? "Назовите сквад: от 1 до 32 символов без служебных знаков."
+										: action === "lobby"
+											? "Укажите код комнаты из восьми символов или null."
+											: "Проверьте параметры сквада.",
+								),
+								ctx,
+							);
+							break;
+						}
 						default:
 							throw new PlatformError(404, "Страница не найдена.");
 					}

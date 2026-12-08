@@ -9,6 +9,7 @@ import { SupabasePlatform } from "../dist/apps/platform/supabase.js";
 import { directoryScenario } from "./fixtures/platform-directory.mjs";
 
 import { twitchDatabaseScenario } from "./fixtures/twitch-directory.mjs";
+import { socialDatabaseScenario } from "./fixtures/social-database.mjs";
 
 // The isolated adapter must never call an external revocation gateway.
 delete process.env.SHOWBASE_REVOCATION_KEY;
@@ -299,6 +300,7 @@ try {
 	console.log(
 		"PASS real GoTrue + PostgREST local signup, login, profile, account isolation, free module, token refresh and logout",
 	);
+	await socialDatabaseScenario({ sql, adapter, fixtureAccount, context });
 	await twitchDatabaseScenario({
 		sql,
 		adapter,
