@@ -27,6 +27,11 @@ for (const [key, label] of Object.entries(ru.roles)) {
 		role.add(new Option(label, key));
 }
 role.value = Object.hasOwn(ru.roles, initialRole) ? initialRole : "player";
+// The entry card takes the colour of the chosen role before the session starts.
+document.body.dataset.role = role.value;
+role.addEventListener("change", () => {
+	document.body.dataset.role = role.value;
+});
 code.value = params.get("room") ?? "";
 el("title").textContent = ru.title;
 el("codeLabel").textContent = ru.code;
@@ -74,10 +79,28 @@ function save() {
 function report(message: string) {
 	status.textContent = message;
 }
+function chip(className: string, value: string, hint?: string) {
+	const span = document.createElement("span");
+	span.className = className;
+	if (hint) {
+		const label = document.createElement("span");
+		label.className = "visually-hidden";
+		label.textContent = `${hint} `;
+		span.append(label);
+	}
+	span.append(value);
+	return span;
+}
 function draw() {
 	if (!last) return;
-	el("identity").textContent =
-		`${last.name} · ${ru.roles[last.role]} · ${room}`;
+	const roleLabel = ru.roles[last.role];
+	el("identity").replaceChildren(
+		// Seats without a chosen name are called by their role; one chip is enough then.
+		...(last.name === roleLabel ? [] : [chip("who", last.name)]),
+		chip("role", roleLabel),
+		chip("room-code", room, ru.code),
+	);
+	document.body.dataset.game = last.game;
 	el("revision").textContent = `${ru.revision} ${last.revision}`;
 	const render = views.get(`${last.game}@${last.gameVersion}`);
 	if (!render) {
@@ -305,7 +328,7 @@ function connect() {
 		clearTimeout(timeout);
 		form.hidden = true;
 		el("room").hidden = false;
-		document.body.classList.add("online");
+		document.body.classList.add("online", "in-room");
 		draw();
 		report(saved.pending ? ru.waiting : ru.online);
 		if (first) {
@@ -447,6 +470,8 @@ async function begin() {
 	history.replaceState(null, "", `/?room=${room}&role=${as}`);
 	document.body.dataset.role = as;
 	document.body.classList.toggle("overlay", as === "overlay");
+	// OBS composes the page over video, so even the canvas must stay transparent.
+	document.documentElement.classList.toggle("transparent", as === "overlay");
 	form.hidden = true;
 	el<HTMLButtonElement>("enter").disabled = true;
 	report(ru.connecting);

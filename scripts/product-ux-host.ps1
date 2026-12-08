@@ -91,6 +91,8 @@ $env:SHOWBASE_INSTALL_TEST_ROOT = Join-Path $testRoot 'app'
 
 $env:SHOWBASE_PLATFORM_DATA = Join-Path $testRoot 'platform'
 $env:SHOWBASE_LOCAL_AUTH_TEST = '1'
+# This script reads native WinForms controls; the WebView2 client has its own check in scripts/client-host-test.mjs.
+$env:SHOWBASE_CLASSIC_UI = '1'
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()
 $env:SHOWBASE_PLATFORM_PORT = [string]$listener.LocalEndpoint.Port

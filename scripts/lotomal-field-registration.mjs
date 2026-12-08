@@ -74,7 +74,7 @@ export async function verifyFieldRegistration({
 		assert.equal(frame.type, "snapshot");
 		assert.equal(frame.role, "player");
 		assert.equal(frame.game, "lotomal");
-		assert.equal(frame.gameVersion, "0.1.1");
+		assert.equal(frame.gameVersion, "0.1.2");
 		await unlisted();
 		if (playRound) {
 			const { verifyFieldLotomalRound } = await import(
@@ -98,7 +98,7 @@ export async function verifyFieldRegistration({
 		await unlisted();
 		registrationAttempted = false;
 		console.log(
-			"PASS primary API enrolled this device; protected WSS player received lotomal@0.1.1; directory stayed unlisted; revocation closed socket 4003",
+			"PASS primary API enrolled this device; protected WSS player received lotomal@0.1.2; directory stayed unlisted; revocation closed socket 4003",
 		);
 	} finally {
 		socket?.terminate();

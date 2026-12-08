@@ -1,0 +1,68 @@
+// Design-review fixture for the Host client. It stands in for the WebView2 bridge in an ordinary
+// browser and is never packaged: the installer copies only apps/client and dist/apps/client.
+(() => {
+	const scene = new URLSearchParams(location.search).get("scene") || "idle";
+	const now = Date.now();
+	const catalog = [
+		{ id: "lotomal", title: "Lotomal", tagline: "Числа, карточки и живой ведущий.", description: "Настольное лото с живым ведущим. Установите модуль в Showbase Host, чтобы проводить локальные раунды с карточками, ручным вводом чисел и экраном для OBS.", status: "development", category: "Лото", version: "0.1.2", developer: "Showbase", players: "Игроки и зрители", free: false },
+		{ id: "wheel-show", title: "Поле чудес", tagline: "Три игрока, слово и барабан.", description: "Будущий формат шоу со словами.", status: "soon", category: "Слова", version: "", developer: "Showbase", players: "3 игрока", free: false },
+	];
+	const running = scene === "running";
+	const signedIn = scene !== "guest";
+	const model = {
+		host: { version: "0.5.0", build: "fixture · design review", preview: false, lab: false, site: "https://showbase-swart.vercel.app" },
+		runtime: {
+			installed: scene !== "fresh", running, online: running, localReady: running, publicPilot: running, platformReady: true,
+			guestOpen: true, listed: false, recover: scene === "idle", hasRoomPassword: false, mode: "protected", code: running ? "7F3A91C2" : null,
+			data: "C:\\Users\\Organizer\\AppData\\Local\\Showbase\\Alpha\\ShowbaseData", catalog,
+			games: [{ id: "lotomal", title: "Lotomal" }, { id: "showbase.test-game", title: "Счётчик" }],
+			gameId: "lotomal", gameTitle: "Lotomal", summary: "Локальная комната. Ведущий объявляет бочонки, игроки отмечают свои карточки.", category: "Лото", version: "0.1.2",
+			participants: running ? [{ id: "p1", name: "Арина", role: "player" }, { id: "p2", name: "Max_Play", role: "player" }, { id: "p3", name: "Тимур", role: "player" }, { id: "p4", name: "nightowl", role: "spectator" }] : [],
+			pairingId: "",
+		},
+		acknowledged: true, busy: false, stopped: false, notice: "",
+		events: ["12:01:04    Открыт Showbase Host", "12:03:40    Лобби запущено", "12:03:42    Связь с relay установлена"],
+		account: { id: signedIn ? "me" : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true },
+		streams: { loading: false, status: "ok", items: [] },
+		update: { busy: false, status: "", pending: "" },
+		autostart: { available: true, enabled: false },
+	};
+	const social = {
+		me: { id: "me", name: "Ведущий Олег", avatar: null, friendCode: "K7M2Q9XD" },
+		friends: [
+			{ id: "f1", name: "Арина", avatar: null, status: "online", lastSeen: now - 20000, squadId: "s1" },
+			{ id: "f2", name: "Max_Play", avatar: null, status: "online", lastSeen: now - 40000, squadId: "s1" },
+			{ id: "f3", name: "Тимур", avatar: null, status: "online", lastSeen: now - 5000, squadId: null },
+			{ id: "f4", name: "nightowl", avatar: null, status: "offline", lastSeen: now - 3600000 * 3, squadId: null },
+			{ id: "f5", name: "Лиза К.", avatar: null, status: "offline", lastSeen: now - 86400000 * 2, squadId: null },
+		],
+		incoming: [{ id: "r1", name: "Pixel_Gosha", avatar: null, at: now - 600000 }],
+		outgoing: [{ id: "r2", name: "Соня", avatar: null, at: now - 7200000 }],
+		squad: { id: "s1", name: "Вечерний лото-клуб", leaderId: "me", createdAt: now - 86400000, members: [
+			{ id: "me", name: "Ведущий Олег", avatar: null, status: "online", leader: true },
+			{ id: "f1", name: "Арина", avatar: null, status: "online", leader: false },
+			{ id: "f2", name: "Max_Play", avatar: null, status: "online", leader: false },
+		], invited: [{ id: "f3", name: "Тимур" }], lobby: running ? { code: "7F3A91C2", gameId: "lotomal", sharedAt: now - 60000 } : null },
+		squadInvites: [{ squadId: "s9", name: "Ночные стримеры", from: { id: "f4", name: "nightowl" }, at: now - 300000 }],
+		limits: { friends: 200, squadMembers: 8 },
+	};
+	const listeners = [];
+	const push = () => {
+		for (const l of listeners) l({ data: { push: "state", data: structuredClone(model) } });
+	};
+	const reply = (id, data, ok = true) =>
+		setTimeout(() => {
+			for (const l of listeners) l({ data: ok ? { id, ok, data } : { id, ok, error: data } });
+		}, 60);
+	window.chrome = { webview: {
+		addEventListener: (_type, listener) => listeners.push(listener),
+		postMessage({ id, op, args }) {
+			if (op === "hello") return reply(id, structuredClone(model));
+			if (op === "platform") return reply(id, signedIn ? { status: scene === "nosocial" ? 503 : 200, body: scene === "nosocial" ? { error: "Друзья и сквады появятся после обновления сервера." } : social } : { status: 401, body: {} });
+			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
+			if (op === "copy") return reply(id, null);
+			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; push(); }
+			reply(id, null);
+		},
+	} };
+})();

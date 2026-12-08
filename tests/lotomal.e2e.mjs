@@ -53,6 +53,8 @@ for (const transport of ["protected", "direct-only"]) test(`Five Lotomal roles, 
 	const owner = await enter("owner");
 	await admin.getByText("player · 0/15",{exact:true}).waitFor();
 	await spectator.getByText("player · 0/15",{exact:true}).waitFor();
+	// On a phone the table is split into ticket, leaders and chat sections, as in the original.
+	await player.getByRole("button",{name:/^Чат/}).click();
 	for(let i=1;i<=6;i++) {
 		await player.getByRole("textbox",{name:"Сообщение"}).fill("message-"+i);
 		await player.getByRole("button",{name:"Отправить"}).click();
@@ -76,6 +78,7 @@ for (const transport of ["protected", "direct-only"]) test(`Five Lotomal roles, 
 	await owner.getByRole("button",{name:"Очистить чат"}).click();
 	await spectator.getByText("player · message-6",{exact:true}).waitFor({state:"detached"});
 	await admin.getByRole("button",{name:"Начать раунд",exact:true}).click();
+	await player.getByRole("button",{name:"Билет",exact:true}).click();
 	const table = player.getByRole("table",{name:"Ваша карточка Lotomal"});
 	await table.waitFor();
 	const late = await lab.wire();

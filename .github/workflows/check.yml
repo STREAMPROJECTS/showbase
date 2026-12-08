@@ -43,6 +43,8 @@ jobs:
           $hostTask = Get-ChildItem -LiteralPath $installTask.FullName -Filter ShowbaseHost.exe -Recurse -File | Select-Object -First 1
           if (!$hostTask) { throw 'Installed client missing' }
           & ./scripts/desktop-handoff-test.ps1 -Executable $hostTask.FullName -ExpectedSite https://showbase-swart.vercel.app -ExpectedRelay wss://showbase-relay.showbase-streamprojects.workers.dev
+          node scripts/client-host-test.mjs --exe $hostTask.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Installed WebView2 client check failed' }
       - run: pnpm run alpha:test
       - run: node --test tests/twitch-eventsub-operator.mjs
       - run: pnpm run test:signaling

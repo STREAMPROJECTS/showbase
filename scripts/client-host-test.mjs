@@ -1,0 +1,165 @@
+// Drives the built Showbase Host window (WebView2 client) through a local lobby round trip.
+// Usage: node scripts/client-host-test.mjs --exe <ShowbaseHost.exe> [--package <lotomal.showbase>]
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { chromium } from "playwright-core";
+import { freePort } from "../tests/stand.mjs";
+
+const option = (name) => {
+	const at = process.argv.indexOf(name);
+	return at > 0 ? process.argv[at + 1] : undefined;
+};
+const executable = option("--exe") && resolve(option("--exe"));
+if (!executable || !existsSync(executable)) throw Error("Pass --exe with a built ShowbaseHost.exe");
+const app = dirname(executable);
+const runtime = join(app, "runtime");
+assert.ok(existsSync(join(app, "client", "index.html")), "Client files are missing next to Host");
+for (const dll of ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"])
+	assert.ok(existsSync(join(app, dll)), `${dll} is missing next to Host`);
+const lotomal = JSON.parse(readFileSync(join(runtime, "packages", "manifest.json"), "utf8")).find((row) => row.id === "lotomal");
+const modulePackage = resolve(option("--package") ?? join("artifacts", lotomal.externalPackage.filename));
+assert.ok(existsSync(modulePackage), `Lotomal package missing: ${modulePackage}`);
+
+const root = resolve("dist", `client-host-${process.pid}-${Date.now().toString(36)}`);
+const profile = join(root, "profile");
+mkdirSync(profile, { recursive: true });
+const platformPort = await freePort();
+const env = { ...process.env, SHOWBASE_PROFILE: profile, SHOWBASE_PLATFORM_PORT: String(platformPort) };
+
+// Install through the same broker the Host uses; the native file picker is not scriptable.
+async function preinstall() {
+	const child = spawn(join(runtime, "node.exe"), ["supervisor.mjs"], { cwd: runtime, env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+	const lines = createInterface({ input: child.stdout });
+	let installed = false;
+	let failure;
+	const done = new Promise((ok) => {
+		lines.on("line", (line) => {
+			const message = JSON.parse(line);
+			if (message.type === "state") installed = message.installed;
+			if (message.type === "error") failure = message.message;
+			if (message.type === "done") ok();
+		});
+	});
+	child.stdin.write(`${JSON.stringify({ cmd: "install", value: modulePackage })}\n`);
+	const timer = setTimeout(() => child.kill(), 30000);
+	await done;
+	clearTimeout(timer);
+	child.stdin.end();
+	await once(child, "exit");
+	lines.close();
+	if (failure) throw Error(failure);
+	assert.ok(installed, "Broker did not install Lotomal");
+}
+
+let host;
+let browser;
+const problems = [];
+try {
+	await preinstall();
+	const debugPort = await freePort();
+	// A normal launch must ignore inherited WebView2 flags such as a debugging port.
+	host = spawn(executable, [], {
+		env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` },
+		stdio: "ignore",
+	});
+	const started = Date.now();
+	while (!existsSync(join(profile, "client-webview", "EBWebView"))) {
+		if (Date.now() - started > 45000) throw Error("WebView2 client did not create its profile");
+		await new Promise((ok) => setTimeout(ok, 500));
+	}
+	await new Promise((ok) => setTimeout(ok, 5000));
+	const exposed = await fetch(`http://127.0.0.1:${debugPort}/json/version`).then(
+		() => true,
+		() => false,
+	);
+	spawnSync("taskkill", ["/PID", String(host.pid), "/T", "/F"], { stdio: "ignore" });
+	await new Promise((ok) => setTimeout(ok, 2000));
+	assert.equal(exposed, false, "Host opened a WebView2 debugging port outside developer mode");
+	host = spawn(executable, [], {
+		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` },
+		stdio: "ignore",
+	});
+	const deadline = Date.now() + 45000;
+	while (!browser) {
+		try {
+			browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
+		} catch (error) {
+			if (Date.now() > deadline) throw Error(`WebView2 client did not start: ${error.message}`);
+			await new Promise((ok) => setTimeout(ok, 500));
+		}
+	}
+	const context = browser.contexts()[0];
+	let page;
+	while (!page) {
+		// The WebView may still be on about:blank when the debugging port opens.
+		page = context.pages().find((p) => p.url().startsWith("https://client.showbase.invalid/"));
+		if (!page && Date.now() > deadline) throw Error(`Client page did not load: ${context.pages().map((p) => p.url())}`);
+		if (!page) await new Promise((ok) => setTimeout(ok, 500));
+	}
+	page.on("console", (m) => m.type() === "error" && problems.push(`${m.text()} ${m.location().url}`));
+	page.on("pageerror", (e) => problems.push(e.message));
+	page.on("requestfailed", (r) => problems.push(`${r.url()} ${r.failure()?.errorText}`));
+	assert.equal(new URL(page.url()).origin, "https://client.showbase.invalid");
+
+	const play = page.locator(".playbar .play-button");
+	await play.filter({ hasText: "Создать лобби" }).waitFor({ timeout: 30000 });
+	assert.match(await page.locator(".playbar").innerText(), /Установлено · v/);
+
+	// The page is sandboxed: no network of its own, and the bridge refuses commands outside its allowlist.
+	assert.equal(await page.evaluate(() => fetch("https://example.invalid/").then(() => "fetched", () => "blocked")), "blocked");
+	const refusal = (op, args) =>
+		page.evaluate(
+			([op, args]) =>
+				new Promise((ok) => {
+					const id = 900000 + Math.floor(Math.random() * 1000);
+					const listen = (event) => {
+						if (event.data?.id !== id) return;
+						chrome.webview.removeEventListener("message", listen);
+						ok(event.data);
+					};
+					chrome.webview.addEventListener("message", listen);
+					chrome.webview.postMessage({ id, op, args });
+				}),
+			[op, args],
+		);
+	for (const [op, args] of [
+		["broker", { cmd: "quit" }],
+		["broker", { cmd: "storage", value: "C:\\" }],
+		["open", { url: "file:///C:/Windows/" }],
+		["platform", { path: "/api/admin", method: "GET" }],
+		["unknown", {}],
+	]) {
+		const reply = await refusal(op, args);
+		assert.equal(reply.ok, false, `${op} ${JSON.stringify(args)} was accepted`);
+		assert.equal(typeof reply.error, "string");
+	}
+
+	await play.click();
+	await page.locator("[data-act=stop]").waitFor({ timeout: 30000 });
+	const lobby = await page.locator("#view").innerText();
+	assert.match(lobby, /Экран ведущего/);
+	assert.doesNotMatch(lobby, /\b[0-9A-F]{4}\s?[0-9A-F]{4}\b/, "Room code shown before the organiser reveals it");
+	assert.match(await page.locator("#top-actions").innerText(), /Лобби идёт/);
+
+	await page.locator("[data-act=stop]").click();
+	await page.locator("#modal button[type=submit]").click();
+	await page.locator("[data-act=start][data-cmd=recover]").first().waitFor({ timeout: 30000 });
+	assert.match(await page.locator("#top-actions").innerText(), /Host готов/);
+
+	await page.locator(".tabs [data-tab=store]").click();
+	await page.locator("#view .tile").first().waitFor({ timeout: 10000 });
+	await page.locator("#top-actions [data-tab=settings]").click();
+	await page.locator("#view [data-act=mode]").first().waitFor({ timeout: 10000 });
+	// The deliberate fetch above is the only expected CSP report.
+	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
+	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, stop and recover, store, settings");
+} finally {
+	await browser?.close().catch(() => {});
+	if (host?.pid) spawnSync("taskkill", ["/PID", String(host.pid), "/T", "/F"], { stdio: "ignore" });
+	await new Promise((ok) => setTimeout(ok, 1500));
+	rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+}

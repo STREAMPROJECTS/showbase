@@ -1,0 +1,366 @@
+import { call, embedded, failure, onPush } from "./bridge.js";
+import { esc, icon, type Model } from "./kit.js";
+import { act as socialAct, addFriend, panel, refresh, shareLobby, start } from "./social.js";
+import { directory, gameTitle, lobbyList, type Route, railList, rail, statusbar, storeGrid, topActions, ui, view } from "./views.js";
+
+const root = document.getElementById("app") as HTMLElement;
+const regions = {
+	top: document.getElementById("top-actions") as HTMLElement,
+	rail: document.getElementById("rail") as HTMLElement,
+	view: document.getElementById("view") as HTMLElement,
+	social: document.getElementById("social") as HTMLElement,
+	status: document.getElementById("statusbar") as HTMLElement,
+};
+const toasts = document.getElementById("toasts") as HTMLElement;
+const modal = document.getElementById("modal") as HTMLDialogElement;
+
+let model: Model | null = null;
+let route: Route = { tab: "library", sub: "" };
+const history: Route[] = [route];
+let position = 0;
+let lastRouteKey = "";
+let lastStreams = 0;
+let lobbyTimer = 0;
+
+const routeKey = (r: Route) => `${r.tab}/${r.sub}`;
+
+// ---------- Feedback ----------
+
+export function toast(text: string, kind: "error" | "ok" | "" = "") {
+	if (!text) return;
+	const item = document.createElement("div");
+	item.className = `toast${kind ? ` ${kind}` : ""}`;
+	item.innerHTML = `${icon(kind === "error" ? "warning" : kind === "ok" ? "check" : "circle-notch")}<span>${esc(text)}</span>`;
+	toasts.append(item);
+	while (toasts.children.length > 4) toasts.firstElementChild?.remove();
+	window.setTimeout(() => item.classList.add("leaving"), 4200);
+	window.setTimeout(() => item.remove(), 4600);
+}
+
+function dialog<T>(markup: string, read: (form: HTMLFormElement) => T, fallback: T): Promise<T> {
+	return new Promise((resolve) => {
+		modal.innerHTML = markup;
+		const form = modal.querySelector("form") as HTMLFormElement;
+		let settled = false;
+		const finish = (value: T) => {
+			if (settled) return;
+			settled = true;
+			if (modal.open) modal.close();
+			resolve(value);
+		};
+		form.addEventListener("submit", (event) => {
+			event.preventDefault();
+			finish(read(form));
+		});
+		modal.querySelector("[data-cancel]")?.addEventListener("click", () => finish(fallback));
+		modal.addEventListener("close", () => finish(fallback), { once: true });
+		modal.showModal();
+		(modal.querySelector("input") ?? modal.querySelector("[data-cancel]"))?.focus();
+	});
+}
+
+function confirmAction(options: { title: string; text: string; action: string; danger?: boolean }) {
+	return dialog(
+		`<form class="modal-card"><h2>${esc(options.title)}</h2><p>${esc(options.text)}</p>
+		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill ${options.danger ? "danger" : "lime"}" type="submit">${esc(options.action)}</button></div></form>`,
+		() => true,
+		false,
+	);
+}
+
+function ask(options: { title: string; label: string; action: string; value?: string; max: number; password?: boolean }) {
+	return dialog<string | null>(
+		`<form class="modal-card"><h2>${esc(options.title)}</h2>
+		<label class="field"><span>${esc(options.label)}</span><input name="value" maxlength="${options.max}" autocomplete="off" spellcheck="false" type="${options.password ? "password" : "text"}" value="${esc(options.value ?? "")}"></label>
+		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill lime" type="submit">${esc(options.action)}</button></div></form>`,
+		(form) => (form.elements.namedItem("value") as HTMLInputElement).value,
+		null,
+	);
+}
+
+// ---------- Rendering ----------
+
+function render() {
+	if (!model) return;
+	const key = routeKey(route);
+	const active = document.activeElement as HTMLElement | null;
+	const focusKey = active?.dataset.key;
+	const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
+	const scroll = regions.view.scrollTop;
+	// Signed out, the community page already carries the same sign-in prompt as the panel.
+	const showPanel = ui.panel && !(route.tab === "community" && !model.account.id);
+	root.dataset.tab = route.tab;
+	root.dataset.panel = showPanel ? "open" : "closed";
+	root.removeAttribute("aria-busy");
+	for (const button of document.querySelectorAll<HTMLElement>(".tabs [data-tab]")) {
+		const current = button.dataset.tab === route.tab;
+		if (current) button.setAttribute("aria-current", "page");
+		else button.removeAttribute("aria-current");
+	}
+	regions.top.innerHTML = topActions(model);
+	regions.rail.innerHTML = route.tab === "library" ? rail(model) : "";
+	regions.view.innerHTML = view(model, route);
+	regions.social.innerHTML = showPanel ? panel(model) : "";
+	regions.status.innerHTML = statusbar(model);
+	if (key === lastRouteKey) regions.view.scrollTop = scroll;
+	else {
+		regions.view.scrollTop = 0;
+		lastRouteKey = key;
+	}
+	if (focusKey) {
+		const target = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`);
+		if (target) {
+			target.focus({ preventScroll: true });
+			if (target instanceof HTMLInputElement && selection) target.setSelectionRange(selection[0] ?? null, selection[1] ?? null);
+		}
+	}
+}
+
+function applyModel(next: Model) {
+	const previous = model?.account.id;
+	model = next;
+	if (next.notice) toast(next.notice);
+	render();
+	if (previous !== next.account.id) void refresh();
+}
+
+// ---------- Navigation ----------
+
+function navigate(next: Route, remember = true) {
+	if (next.tab === "lobby" && !next.sub) next = { tab: "lobby", sub: "mine" };
+	if (next.tab === "community" && !next.sub) next = { tab: "community", sub: "friends" };
+	if (remember && routeKey(next) !== routeKey(route)) {
+		history.splice(position + 1);
+		history.push(next);
+		position = history.length - 1;
+	}
+	route = next;
+	window.clearInterval(lobbyTimer);
+	if (route.tab === "lobby" && route.sub === "find") {
+		void loadLobbies();
+		lobbyTimer = window.setInterval(() => {
+			if (document.visibilityState === "visible") void loadLobbies();
+		}, 30000);
+	}
+	if (route.tab === "community" && route.sub === "streams" && Date.now() - lastStreams > 60000) {
+		lastStreams = Date.now();
+		void call("streams").catch((error) => toast(failure(error), "error"));
+	}
+	if (route.tab === "community" && route.sub !== "streams" && model?.account.id) void refresh();
+	render();
+	regions.view.focus({ preventScroll: true });
+}
+
+function travel(delta: number) {
+	const next = position + delta;
+	if (next < 0 || next >= history.length) return;
+	position = next;
+	navigate(history[next] as Route, false);
+}
+
+async function loadLobbies() {
+	directory.status = "loading";
+	render();
+	try {
+		directory.items = await call<{ code: string; gameId: string; title: string }[]>("lobbies");
+		directory.status = "ok";
+		directory.at = Date.now();
+	} catch (error) {
+		directory.status = "error";
+		directory.message = failure(error);
+	}
+	render();
+}
+
+// ---------- Actions ----------
+
+async function run(op: string, args: Record<string, unknown> = {}) {
+	try {
+		return await call(op, args);
+	} catch (error) {
+		toast(failure(error), "error");
+		return undefined;
+	}
+}
+
+const broker = (cmd: string, extra: Record<string, unknown> = {}) => run("broker", { cmd, ...extra });
+
+const actions: Record<string, (el: HTMLElement) => unknown> = {
+	go: (el) => navigate({ tab: el.dataset.tab ?? "library", sub: el.dataset.sub ?? "" }),
+	back: () => travel(-1),
+	forward: () => travel(1),
+	panel: () => {
+		ui.panel = !ui.panel;
+		if (ui.panel && model?.account.id) void refresh();
+		render();
+	},
+	login: () => run("login"),
+	"cancel-login": () => run("cancel-login"),
+	logout: async () => {
+		if (await confirmAction({ title: "Выйти из аккаунта?", text: "Локальные комнаты и библиотека Host останутся доступны.", action: "Выйти" })) await run("logout");
+	},
+	select: async (el) => {
+		const id = el.dataset.id ?? "";
+		if (id && id !== model?.runtime.gameId) await broker("select", { value: id });
+		if (route.tab !== "library") navigate({ tab: "library", sub: "" });
+	},
+	broker: (el) => broker(el.dataset.cmd ?? ""),
+	start: async (el) => {
+		await broker(el.dataset.cmd === "recover" ? "recover" : "start");
+		navigate({ tab: "lobby", sub: "mine" });
+	},
+	stop: async () => {
+		if (await confirmAction({ title: "Остановить лобби?", text: "Игроки отключатся. Игра сохранится на компьютере, лобби можно продолжить позже.", action: "Остановить", danger: true }))
+			await broker("stop");
+	},
+	remove: async () => {
+		if (await confirmAction({ title: "Удалить файлы модуля?", text: "Сохранённые комнаты останутся в хранилище. Модуль можно установить снова.", action: "Удалить", danger: true }))
+			await broker("remove");
+	},
+	link: (el) => broker("link", { role: el.dataset.role ?? "", open: el.dataset.open === "true" }),
+	lab: (el) => broker("original-lotomal", { role: el.dataset.role ?? "", open: el.dataset.open === "true" }),
+	"lab-seat": async () => {
+		const seat = await ask({ title: "Вернуть игрока", label: "Номер места (1–999)", action: "Скопировать ссылку", max: 3 });
+		const n = Number(seat);
+		if (Number.isInteger(n) && n >= 1 && n <= 999) await broker("original-lotomal", { role: `player${n}`, open: false });
+		else if (seat !== null) toast("Укажите номер места от 1 до 999.", "error");
+	},
+	kick: async (el) => {
+		const name = el.dataset.name ?? "участника";
+		if (await confirmAction({ title: "Отключить участника?", text: `${name} будет отключён от комнаты.`, action: "Отключить", danger: true }))
+			await broker("kick", { value: el.dataset.id ?? "" });
+	},
+	"room-password": async () => {
+		const value = await ask({ title: "Пароль для новых игроков", label: "Общий пароль (пустой — отключить)", action: "Сохранить", max: 60, password: true });
+		if (value !== null) await broker("room-password", { value });
+	},
+	mode: async (el) => {
+		const value = el.dataset.value ?? "protected";
+		if (value === model?.runtime.mode) return;
+		if (
+			value !== "protected" &&
+			!(await confirmAction({ title: "Согласие организатора", text: "Прямое соединение раскрывает сетевые адреса этого компьютера участникам комнаты. Разрешить для комнат этого компьютера?", action: "Разрешить" }))
+		)
+			return;
+		await broker("mode", { value, consent: value !== "protected" });
+	},
+	"public-pilot": (el) => broker("public-pilot", { value: el.dataset.value === "true" }),
+	guests: (el) => broker("guests", { value: el.dataset.value === "true" }),
+	listed: (el) => broker("listed", { value: el.dataset.value === "true" }),
+	autostart: (el) => run("autostart", { enabled: el.dataset.value === "true" }),
+	discovery: (el) => run("discovery", { enabled: el.dataset.value === "true" }),
+	device: async (el) => {
+		const revoke = el.dataset.revoke === "true";
+		if (revoke && !(await confirmAction({ title: "Отозвать доступ?", text: "Игроки отключатся, а комната перестанет быть доступна из интернета.", action: "Отозвать", danger: true }))) return;
+		await run("device", { revoke });
+	},
+	"pick-package": () => run("pick-package"),
+	"pick-storage": () => run("pick-storage"),
+	"export-results": () => run("export-results"),
+	acquire: (el) => run("acquire", { gameId: el.dataset.id ?? "" }),
+	releases: () => run("releases"),
+	site: (el) => run("site", { path: el.dataset.path ?? "/" }),
+	open: (el) => run("open", { url: el.dataset.url ?? "" }),
+	join: (el) => run("join", { code: el.dataset.code ?? "" }),
+	copy: async (el) => {
+		if ((await run("copy", { text: el.dataset.text ?? "" })) !== undefined) toast("Скопировано.", "ok");
+	},
+	reveal: () => {
+		ui.revealCode = !ui.revealCode;
+		render();
+	},
+	lobbies: () => loadLobbies(),
+	streams: () => {
+		lastStreams = Date.now();
+		return run("streams");
+	},
+	"store-filter": (el) => {
+		ui.storeFilter = (el.dataset.value as typeof ui.storeFilter) ?? "all";
+		render();
+	},
+	"lobby-game": (el) => {
+		ui.lobbyGame = el.dataset.value ?? "all";
+		render();
+	},
+	"call-squad": () => shareLobby(model?.runtime.code ?? null, model?.runtime.gameId ?? null),
+	"update-check": async () => {
+		const result = (await run("update-check")) as { version: string; newer: boolean } | undefined;
+		if (result && !result.newer) toast("Установлена актуальная версия.", "ok");
+	},
+	"update-install": async () => {
+		if (await confirmAction({ title: "Установить обновление?", text: `Showbase Host закроется и запустит подписанный установщик ${model?.update.pending ?? ""}.`, action: "Установить" }))
+			await run("update-install");
+	},
+};
+
+document.addEventListener("click", (event) => {
+	const target = (event.target as Element).closest<HTMLElement>("[data-act]");
+	if (!target || target.matches(":disabled")) return;
+	event.preventDefault();
+	const name = target.dataset.act ?? "";
+	target.closest("details")?.removeAttribute("open");
+	if (name.startsWith("social:")) {
+		void socialAct(name.slice(7), target);
+		return;
+	}
+	void actions[name]?.(target);
+});
+
+document.addEventListener("input", (event) => {
+	const input = event.target as HTMLInputElement;
+	const key = input.dataset.model as "librarySearch" | "storeSearch" | "lobbySearch" | "joinCode" | undefined;
+	if (!key || !model) return;
+	ui[key] = input.value;
+	if (key === "librarySearch") (document.getElementById("rail-list") as HTMLElement).innerHTML = railList(model);
+	if (key === "storeSearch") (document.getElementById("store-grid") as HTMLElement).innerHTML = storeGrid(model);
+	if (key === "lobbySearch") (document.getElementById("lobby-list") as HTMLElement).innerHTML = lobbyList(model);
+});
+
+document.addEventListener("submit", async (event) => {
+	const form = event.target as HTMLFormElement;
+	const kind = form.dataset.form;
+	if (!kind) return;
+	event.preventDefault();
+	const field = form.elements.namedItem("code") as HTMLInputElement | null;
+	const value = field?.value ?? "";
+	if (kind === "add-friend") {
+		if (await addFriend(value) && field) field.value = "";
+	}
+	if (kind === "join") {
+		const code = value.toUpperCase().replace(/[^0-9A-F]/g, "");
+		if (code.length !== 8) toast("Введите код лобби из восьми символов.", "error");
+		else await run("join", { code });
+	}
+});
+
+document.addEventListener("keydown", (event) => {
+	if (event.altKey && event.key === "ArrowLeft") travel(-1);
+	if (event.altKey && event.key === "ArrowRight") travel(1);
+	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+		event.preventDefault();
+		if (route.tab !== "library" && route.tab !== "store") navigate({ tab: "library", sub: "" });
+		document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+	}
+});
+
+// ---------- Start ----------
+
+start({
+	model: () => model,
+	render,
+	toast,
+	confirm: confirmAction,
+	ask,
+	gameTitle: (id) => gameTitle(model, id),
+});
+onPush((kind, data) => {
+	if (kind === "state" && data && typeof data === "object") applyModel(data as Model);
+});
+if (!embedded) {
+	root.removeAttribute("aria-busy");
+	regions.view.innerHTML = `<div class="empty-card">${icon("desktop")}<b>Откройте Showbase Host</b><p>Этот экран работает внутри приложения для Windows.</p></div>`;
+} else {
+	call<Model>("hello")
+		.then(applyModel)
+		.catch((error) => toast(failure(error), "error"));
+}

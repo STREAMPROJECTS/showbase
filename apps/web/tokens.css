@@ -1,43 +1,71 @@
-/* The room page shares the storefront's bundled faces, so a phone without Segoe UI renders the same text. */
+/* Showbase Arcade for the room page. The values mirror apps/store/identity/DESIGN_TOKENS.css,
+   and the faces are the storefront's files under the same paths, so both pages share one cache entry. */
 @font-face {
-	font-family: "Geist Variable";
-	font-style: normal;
+	font-family: "Roboto Flex Variable";
+	font-style: oblique 0deg 10deg;
 	font-display: swap;
-	font-weight: 100 900;
-	src: url(/identity/fonts/geist-cyrillic-wght-normal.woff2) format("woff2-variations");
+	font-weight: 100 1000;
+	font-stretch: 25% 151%;
+	src: url(/identity/fonts/roboto-flex-latin-standard-normal.woff2) format("woff2-variations");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Roboto Flex Variable";
+	font-style: oblique 0deg 10deg;
+	font-display: swap;
+	font-weight: 100 1000;
+	font-stretch: 25% 151%;
+	src: url(/identity/fonts/roboto-flex-cyrillic-standard-normal.woff2) format("woff2-variations");
 	unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 @font-face {
-	font-family: "Geist Variable";
+	font-family: "Pixelify Sans";
 	font-style: normal;
 	font-display: swap;
-	font-weight: 100 900;
-	src: url(/identity/fonts/geist-latin-wght-normal.woff2) format("woff2-variations");
+	font-weight: 400 700;
+	src: url(/identity/fonts/pixelify-sans-latin-wght-normal.woff2) format("woff2-variations");
 	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-	font-family: "Geist Mono Variable";
+	font-family: "Pixelify Sans";
 	font-style: normal;
 	font-display: swap;
-	font-weight: 100 900;
-	src: url(/identity/fonts/geist-mono-latin-wght-normal.woff2) format("woff2-variations");
-	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+	font-weight: 400 700;
+	src: url(/identity/fonts/pixelify-sans-cyrillic-wght-normal.woff2) format("woff2-variations");
+	unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 :root {
 	color-scheme: dark;
-	--bg: #191917;
-	--panel: #232320;
-	--raised: #363632;
-	--line: #3b3b36;
-	--control: #85857b;
-	--ink: #f4f4f5;
-	--dim: #aaaab4;
-	--accent: #ff957e;
-	--on-accent: #241522;
-	--sun: #ffdb82;
-	--sky: #a8dbfa;
-	--success: #80ce92;
-	--warning: #e8b75b;
-	--mono: "Geist Mono Variable", "Cascadia Mono", Consolas, monospace;
-	--font: "Geist Variable", "Segoe UI", Roboto, Arial, sans-serif;
+	--bg: #080808;
+	--surface: #131314;
+	--surface-2: #1b1b1d;
+	--surface-3: #252528;
+	--line: rgba(206, 210, 215, 0.24);
+	--line-soft: rgba(206, 210, 215, 0.09);
+	--line-strong: rgba(255, 255, 255, 0.7);
+	--text: #fff;
+	--secondary: rgba(255, 255, 255, 0.76);
+	--muted: rgba(255, 255, 255, 0.58);
+	--ink: #0b0b0c;
+	--ink-soft: #55555c;
+	--paper: #fff;
+	--lime: #b8ec2f;
+	--violet: #7a63ff;
+	--orange: #ff7a3d;
+	--yellow: #ffd52e;
+	--mint: #7cf0a4;
+	--pink: #ff5c93;
+	--sky: #4fc3ff;
+	--red: #ff4d6d;
+	--success: var(--mint);
+	--warning: var(--yellow);
+	--display: "Roboto Flex Variable", system-ui, "Segoe UI", sans-serif;
+	--ui: "Roboto Flex Variable", system-ui, "Segoe UI", sans-serif;
+	--pixel: "Pixelify Sans", ui-monospace, "Cascadia Mono", Consolas, monospace;
+	--pill: 999px;
+	--r-card: 30px;
+	--r-panel: 26px;
+	--r-field: 16px;
+	--motion: 140ms;
+	--spring: cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }

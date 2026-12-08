@@ -1,0 +1,766 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+
+namespace Showbase
+{
+    // The library, store, lobby and social screens are packaged local files rendered in WebView2.
+    // The page has no network access of its own: every privileged action is a named request to this
+    // bridge, which reuses the native Host checks, cookies, dialogs and the supervisor process.
+    sealed class ShellRefusal : Exception
+    {
+        public ShellRefusal(string message) : base(message) { }
+    }
+
+    partial class HostWindow
+    {
+        const string ShellHost = "client.showbase.invalid";
+        const string ShellOrigin = "https://" + ShellHost;
+        const string Releases = "https://github.com/STREAMPROJECTS/showbase/releases";
+        static readonly HashSet<string> BrokerCommands = new HashSet<string>
+        {
+            "select", "install", "remove", "start", "recover", "stop", "mode", "public-pilot", "guests", "listed",
+            "link", "kick", "room-password", "original-lotomal"
+        };
+        static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session" };
+        static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile" };
+        WebView2 shell;
+        bool shellReady;
+        string avatar = "";
+        Updates.Manifest pendingUpdate;
+        readonly List<Control> classicControls = new List<Control>();
+
+        static string ShellFolder
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "client"); }
+        }
+
+        bool ShellAvailable()
+        {
+            if (Environment.GetEnvironmentVariable("SHOWBASE_CLASSIC_UI") == "1")
+                return false;
+            if (!File.Exists(Path.Combine(ShellFolder, "index.html")))
+                return false;
+            try
+            {
+                return !String.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString());
+            }
+            catch
+            {
+                // WebView2 Runtime is missing or the loader cannot start: keep the native screens.
+                return false;
+            }
+        }
+
+        void CreateShell()
+        {
+            foreach (Control control in Controls)
+            {
+                classicControls.Add(control);
+                control.Visible = false;
+            }
+            shell = new WebView2
+            {
+                Dock = DockStyle.Fill,
+                DefaultBackgroundColor = Color.FromArgb(8, 8, 8),
+                AccessibleName = "Showbase"
+            };
+            Controls.Add(shell);
+            shell.BringToFront();
+            var area = Screen.FromControl(this).WorkingArea;
+            ClientSize = new Size(Math.Min(D(1360), area.Width - D(22)), Math.Min(D(840), area.Height - D(44)));
+            MinimumSize = new Size(Math.Min(D(1000), area.Width), Math.Min(D(620), area.Height));
+        }
+
+        async void StartShell()
+        {
+            if (shell == null)
+                return;
+            try
+            {
+                bool developer = Environment.GetEnvironmentVariable("SHOWBASE_CLIENT_DEVTOOLS") == "1" && !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE"));
+                if (!developer)
+                {
+                    // Inherited WebView2 flags could open a debugging port or swap the browser; only a developer profile may use them.
+                    Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", null);
+                    Environment.SetEnvironmentVariable("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", null);
+                }
+                var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Profile.Root, "client-webview"), new CoreWebView2EnvironmentOptions());
+                await shell.EnsureCoreWebView2Async(environment);
+                var core = shell.CoreWebView2;
+                var settings = core.Settings;
+                settings.AreDevToolsEnabled = developer;
+                settings.AreDefaultContextMenusEnabled = developer;
+                settings.AreBrowserAcceleratorKeysEnabled = developer;
+                settings.AreHostObjectsAllowed = false;
+                settings.IsStatusBarEnabled = false;
+                settings.IsZoomControlEnabled = false;
+                settings.IsPasswordAutosaveEnabled = false;
+                settings.IsGeneralAutofillEnabled = false;
+                settings.IsWebMessageEnabled = true;
+                core.SetVirtualHostNameToFolderMapping(ShellHost, ShellFolder, CoreWebView2HostResourceAccessKind.Deny);
+                core.NavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e)
+                {
+                    if (InShell(e.Uri))
+                        return;
+                    e.Cancel = true;
+                    External(e.Uri);
+                };
+                core.FrameNavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e) { e.Cancel = true; };
+                core.NewWindowRequested += delegate(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+                {
+                    e.Handled = true;
+                    External(e.Uri);
+                };
+                core.PermissionRequested += delegate(object sender, CoreWebView2PermissionRequestedEventArgs e) { e.State = CoreWebView2PermissionState.Deny; };
+                core.DownloadStarting += delegate(object sender, CoreWebView2DownloadStartingEventArgs e) { e.Cancel = true; };
+                core.WebMessageReceived += ShellMessage;
+                core.ProcessFailed += delegate(object sender, CoreWebView2ProcessFailedEventArgs e)
+                {
+                    if (closing)
+                        return;
+                    shellReady = false;
+                    if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                        LeaveShell("Интерфейс клиента перезапущен в упрощённом режиме.");
+                    else
+                        core.Reload();
+                };
+                core.Navigate(ShellOrigin + "/index.html");
+            }
+            catch
+            {
+                LeaveShell("Не удалось открыть интерфейс клиента. Включён упрощённый режим.");
+            }
+        }
+
+        void LeaveShell(string message)
+        {
+            if (shell == null || closing)
+                return;
+            var view = shell;
+            shell = null;
+            shellReady = false;
+            Controls.Remove(view);
+            view.Dispose();
+            foreach (var control in classicControls)
+                control.Visible = true;
+            notice = message;
+            Render();
+        }
+
+        static bool InShell(string uri)
+        {
+            return uri != null && uri.StartsWith(ShellOrigin + "/", StringComparison.Ordinal);
+        }
+
+        void External(string uri)
+        {
+            try
+            {
+                Open(uri);
+            }
+            catch
+            {
+            }
+        }
+
+        void ShellMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            if (closing || shell == null || !InShell(e.Source))
+                return;
+            Dictionary<string, object> message;
+            try
+            {
+                message = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+            }
+            catch
+            {
+                return;
+            }
+            if (message == null || !message.ContainsKey("id") || !(message["id"] is int))
+                return;
+            object raw;
+            message.TryGetValue("args", out raw);
+            Answer((int)message["id"], FieldValue(message, "op"), raw as Dictionary<string, object> ?? new Dictionary<string, object>());
+        }
+
+        async void Answer(int id, string op, Dictionary<string, object> args)
+        {
+            object data = null;
+            string error = null;
+            try
+            {
+                data = await Perform(op, args);
+            }
+            catch (ShellRefusal refusal)
+            {
+                error = refusal.Message;
+            }
+            catch (OperationCanceledException)
+            {
+                error = "Действие отменено.";
+            }
+            catch (InvalidOperationException)
+            {
+                error = "Платформа недоступна.";
+            }
+            catch
+            {
+                error = "Не удалось выполнить действие.";
+            }
+            if (shell == null || shell.CoreWebView2 == null || closing)
+                return;
+            var reply = new Dictionary<string, object> { { "id", id }, { "ok", error == null } };
+            if (error == null)
+                reply["data"] = data;
+            else
+                reply["error"] = error;
+            shell.CoreWebView2.PostWebMessageAsJson(json.Serialize(reply));
+        }
+
+        void PushState()
+        {
+            if (!shellReady || shell == null || shell.CoreWebView2 == null || closing)
+                return;
+            shell.CoreWebView2.PostWebMessageAsJson(json.Serialize(new Dictionary<string, object> { { "push", "state" }, { "data", Model() } }));
+            // A notice is a one-time event in the client; the next identical message must show again.
+            notice = "";
+        }
+
+        static string ArgText(Dictionary<string, object> args, string key, int max)
+        {
+            object value;
+            if (!args.TryGetValue(key, out value) || !(value is string) || ((string)value).Length > max)
+                throw new ShellRefusal("Некорректный запрос.");
+            return (string)value;
+        }
+
+        static bool ArgBool(Dictionary<string, object> args, string key)
+        {
+            object value;
+            if (!args.TryGetValue(key, out value) || !(value is bool))
+                throw new ShellRefusal("Некорректный запрос.");
+            return (bool)value;
+        }
+
+        void RequireRuntime()
+        {
+            if (broker == null || !acknowledged || broker.HasExited)
+                throw new ShellRefusal("Runtime Host недоступен.");
+            if (busy)
+                throw new ShellRefusal("Подождите завершения предыдущего действия.");
+        }
+
+        async Task<object> Perform(string op, Dictionary<string, object> args)
+        {
+            switch (op)
+            {
+                case "hello":
+                    shellReady = true;
+                    return Model();
+                case "broker":
+                    Broker(args);
+                    return null;
+                case "pick-package":
+                    RequireRuntime();
+                    using (var picker = new OpenFileDialog { Filter = "Пакет Showbase (*.showbase)|*.showbase", CheckFileExists = true })
+                        if (picker.ShowDialog(this) == DialogResult.OK)
+                        {
+                            Send(new { cmd = "install", value = picker.FileName });
+                            return true;
+                        }
+                    return false;
+                case "pick-storage":
+                    RequireRuntime();
+                    using (var dialog = new FolderBrowserDialog { Description = "Родительская папка для ShowbaseData. Старые данные остаются в прежней папке." })
+                        if (dialog.ShowDialog(this) == DialogResult.OK)
+                        {
+                            Send(new { cmd = "storage", value = dialog.SelectedPath });
+                            return true;
+                        }
+                    return false;
+                case "export-results":
+                    RequireRuntime();
+                    using (var save = new SaveFileDialog { Filter = "Архив результатов (*.jsonl)|*.jsonl", FileName = "Showbase-results-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl" })
+                        if (save.ShowDialog(this) == DialogResult.OK)
+                        {
+                            Send(new { cmd = "export-results", value = save.FileName });
+                            return true;
+                        }
+                    return false;
+                case "login":
+                    await TwitchLogin();
+                    return accountId.Length != 0;
+                case "cancel-login":
+                    CancelAttempt();
+                    notice = "Вход отменён.";
+                    Render();
+                    return null;
+                case "logout":
+                    await SignOut();
+                    return null;
+                case "discovery":
+                    return await SetDiscovery(ArgBool(args, "enabled"));
+                case "device":
+                    if (accountId.Length == 0)
+                        throw new ShellRefusal("Войдите в аккаунт Showbase.");
+                    await DeviceAccess(ArgBool(args, "revoke"));
+                    return null;
+                case "acquire":
+                    if (accountId.Length == 0)
+                        throw new ShellRefusal("Войдите в аккаунт Showbase.");
+                    await Acquire(ArgText(args, "gameId", 80));
+                    return null;
+                case "platform":
+                    return await PlatformCall(args);
+                case "lobbies":
+                    return await PublicLobbies();
+                case "streams":
+                    LoadStreams();
+                    return null;
+                case "join":
+                    {
+                        var code = ArgText(args, "code", 8).ToUpperInvariant();
+                        if (!Regex.IsMatch(code, @"\A[0-9A-F]{8}\z"))
+                            throw new ShellRefusal("Введите код лобби из восьми символов.");
+                        Open(new Uri(discoveryOrigin, "/play.html?room=" + code).AbsoluteUri);
+                        return null;
+                    }
+                case "open":
+                    try
+                    {
+                        Open(ArgText(args, "url", 2048));
+                    }
+                    catch (ShellRefusal)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        throw new ShellRefusal("Эту ссылку нельзя открыть из клиента.");
+                    }
+                    return null;
+                case "site":
+                    {
+                        var path = ArgText(args, "path", 40);
+                        if (!new HashSet<string> { "/", "/#profile", "/#catalog", "/#lobbies", "/#streams", "/#download" }.Contains(path))
+                            throw new ShellRefusal("Некорректный адрес.");
+                        Open(new Uri(new Uri(PublicSite), path).AbsoluteUri);
+                        return null;
+                    }
+                case "releases":
+                    Process.Start(new ProcessStartInfo(Releases) { UseShellExecute = true });
+                    return null;
+                case "copy":
+                    {
+                        var text = ArgText(args, "text", 4096);
+                        if (text.Length == 0)
+                            throw new ShellRefusal("Нечего копировать.");
+                        Clipboard.SetText(text);
+                        return null;
+                    }
+                case "autostart":
+                    SetAutostart(ArgBool(args, "enabled"));
+                    Render();
+                    return null;
+                case "update-check":
+                    return await CheckUpdate();
+                case "update-install":
+                    await InstallUpdate();
+                    return null;
+                default:
+                    throw new ShellRefusal("Неизвестное действие.");
+            }
+        }
+
+        void Broker(Dictionary<string, object> args)
+        {
+            var cmd = ArgText(args, "cmd", 40);
+            if (!BrokerCommands.Contains(cmd))
+                throw new ShellRefusal("Неизвестная команда Host.");
+            RequireRuntime();
+            var command = new Dictionary<string, object> { { "cmd", cmd } };
+            switch (cmd)
+            {
+                case "select":
+                case "kick":
+                    command["value"] = ArgText(args, "value", 120);
+                    break;
+                case "room-password":
+                    command["value"] = ArgText(args, "value", 60);
+                    break;
+                case "mode":
+                    {
+                        var mode = ArgText(args, "value", 20);
+                        if (mode != "protected" && mode != "direct-only" && mode != "prefer-direct")
+                            throw new ShellRefusal("Некорректный режим подключения.");
+                        // Direct transport reveals the organiser's addresses; the page must carry an explicit consent.
+                        if (mode != "protected" && !(args.ContainsKey("consent") && Object.Equals(args["consent"], true)))
+                            throw new ShellRefusal("Подтвердите раскрытие сетевого адреса.");
+                        command["value"] = mode;
+                        break;
+                    }
+                case "public-pilot":
+                    {
+                        var enabled = ArgBool(args, "value");
+                        if (!enabled)
+                            Presence(false);
+                        CancelAttempt();
+                        command["value"] = enabled;
+                        break;
+                    }
+                case "guests":
+                case "listed":
+                    command["value"] = ArgBool(args, "value");
+                    break;
+                case "link":
+                case "original-lotomal":
+                    command["role"] = ArgText(args, "role", 40);
+                    command["open"] = ArgBool(args, "open");
+                    break;
+                case "install":
+                    // Catalogue modules re-verify their bundled package; external files go through pick-package.
+                    break;
+            }
+            Send(command);
+        }
+
+        async Task<object> PlatformCall(Dictionary<string, object> args)
+        {
+            var method = ArgText(args, "method", 4);
+            var path = ArgText(args, "path", 40);
+            if (accountId.Length == 0)
+                throw new ShellRefusal("Войдите в аккаунт Showbase.");
+            if (!(method == "GET" && PlatformReads.Contains(path)) && !(method == "POST" && PlatformWrites.Contains(path)))
+                throw new ShellRefusal("Некорректный запрос к платформе.");
+            var target = web;
+            int epoch = originGeneration;
+            if (target != sessionOrigin)
+                throw new OperationCanceledException();
+            RequirePlatform(target);
+            object body;
+            args.TryGetValue("body", out body);
+            using (var response = method == "GET" ? await http.GetAsync(new Uri(target, path)) : await Post(path, body ?? new Dictionary<string, object>()))
+            {
+                if (epoch != originGeneration || closing)
+                    throw new OperationCanceledException();
+                var raw = await response.Content.ReadAsStringAsync();
+                object parsed = null;
+                try
+                {
+                    parsed = raw.Length == 0 ? null : json.DeserializeObject(raw);
+                }
+                catch
+                {
+                }
+                if (path == "/api/profile" && response.IsSuccessStatusCode)
+                    await RefreshSession();
+                return new Dictionary<string, object> { { "status", (int)response.StatusCode }, { "body", parsed } };
+            }
+        }
+
+        async Task RefreshSession()
+        {
+            int epoch = originGeneration;
+            using (var response = await http.GetAsync(new Uri(web, "/api/session")))
+            {
+                response.EnsureSuccessStatusCode();
+                if (epoch == originGeneration && !closing)
+                    await ReadSession(response);
+            }
+            Render();
+        }
+
+        async Task<object> PublicLobbies()
+        {
+            var origin = discoveryOrigin;
+            RequirePlatform(origin);
+            var raw = await images.GetStringAsync(new Uri(origin, "/api/lobbies"));
+            var result = json.Deserialize<Dictionary<string, object>>(raw);
+            var rows = new List<Dictionary<string, object>>();
+            object list;
+            if (result != null && result.TryGetValue("lobbies", out list) && list is System.Collections.IEnumerable)
+                foreach (var entry in (System.Collections.IEnumerable)list)
+                {
+                    var row = entry as Dictionary<string, object>;
+                    if (row == null || rows.Count == 200 || !Regex.IsMatch(FieldValue(row, "code"), @"\A[0-9A-F]{8}\z"))
+                        continue;
+                    rows.Add(new Dictionary<string, object>
+                    {
+                        { "code", FieldValue(row, "code") },
+                        { "gameId", FieldValue(row, "gameId") },
+                        { "title", FieldValue(row, "title") }
+                    });
+                }
+            return rows;
+        }
+
+        async Task SignOut()
+        {
+            if (loggingOut)
+                return;
+            try
+            {
+                loggingOut = true;
+                Render();
+                CancelAttempt();
+                await EndPresenceBeforeLogout();
+                using (var response = await Post("/api/logout", new { }))
+                    response.EnsureSuccessStatusCode();
+                accountId = "";
+                PersistSession();
+                cloudAccount = false;
+                ResetClient(web);
+                restoreStarted = true;
+                entitlements.Clear();
+                displayName = "";
+                notice = "Вы вышли.";
+            }
+            catch
+            {
+                notice = "Платформа недоступна.";
+            }
+            finally
+            {
+                loggingOut = false;
+                Render();
+            }
+        }
+
+        async Task<bool> SetDiscovery(bool enabled)
+        {
+            try
+            {
+                if (!enabled)
+                    Presence(false);
+                using (var response = await Post("/api/discovery", new { enabled = enabled }))
+                {
+                    response.EnsureSuccessStatusCode();
+                    var result = json.Deserialize<Dictionary<string, object>>(await response.Content.ReadAsStringAsync());
+                    discovery = FieldValue(result, "enabled") == "True";
+                }
+                Presence(true);
+                return true;
+            }
+            catch
+            {
+                notice = "Не удалось сохранить видимость канала.";
+                return false;
+            }
+            finally
+            {
+                Render();
+            }
+        }
+
+        async Task DeviceAccess(bool revoke)
+        {
+            try
+            {
+                using (var response = await Post("/api/device", new { code = Value("code"), device = Value("pairingId"), revoke = revoke }))
+                {
+                    if (!revoke && response.StatusCode == HttpStatusCode.Conflict)
+                    {
+                        notice = "Достигнут лимит устройств. Отзовите ненужное устройство в профиле сайта.";
+                        return;
+                    }
+                    response.EnsureSuccessStatusCode();
+                }
+                notice = revoke ? "Доступ отозван." : "Устройство привязано. Host подключается.";
+            }
+            catch
+            {
+                notice = "Не удалось изменить доступ. Проверьте аккаунт и соединение.";
+            }
+            finally
+            {
+                Render();
+            }
+        }
+
+        async Task Acquire(string gameId)
+        {
+            try
+            {
+                using (var response = await Post("/api/library", new { gameId = gameId }))
+                {
+                    response.EnsureSuccessStatusCode();
+                    await ReadSession(response);
+                }
+                notice = "Добавлено в библиотеку аккаунта.";
+            }
+            catch
+            {
+                notice = "Платформа недоступна или сессия истекла.";
+            }
+            Render();
+        }
+
+        async Task<object> CheckUpdate()
+        {
+            if (ReleaseInfo.Scope.Length != 0)
+                throw new ShellRefusal("Тестовую сборку обновляет организатор.");
+            if (updating)
+                throw new ShellRefusal("Проверка уже идёт.");
+            updating = true;
+            updateStatus = "Проверяем выпуск…";
+            Render();
+            try
+            {
+                var manifest = await Updates.Check();
+                bool newer = new Version(manifest.version) > Updates.Current;
+                pendingUpdate = newer ? manifest : null;
+                return new Dictionary<string, object> { { "version", manifest.version }, { "newer", newer } };
+            }
+            catch
+            {
+                throw new ShellRefusal("Не удалось проверить подписанный выпуск. Текущая установка сохранена.");
+            }
+            finally
+            {
+                updating = false;
+                updateStatus = "";
+                Render();
+            }
+        }
+
+        async Task InstallUpdate()
+        {
+            var manifest = pendingUpdate;
+            if (manifest == null || updating)
+                throw new ShellRefusal("Сначала проверьте обновления.");
+            if (Flag("running") || busy)
+                throw new ShellRefusal("Завершите игру перед обновлением.");
+            updating = true;
+            updateStatus = "Загружаем подписанный выпуск…";
+            Render();
+            try
+            {
+                var setup = await Updates.Download(manifest);
+                if (Flag("running") || busy || closing)
+                    throw new ShellRefusal("Завершите игру перед обновлением.");
+                Updates.LaunchVerified(setup, manifest);
+                Close();
+            }
+            catch (ShellRefusal)
+            {
+                throw;
+            }
+            catch
+            {
+                throw new ShellRefusal("Не удалось загрузить подписанный выпуск. Текущая установка сохранена.");
+            }
+            finally
+            {
+                updating = false;
+                updateStatus = "";
+                Render();
+            }
+        }
+
+        bool AutostartAvailable
+        {
+            get { return ReleaseInfo.Scope.Length == 0 && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")); }
+        }
+
+        bool AutostartEnabled()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKey))
+                    return key != null && (string)key.GetValue("ShowbaseHost", "") == "\"" + Application.ExecutablePath + "\"";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        void SetAutostart(bool enabled)
+        {
+            if (!AutostartAvailable)
+                throw new ShellRefusal("Автозапуск недоступен в тестовой сборке.");
+            string launch = "\"" + Application.ExecutablePath + "\"";
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (enabled)
+                        key.SetValue("ShowbaseHost", launch, RegistryValueKind.String);
+                    else if ((string)key.GetValue("ShowbaseHost", "") == launch)
+                        key.DeleteValue("ShowbaseHost", false);
+                }
+            }
+            catch
+            {
+                throw new ShellRefusal("Не удалось изменить автозапуск Windows.");
+            }
+        }
+
+        Dictionary<string, object> Model()
+        {
+            var library = new List<string>(entitlements);
+            return new Dictionary<string, object>
+            {
+                { "host", new Dictionary<string, object>
+                    {
+                        { "version", ReleaseInfo.Version },
+                        { "build", ReleaseInfo.Build },
+                        { "preview", ReleaseInfo.Scope.Length != 0 },
+                        { "lab", LotomalLab },
+                        { "site", PublicSite }
+                    }
+                },
+                { "runtime", state },
+                { "acknowledged", acknowledged },
+                { "busy", busy },
+                { "stopped", brokerStopped },
+                { "notice", notice },
+                { "events", events.ToArray() },
+                { "account", new Dictionary<string, object>
+                    {
+                        { "id", accountId },
+                        { "name", displayName },
+                        { "avatar", avatar },
+                        { "twitch", twitchLinked },
+                        { "discovery", discovery },
+                        { "library", library },
+                        { "signingIn", attempt != null },
+                        { "signingOut", loggingOut },
+                        { "cloud", web.Scheme == Uri.UriSchemeHttps }
+                    }
+                },
+                { "streams", new Dictionary<string, object>
+                    {
+                        { "loading", streamLoading },
+                        { "status", streamStatus },
+                        { "items", streams }
+                    }
+                },
+                { "update", new Dictionary<string, object>
+                    {
+                        { "busy", updating },
+                        { "status", updateStatus },
+                        { "pending", pendingUpdate == null ? "" : pendingUpdate.version }
+                    }
+                },
+                { "autostart", new Dictionary<string, object>
+                    {
+                        { "available", AutostartAvailable },
+                        { "enabled", AutostartEnabled() }
+                    }
+                }
+            };
+        }
+    }
+}

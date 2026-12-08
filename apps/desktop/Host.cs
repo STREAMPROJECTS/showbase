@@ -36,6 +36,8 @@ namespace Showbase
         static void Main()
         {
             SetProcessDPIAware();
+            // csc builds carry no target framework, so .NET would offer only SSL3/TLS 1.0 and every HTTPS call to the site would fail.
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
             bool first;
             using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha" + ReleaseInfo.Scope + (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) ? "" : "." + Profile.Hash(Profile.Root.ToUpperInvariant())), out first))
             {
@@ -267,7 +269,7 @@ namespace Showbase
         }
     }
 
-    class HostWindow : Form
+    partial class HostWindow : Form
     {
         internal static readonly Color Bg = Color.FromArgb(25,25,23), Paper = Color.FromArgb(244, 244, 245), Accent = Color.FromArgb(255, 149, 126);
         internal static readonly Color Side = Color.FromArgb(35,35,32), Card = Color.FromArgb(54,54,50), Ink = Paper, Muted = Color.FromArgb(170, 170, 180), DetailText = Ink;
@@ -583,9 +585,12 @@ namespace Showbase
             {
                 Event("Открыт Showbase Host");
                 Render();
+                StartShell();
                 StartBroker();
             };
             FormClosing += ClosingApp;
+            if (ShellAvailable())
+                CreateShell();
         }
 
         void Restore()
@@ -851,6 +856,8 @@ namespace Showbase
 
         protected override bool ProcessCmdKey(ref System.Windows.Forms.Message message, Keys key)
         {
+            if (shell != null)
+                return base.ProcessCmdKey(ref message, key);
             if (key == (Keys.Control | Keys.F))
             {
                 if (tab != "store" && tab != "library") Jump("library");
@@ -927,6 +934,11 @@ namespace Showbase
         {
             if (IsDisposed || closing)
                 return;
+            if (shell != null)
+            {
+                PushState();
+                return;
+            }
             var oldScroll = -body.AutoScrollPosition.Y;
             var focused = body.ContainsFocus && ActiveControl != null ? ActiveControl.AccessibleName : null;
             body.SuspendLayout();
@@ -980,7 +992,7 @@ namespace Showbase
                     body.Controls.Add(seat);
                     Row(Button("Вернуть игрока по месту", 218, delegate { Send(new { cmd = "original-lotomal", role = "player" + ((int)seat.Value).ToString(), open = false }); }));
                     Row(OriginalScreen("Панель ведущего", "operator", true, 180), OriginalScreen("Ссылка OBS", "overlay", false, 145));
-                    Line("Модуль 0.1.1 · прежние комнаты", 12, 32, Muted);
+                    Line("Модуль " + Value("version") + " · прежние комнаты", 12, 32, Muted);
                 }
                 Hero();
                 if (!acknowledged)
@@ -1070,22 +1082,7 @@ namespace Showbase
                     if (accountId != "" && !acquired)
                         Row(Button("Добавить в аккаунт", 179, async delegate
                         {
-                            try
-                            {
-                                using (var response = await Post("/api/library", new { gameId = Value("gameId") }))
-                                {
-                                    response.EnsureSuccessStatusCode();
-                                    await ReadSession(response);
-                                }
-
-                                notice = "Добавлено в библиотеку аккаунта.";
-                            }
-                            catch
-                            {
-                                notice = "Платформа недоступна или сессия истекла.";
-                            }
-
-                            Render();
+                            await Acquire(Value("gameId"));
                         }));
                 }
             }
@@ -1138,28 +1135,7 @@ namespace Showbase
 
                             if (revoke && MessageBox.Show(this, "Отключить игроков и отозвать доступ этой комнаты?", "Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes)
                                 return;
-                            try
-                            {
-                                using (var response = await Post("/api/device", new { code = Value("code"), device = Value("pairingId"), revoke = revoke }))
-                                {
-                                    if (!revoke && response.StatusCode == HttpStatusCode.Conflict)
-                                    {
-                                        notice = "Достигнут лимит устройств. Отзовите ненужное устройство в профиле сайта.";
-                                        Render();
-                                        return;
-                                    }
-
-                                    response.EnsureSuccessStatusCode();
-                                }
-
-                                notice = revoke ? "Доступ отозван." : "Устройство привязано. Host подключается.";
-                            }
-                            catch
-                            {
-                                notice = "Не удалось изменить доступ. Проверьте аккаунт и соединение.";
-                            }
-
-                            Render();
+                            await DeviceAccess(revoke);
                         }));
                     }
 
@@ -1520,7 +1496,7 @@ namespace Showbase
             if (http != null)
                 http.Dispose();
             originGeneration++;
-            accountId = displayName = "";
+            accountId = displayName = avatar = "";
             entitlements.Clear();
             discovery = twitchLinked = restoreStarted = false;
             streamStatus = "";
@@ -2053,26 +2029,7 @@ namespace Showbase
                     toggle.CheckedChanged += async delegate
                     {
                         toggle.Enabled = false;
-                        try
-                        {
-                            bool enabled = toggle.Checked;
-                            if (!enabled)
-                                Presence(false);
-                            using (var response = await Post("/api/discovery", new { enabled = enabled }))
-                            {
-                                response.EnsureSuccessStatusCode();
-                                var result = json.Deserialize<Dictionary<string, object>>(await response.Content.ReadAsStringAsync());
-                                discovery = FieldValue(result, "enabled") == "True";
-                            }
-
-                            Presence(true);
-                        }
-                        catch
-                        {
-                            notice = "Не удалось сохранить видимость канала.";
-                        }
-
-                        Render();
+                        await SetDiscovery(toggle.Checked);
                     };
                     body.Controls.Add(toggle);
                 }
@@ -2082,37 +2039,7 @@ namespace Showbase
                     Jump("store");
                 }, true), Button("Выйти", 100, async delegate
                 {
-                    try
-                    {
-                        if (loggingOut)
-                            return;
-                        loggingOut = true;
-                        Render();
-                        CancelAttempt();
-                        await EndPresenceBeforeLogout();
-                        using (var response = await Post("/api/logout", new { }))
-                        {
-                            response.EnsureSuccessStatusCode();
-                        }
-
-                        accountId = "";
-                        PersistSession();
-                        cloudAccount = false;
-                        ResetClient(web);
-                        restoreStarted = true;
-                        entitlements.Clear();
-                        displayName = "";
-                        notice = "Вы вышли.";
-                    }
-                    catch
-                    {
-                        notice = "Платформа недоступна.";
-                    }
-                    finally
-                    {
-                        loggingOut = false;
-                        Render();
-                    }
+                    await SignOut();
                 }));
                 return;
             }
@@ -2149,6 +2076,10 @@ namespace Showbase
             twitchLinked = FieldValue(user, "twitchLinked") == "True";
             discovery = FieldValue(user, "discoveryEnabled") == "True";
             displayName = user == null ? "" : Convert.ToString(user["name"]);
+            var twitch = user == null || !user.ContainsKey("twitch") ? null : user["twitch"] as Dictionary<string, object>;
+            avatar = FieldValue(twitch, "avatar");
+            if (!Regex.IsMatch(avatar, @"\Ahttps://static-cdn\.jtvnw\.net/[\w./-]{1,400}\z"))
+                avatar = "";
             entitlements.Clear();
             var titles = s["library"] as System.Collections.IEnumerable;
             if (titles != null)
@@ -2358,6 +2289,7 @@ namespace Showbase
                     {
                         Clipboard.SetText(url);
                         notice = "Ссылка скопирована.";
+                        Render();
                     }
                 }
 

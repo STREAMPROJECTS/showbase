@@ -63,13 +63,29 @@ const base = [
 	"/r:System.Drawing.dll",
 	"/r:System.Core.dll",
 ];
+// WebView2 SDK 1.0.4370.26 (BSD-3-Clause, Microsoft-signed) is vendored; a changed byte stops the build.
+const webview = {
+	"Microsoft.Web.WebView2.Core.dll": "43319abb99f77a74cc7e05c987e8e3dc9029bfd95bb2bbb9eef61c4976998313",
+	"Microsoft.Web.WebView2.WinForms.dll": "ad7fa76950f997368c17e8cc83cbaa2e75f8f9b4e66ad793ced7db82cb66caec",
+	"WebView2Loader.dll": "37996d81f0f3a13e93549f74f722fce25d70b00e93e4a470c34b75d7231bfd1d",
+};
+for (const [name, expected] of Object.entries(webview)) {
+	const file = resolve("apps/desktop/vendor/webview2", name);
+	if (createHash("sha256").update(readFileSync(file)).digest("hex") !== expected)
+		throw Error(`Vendored WebView2 file changed: ${name}`);
+	copyFileSync(file, join(payload, name));
+}
+copyFileSync(resolve("apps/desktop/vendor/webview2/LICENSE.txt"), join(payload, "WebView2-LICENSE.txt"));
 run(csc, [
 	...base,
 	"/r:System.Web.Extensions.dll",
 	"/r:System.Net.Http.dll",
+	`/r:${resolve("apps/desktop/vendor/webview2/Microsoft.Web.WebView2.Core.dll")}`,
+	`/r:${resolve("apps/desktop/vendor/webview2/Microsoft.Web.WebView2.WinForms.dll")}`,
 	`/out:${join(payload, "ShowbaseHost.exe")}`,
 	buildInfo,
 	resolve("apps/desktop/Host.cs"),
+	resolve("apps/desktop/ClientShell.cs"),
 	resolve("apps/desktop/HostDesign.cs"),
 	`/resource:${resolve("apps/desktop/assets/showbase-control.ttf")},showbase-control.ttf`,
 	`/resource:${resolve("apps/desktop/assets/showbase-display.ttf")},showbase-display.ttf`,
@@ -84,6 +100,16 @@ const copy = (from, to) => {
 	mkdirSync(dirname(to), { recursive: true });
 	cpSync(from, to, { recursive: true, dereference: true });
 };
+// The client screens are local files; the WebView2 host maps this folder to a private origin.
+const clientFolder = join(payload, "client");
+for (const file of ["index.html", "client.css"]) copy(join("apps/client", file), join(clientFolder, file));
+for (const file of readdirSync("dist/apps/client").filter((name) => name.endsWith(".js")))
+	copy(join("dist/apps/client", file), join(clientFolder, file));
+for (const part of ["fonts", "fonts.css", "icons.svg", "pattern.svg", "chevron.svg", "stickers", "licenses", "DESIGN_TOKENS.css"])
+	copy(join("apps/store/identity", part), join(clientFolder, "identity", part));
+copy("apps/web/brand.webp", join(clientFolder, "brand.webp"));
+// WebView2 asks for a favicon on its own; without one every start logs a missing file.
+copy("apps/desktop/assets/showbase.ico", join(clientFolder, "favicon.ico"));
 
 copyFileSync(process.execPath, join(runtime, "node.exe"));
 copyFileSync(
