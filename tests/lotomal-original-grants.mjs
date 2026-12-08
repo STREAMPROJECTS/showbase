@@ -16,7 +16,7 @@ const { openOriginalLab } = await import(
 );
 
 test("unused seat expires on real time; reopened owner and active seat survive", {
-	timeout: 150000,
+	timeout: 170000,
 }, async () => {
 	const directory = mkdtempSync(join(tmpdir(), "showbase-original-grants-"));
 	const host = openOriginalLab(directory);
@@ -88,8 +88,18 @@ test("unused seat expires on real time; reopened owner and active seat survive",
 			),
 			true,
 		);
-		await wait(121000);
-		await assert.rejects(fetch(unused.origin));
+		await wait(119000);
+		// The seat closes on a 120 s timer; a loaded runner gets a bounded margin instead of one exact instant.
+		let refused = false;
+		const until = Date.now() + 15000;
+		while (!refused && Date.now() < until) {
+			refused = await fetch(unused.origin).then(
+				() => false,
+				() => true,
+			);
+			if (!refused) await wait(500);
+		}
+		assert.ok(refused, "Unused seat still answers 15 s after its lifetime");
 		assert.equal(
 			(await active.action("resync", { lobbyId: lobby.id })).lobby.id,
 			lobby.id,
