@@ -132,8 +132,9 @@ try {
 	const portFile = join(profile, "client-webview", "EBWebView", "DevToolsActivePort");
 	const deadline = Date.now() + 90000;
 	while (!browser) {
-		const debugPort = existsSync(portFile) ? Number(readFileSync(portFile, "utf8").trim().split(/\s+/)[0]) : 0;
 		try {
+			// The browser may still hold the file open while writing it (EBUSY on the runner); that is retried like a missing file.
+			const debugPort = existsSync(portFile) ? Number(readFileSync(portFile, "utf8").trim().split(/\s+/)[0]) : 0;
 			if (!debugPort) throw Error("DevToolsActivePort not written yet");
 			browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
 		} catch (error) {
