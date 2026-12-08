@@ -48,13 +48,15 @@ function emptyCard(iconName: string, title: string, text: string, action = "") {
 
 export function topActions(m: Model) {
 	const r = m.runtime;
+	const live = `Лобби идёт${r.publicPilot ? (r.online ? " · на связи" : " · нет связи") : ""}`;
+	// In a narrow window the pill shrinks to its dot; the title keeps the state readable on hover.
 	const host = m.stopped
-		? `<span class="host-pill error"><i></i>Host остановлен</span>`
+		? `<span class="host-pill error" title="Host остановлен"><i></i>Host остановлен</span>`
 		: !m.acknowledged
-			? `<span class="host-pill">${icon("circle-notch", "spin")}Запуск Host…</span>`
+			? `<span class="host-pill" title="Запуск Host…">${icon("circle-notch", "spin")}Запуск Host…</span>`
 			: r.running
-				? `<span class="host-pill live"><i></i>Лобби идёт${r.publicPilot ? (r.online ? " · на связи" : " · нет связи") : ""}</span>`
-				: `<span class="host-pill ok"><i></i>Host готов</span>`;
+				? `<span class="host-pill live" title="${live}"><i></i>${live}</span>`
+				: `<span class="host-pill ok" title="Host готов"><i></i>Host готов</span>`;
 	const count = pendingCount();
 	const account = m.account.id
 		? `<button class="account-chip" type="button" data-act="go" data-tab="profile" aria-label="Профиль ${esc(m.account.name)}">${avatar(m.account.name, m.account.avatar, m.account.id)}<span>${esc(m.account.name)}</span></button>`
