@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
@@ -32,6 +32,20 @@ const env = { ...process.env, SHOWBASE_PROFILE: profile, SHOWBASE_PLATFORM_PORT:
 // The negative launch gets its own profile: a WebView2 browser left from it would otherwise be reused without the debugging port.
 const quietProfile = join(root, "quiet-profile");
 mkdirSync(quietProfile, { recursive: true });
+
+// Printed only when the client does not come up, to tell a missing WebView, a blocked port and a fallback apart.
+function diagnose() {
+	const folder = join(profile, "client-webview", "EBWebView");
+	console.error(`client-webview: ${existsSync(folder) ? readdirSync(folder).join(", ") : "missing"}`);
+	const script = [
+		"Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'ShowbaseHost.exe','msedgewebview2.exe' } |",
+		" ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.Name, $_.CommandLine }",
+		"foreach ($key in 'HKLM:/SOFTWARE/Policies/Microsoft/Edge','HKLM:/SOFTWARE/Policies/Microsoft/Edge/WebView2') {",
+		" if (Test-Path $key) { $key; (Get-ItemProperty $key | Out-String).Trim() } }",
+	].join("; ");
+	const out = spawnSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" });
+	console.error(out.stdout.slice(0, 6000));
+}
 
 function stop(pid) {
 	if (pid) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
@@ -99,20 +113,27 @@ try {
 		() => true,
 		() => false,
 	);
+	const announced = existsSync(join(quietProfile, "client-webview", "EBWebView", "DevToolsActivePort"));
 	stop(host.pid);
 	host = undefined;
-	assert.equal(exposed, false, "Host opened a WebView2 debugging port outside developer mode");
-	const debugPort = await freePort();
+	assert.equal(exposed || announced, false, "Host opened a WebView2 debugging port outside developer mode");
+	// Port 0 lets the browser pick a free port and write it to DevToolsActivePort in its profile.
 	host = spawn(executable, [], {
-		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}` },
+		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0" },
 		stdio: "ignore",
 	});
+	const portFile = join(profile, "client-webview", "EBWebView", "DevToolsActivePort");
 	const deadline = Date.now() + 90000;
 	while (!browser) {
+		const debugPort = existsSync(portFile) ? Number(readFileSync(portFile, "utf8").trim().split(/\s+/)[0]) : 0;
 		try {
+			if (!debugPort) throw Error("DevToolsActivePort not written yet");
 			browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
 		} catch (error) {
-			if (Date.now() > deadline) throw Error(`WebView2 client did not start: ${error.message}`);
+			if (Date.now() > deadline) {
+				diagnose();
+				throw Error(`WebView2 client did not start: ${error.message}`);
+			}
 			await new Promise((ok) => setTimeout(ok, 500));
 		}
 	}
