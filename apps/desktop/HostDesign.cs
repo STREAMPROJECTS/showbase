@@ -16,6 +16,19 @@ namespace Showbase
         internal static readonly Color Sky = Color.FromArgb(168, 219, 250);
         internal static readonly Color Orchid = Color.FromArgb(213, 182, 251);
         internal static readonly Color Sun = Color.FromArgb(255, 219, 130);
+        internal static readonly Color Edge = Color.FromArgb(133, 133, 123);
+
+        internal static GraphicsPath Rounded(Rectangle box, int radius)
+        {
+            int d = Math.Max(2, radius * 2);
+            var path = new GraphicsPath();
+            path.AddArc(box.Left, box.Top, d, d, 180, 90);
+            path.AddArc(box.Right - d, box.Top, d, d, 270, 90);
+            path.AddArc(box.Right - d, box.Bottom - d, d, d, 0, 90);
+            path.AddArc(box.Left, box.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
 
         internal static Color TabColor(string tab)
         {
@@ -83,6 +96,146 @@ namespace Showbase
             using (var format = new StringFormat {LineAlignment = StringAlignment.Center,
                 Alignment = centered ? StringAlignment.Center : StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter})
                 g.DrawString(text, face, brush, bounds, format);
+        }
+    }
+
+    // Windows paints the caption and scroll bars itself, so the dark palette has to be requested from the system.
+    internal static class DarkChrome
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr window, string application, string ids);
+
+        internal static void Caption(IntPtr window)
+        {
+            if (SystemInformation.HighContrast) return;
+            int on = 1;
+            try
+            {
+                // Attribute 20 is read since Windows 10 2004; builds 1809-1909 used 19. Older systems ignore both.
+                if (DwmSetWindowAttribute(window, 20, ref on, sizeof(int)) != 0)
+                    DwmSetWindowAttribute(window, 19, ref on, sizeof(int));
+            }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        internal static void Scrollbars(Control control)
+        {
+            if (SystemInformation.HighContrast) return;
+            EventHandler apply = delegate
+            {
+                try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+            };
+            control.HandleCreated += apply;
+            if (control.IsHandleCreated) apply(control, EventArgs.Empty);
+        }
+    }
+
+    internal sealed class DarkCheckBox : CheckBox
+    {
+        bool hover;
+        internal DarkCheckBox()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (SystemInformation.HighContrast)
+            {
+                base.OnPaint(e);
+                return;
+            }
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            float scale = g.DpiX / 96f;
+            int side = (int)Math.Round(18 * scale), gap = (int)Math.Round(9 * scale);
+            var box = new Rectangle(1, (Height - side) / 2, side, side);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var shape = HostDesign.Rounded(box, (int)Math.Round(4 * scale)))
+            {
+                if (Checked)
+                {
+                    using (var fill = new SolidBrush(Enabled ? HostWindow.Accent : HostDesign.Edge))
+                        g.FillPath(fill, shape);
+                    using (var mark = new Pen(HostDesign.Dark, Math.Max(2f, 2f * scale)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                        g.DrawLines(mark, new[] {
+                            new PointF(box.Left + side * .25f, box.Top + side * .53f),
+                            new PointF(box.Left + side * .43f, box.Top + side * .70f),
+                            new PointF(box.Left + side * .76f, box.Top + side * .31f) });
+                }
+                else
+                {
+                    using (var fill = new SolidBrush(HostWindow.Bg))
+                        g.FillPath(fill, shape);
+                    using (var edge = new Pen(hover && Enabled ? HostWindow.Ink : HostDesign.Edge, Math.Max(1f, scale)))
+                        g.DrawPath(edge, shape);
+                }
+            }
+            var label = new Rectangle(box.Right + gap, 0, Math.Max(0, Width - box.Right - gap), Height);
+            var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(g, Text, Font, label, Enabled ? ForeColor : HostWindow.Muted, flags);
+            if (Focused && ShowFocusCues)
+            {
+                var size = TextRenderer.MeasureText(g, Text, Font, label.Size, flags);
+                var ring = new Rectangle(label.Left - 3, (Height - size.Height) / 2 - 2, Math.Min(label.Width, size.Width + 6), size.Height + 4);
+                using (var edge = new Pen(HostWindow.Accent, Math.Max(1f, scale)))
+                    g.DrawRectangle(edge, ring);
+            }
+        }
+    }
+
+    internal sealed class DarkComboBox : ComboBox
+    {
+        const int WmPaint = 0x000F;
+        internal DarkComboBox(Font face)
+        {
+            Font = face;
+            DropDownStyle = ComboBoxStyle.DropDownList;
+            if (SystemInformation.HighContrast) return;
+            // The system draws a light field and button for a list; owner drawing is the only way to recolour them.
+            DrawMode = DrawMode.OwnerDrawFixed;
+            FlatStyle = FlatStyle.Flat;
+            BackColor = HostWindow.Card;
+            ForeColor = HostWindow.Ink;
+            ItemHeight = face.Height + 8;
+        }
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (DrawMode == DrawMode.Normal)
+            {
+                base.OnDrawItem(e);
+                return;
+            }
+            bool chosen = (e.State & DrawItemState.ComboBoxEdit) == 0 && (e.State & DrawItemState.Selected) != 0;
+            using (var fill = new SolidBrush(chosen ? HostWindow.Accent : BackColor))
+                e.Graphics.FillRectangle(fill, e.Bounds);
+            if (e.Index < 0) return;
+            TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, new Rectangle(e.Bounds.Left + 6, e.Bounds.Top, e.Bounds.Width - 8, e.Bounds.Height),
+                chosen ? HostDesign.Dark : Enabled ? ForeColor : HostWindow.Muted,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != WmPaint || DrawMode == DrawMode.Normal) return;
+            using (var g = Graphics.FromHwnd(Handle))
+            {
+                int button = SystemInformation.VerticalScrollBarWidth;
+                var area = new Rectangle(Width - button - 1, 1, button, Height - 2);
+                using (var fill = new SolidBrush(BackColor))
+                    g.FillRectangle(fill, area);
+                float x = area.Left + area.Width / 2f, y = Height / 2f, arm = Math.Max(3f, button / 4.5f);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var chevron = new Pen(Enabled ? ForeColor : HostWindow.Muted, Math.Max(1.5f, arm / 2.4f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(chevron, new[] { new PointF(x - arm, y - arm / 2), new PointF(x, y + arm / 2), new PointF(x + arm, y - arm / 2) });
+                g.SmoothingMode = SmoothingMode.None;
+                using (var edge = new Pen(Focused ? HostWindow.Accent : HostDesign.Edge))
+                    g.DrawRectangle(edge, 0, 0, Width - 1, Height - 1);
+            }
         }
     }
 

@@ -89,6 +89,8 @@ namespace Showbase
             }
 
             DoubleBuffered = true;
+            // Without a full repaint a resized cover keeps strips drawn at the previous scale.
+            ResizeRedraw = true;
             AccessibleRole = AccessibleRole.Graphic;
         }
 
@@ -126,7 +128,9 @@ namespace Showbase
             int titleHeight = Math.Min(Height / 3, (int)(58 * g.DpiX / 96));
             TextRenderer.DrawText(g, category, Font, new Rectangle(pad, Height-pad-titleHeight-Font.Height, Width-pad*2, Font.Height+2), Color.White,
                 TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-            HostDesign.Title(g, gameTitle, new Rectangle(pad, Height-pad-titleHeight, Width-pad*2, titleHeight), (int)(titleHeight*.82), Color.White);
+            // GDI+ insets a string by about a sixth of its size; the title is pulled back to share the label's edge.
+            int titleSize = (int)(titleHeight*.82), inset = titleSize/6;
+            HostDesign.Title(g, gameTitle, new Rectangle(pad-inset, Height-pad-titleHeight, Width-pad*2+inset, titleHeight), titleSize, Color.White);
         }
     }
 
@@ -359,6 +363,12 @@ namespace Showbase
         bool showRoomCode, moreLobbyActions;
         string selectedParticipant = "";
         readonly Queue<string> events = new Queue<string>();
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            DarkChrome.Caption(Handle);
+        }
+
         public HostWindow()
         {
             Text = "Showbase Host · " + Updates.Current + (ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
@@ -488,6 +498,8 @@ namespace Showbase
             rail.Controls.Add(searchBlock);
             body.Dock = DockStyle.Fill;
             body.AutoScroll = true;
+            DarkChrome.Scrollbars(body);
+            DarkChrome.Scrollbars(shelf);
             body.FlowDirection = FlowDirection.TopDown;
             body.WrapContents = false;
             body.Padding = new Padding(D(24), D(14), D(16), D(12));
@@ -661,8 +673,7 @@ namespace Showbase
 
         void Head(string title, string text)
         {
-            bool utility = body.GroupActions;
-            body.Controls.Add(new SectionHeader(title, text, utility) {
+            body.Controls.Add(new SectionHeader(title, text, false) {
                 Width = Span, Height = D(text.Length == 0 ? 54 : 80), Margin = new Padding(0, 0, 0, D(12))
             });
         }
@@ -965,7 +976,7 @@ namespace Showbase
                     Line("Оригинальный Lotomal · локальная проверка", 14, 34, Ink, true);
                     Row(OriginalScreen("Открыть Lotomal", "owner", true, 180), OriginalScreen("Игрок 1", "player1", true, 115), OriginalScreen("Игрок 2", "player2", true, 115));
                     Row(OriginalScreen("Пригласить игрока", "next-player", false, 180), OriginalScreen("Темы игры", "appearance", true, 145));
-                    var seat = new NumericUpDown { Minimum = 1, Maximum = 999, Value = 1, Width = D(80), AccessibleName = "Номер места игрока" };
+                    var seat = new NumericUpDown { Minimum = 1, Maximum = 999, Value = 1, Width = D(80), AccessibleName = "Номер места игрока", BackColor = Card, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle };
                     body.Controls.Add(seat);
                     Row(Button("Вернуть игрока по месту", 218, delegate { Send(new { cmd = "original-lotomal", role = "player" + ((int)seat.Value).ToString(), open = false }); }));
                     Row(OriginalScreen("Панель ведущего", "operator", true, 180), OriginalScreen("Ссылка OBS", "overlay", false, 145));
@@ -1081,11 +1092,12 @@ namespace Showbase
             else if (tab == "lobby")
             {
                 string gameName = Value("gameTitle");
+                string lobbyTitle = gameName.Length == 0 ? "Лобби" : "Лобби · " + gameName;
                 if (!acknowledged)
                     Head("Лобби", brokerStopped ? "Связь с Host потеряна. Откройте клиент заново." : "Открываем библиотеку…");
                 else if (!Flag("running"))
                 {
-                    Head("Лобби " + gameName, Flag("recover") ? "Есть сохранённое лобби" : "Лобби ещё не создано");
+                    Head(lobbyTitle, Flag("recover") ? "Есть сохранённое лобби" : "Лобби ещё не создано");
                     if (!Flag("installed"))
                     {
                         Line("Установите игру, чтобы провести первый раунд.", 11, 34, Ink);
@@ -1098,7 +1110,7 @@ namespace Showbase
                 }
                 else
                 {
-                    Head("Лобби " + gameName, !Flag("publicPilot") ? "В эту комнату можно войти только с этого компьютера." :
+                    Head(lobbyTitle, !Flag("publicPilot") ? "В эту комнату можно войти только с этого компьютера." :
                         Flag("online") ? "Лобби открыто для приглашённых игроков" : "Лобби открыто локально. Подключение игроков недоступно.");
                     Row(Link("Открыть экран ведущего", "local_owner", true, 216, true),
                         Flag("publicPilot") ? Link("Скопировать ссылку игрока", "player", false, 225) : Link("Открыть экран игрока", "player", true, 202));
@@ -1171,7 +1183,7 @@ namespace Showbase
             {
                 Head("Настройки", "Подключение игроков и хранение комнат на компьютере.");
                 Line("Host " + ReleaseInfo.Version + " · " + ReleaseInfo.Build, 10, 42, Muted);
-                var publicPilot = new CheckBox
+                var publicPilot = new DarkCheckBox
                 {
                     Text = "Публичный пилот Showbase",
                     Checked = Flag("publicPilot"),
@@ -1189,9 +1201,9 @@ namespace Showbase
                 body.Controls.Add(publicPilot);
                 Line("Для первой публичной комнаты войдите в аккаунт Showbase, создайте лобби и нажмите «Разрешить устройство».", 10, 44, Muted);
                 Line("Подключение игроков", 15, 38, Ink, true);
-                var select = new ComboBox
+                var select = new DarkComboBox(Font)
                 {
-                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    AccessibleName = "Подключение игроков",
                     Width = D(330),
                     Margin = new Padding(0, 2, 0, 8),
                     Enabled = !Flag("running") && !busy
@@ -1211,7 +1223,7 @@ namespace Showbase
                 };
                 body.Controls.Add(select);
                 Line("Защищённый режим скрывает адрес Host. Прямое подключение требует согласия организатора.", 10, 54, Muted);
-                var guests = new CheckBox
+                var guests = new DarkCheckBox
                 {
                     Text = "Разрешить вход по коду в новые комнаты",
                     Width = Span,
@@ -1225,7 +1237,7 @@ namespace Showbase
                 };
                 body.Controls.Add(guests);
                 Line("Когда вход по коду закрыт, новому игроку или зрителю нужна одноразовая ссылка на 5 минут.", 10, 44, Muted);
-                var list = new CheckBox
+                var list = new DarkCheckBox
                 {
                     Text = "Показывать запущенную комнату в локальном списке лобби",
                     Width = Span,
@@ -1383,9 +1395,8 @@ namespace Showbase
                 Line("Подключённых участников нет", 15, 50, Muted);
             else
             {
-                var roster = new ComboBox
+                var roster = new DarkComboBox(Font)
                 {
-                    DropDownStyle = ComboBoxStyle.DropDownList,
                     AccessibleName = "Участник",
                     Width = Math.Min(Span, D(420)),
                     DisplayMember = "Value",
@@ -1428,7 +1439,7 @@ namespace Showbase
         {
             Line("Запуск и диагностика", 15, 40, Ink, true);
             string launch = "\"" + Application.ExecutablePath + "\"";
-            var auto = new CheckBox
+            var auto = new DarkCheckBox
             {
                 Text = "Открывать Host при входе в Windows",
                 Width = Span,
@@ -2032,7 +2043,7 @@ namespace Showbase
                 Line(acquired ? "В библиотеке аккаунта: " + Value("gameTitle") : "Библиотека аккаунта пока пуста", 11, 32, Muted);
                 if (twitchLinked)
                 {
-                    var toggle = new CheckBox
+                    var toggle = new DarkCheckBox
                     {
                         Text = "Показывать канал в эфирах Showbase",
                         Width = Span,

@@ -446,13 +446,14 @@ footer { margin:0; background:var(--bg) }
 .game-jacket .ticket-token { width:min(100%,104px) }
 .ticket-stub { border-color:#655667; padding-inline:20px }
 .ticket-caption h2 { font-size:clamp(24px,2vw,34px) }
+/* Every route shares one measure, so the title and content keep the same left edge.
+   Narrower blocks limit themselves inside it. */
 main:not(:has(.playbar)) { max-width:1240px }
-main[data-page="lobbies"],main[data-page="developers"],main[data-page="download"] { max-width:1080px }
-main[data-page="streams"],main[data-page="streamer"] { max-width:1040px; --section-color:var(--paper) }
-main[data-page="catalog"],main[data-page="game"] { --section-color:var(--paper) }
-main[data-page="lobbies"] { --section-color:var(--paper) }
-main[data-page="library"],main[data-page="download"] { --section-color:var(--paper) }
-main[data-page="profile"],main[data-page="settings"] { max-width:700px; --section-color:var(--paper) }
+main:is([data-page="catalog"],[data-page="game"],[data-page="lobbies"],[data-page="library"],[data-page="download"],
+ [data-page="streams"],[data-page="streamer"],[data-page="profile"],[data-page="settings"]) { --section-color:var(--paper) }
+main:is([data-page="lobbies"],[data-page="developers"],[data-page="download"]) > :not(.page-title) { max-width:1040px }
+main:is([data-page="profile"],[data-page="settings"]) > :not(.page-title),
+main[data-page="streams"] > #streams-list:has(> .live-empty) { max-width:640px }
 .page-title { display:block; text-align:left; margin:0 0 24px }
 .page-title h1,main[data-page="streamer"] h1 { font:740 clamp(28px,3vw,42px)/1.12 var(--display); color:var(--section-color,var(--paper)); letter-spacing:-.032em }
 .page-title .lead { margin-top:8px; font-size:15px }
@@ -460,8 +461,8 @@ main[data-page="profile"],main[data-page="settings"] { max-width:700px; --sectio
 .chips { gap:6px }
 .chips button { border:1px solid var(--strong); border-radius:999px; color:var(--text) }
 .chips button[aria-pressed="true"] { color:var(--ink); background:var(--peach); border-color:transparent; box-shadow:none }
-.editions { grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:24px; max-width:100% }
-.editions article { max-width:460px }
+/* auto-fill keeps a cover the same width whether the shelf holds two games or twenty. */
+.editions { grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:28px 24px; max-width:100% }
 .edition-info .badge { color:var(--paper) }
 .game-spread { align-items:center; gap:clamp(20px,3.5vw,52px) }
 .game-about,.game-spec { margin-block:28px }
@@ -475,7 +476,6 @@ main[data-page="profile"],main[data-page="settings"] { max-width:700px; --sectio
 .room-entry,.room-directory,.auth-sheet,.panel.narrow,.dev-intro,.download-panel {
  border:1px solid var(--line); border-radius:14px; background:var(--surface); padding:clamp(18px,2.2vw,32px)
 }
-.room-entry h2 { color:var(--sky) }
 .room-directory .section-title,.section-title h2 { line-height:1.25 }
 main > .empty,#results > .empty,.auth-sheet,.panel.narrow,
 main[data-page="streamer"] #streams-list { max-width:640px }
@@ -577,3 +577,9 @@ main[data-page="streams"] .live-empty button { margin:0 }
 @media(max-width:600px) { .bar #account-link.twitch-entry { min-height:44px; padding:6px 10px } .game-guide li { font-size:15px } }
 
 .auth-sheet > img,.big-mark img { background:var(--bg); border-radius:8px; padding:4px }
+
+/* Empty states read as one block: a visible symbol, the message, then the action. */
+.empty > span svg { width:28px; height:28px }
+.room-directory .empty > span { display:inline-flex; margin-bottom:8px }
+.section-title a { white-space:nowrap; flex:none }
+.auth-sheet .retry { margin-top:14px }

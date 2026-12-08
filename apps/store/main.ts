@@ -16,6 +16,7 @@ import {
 	joinForm,
 	liveRegion,
 	lobbyRegion,
+	missing,
 	navigationLinks,
 	statusNames,
 	type Game,
@@ -470,7 +471,7 @@ function render() {
 		const game = games.find((g) => g.id === path.slice(5));
 		page = game
 			? gamePage(game, session, gameReturnTarget(history.state?.gameReturn))
-			: empty(
+			: missing(
 					"Игра не найдена",
 					"Проверьте адрес страницы.",
 					"#catalog",
@@ -565,15 +566,15 @@ function render() {
 	else if (path === "settings") page = heading("О сборке") + `<p class="panel">${html(meta("showbase-build") || "Данные сборки недоступны")}</p><a class="textlink" href="/build-manifest.json">Манифест сборки</a>`;
 	else if (path === "download") page = download(meta("alpha-installer"));
 	else
-		page = empty(
+		page = missing(
 			"Страница не найдена",
-			"Проверьте адрес или вернитесь в обзор.",
+			"Проверьте адрес или вернитесь на главную.",
 			"/",
-			"Открыть обзор",
+			"На главную",
 		);
 	if (page) main.innerHTML = page;
 	delete document.documentElement.dataset.entry;
-	document.title = `${main.querySelector("h1")?.textContent ?? "Обзор"} · Showbase`;
+	document.title = `${main.querySelector("h1")?.textContent ?? "Игровая площадка"} · Showbase`;
 	const gameId = path.startsWith("game/") ? path.slice(5) : undefined;
 	if (byId("device-list")) void loadDevices(id);
 	if (byId("live-list")) void loadLobbies(id, gameId);

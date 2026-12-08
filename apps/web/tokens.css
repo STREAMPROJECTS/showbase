@@ -1,15 +1,43 @@
+/* The room page shares the storefront's bundled faces, so a phone without Segoe UI renders the same text. */
+@font-face {
+	font-family: "Geist Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url(/identity/fonts/geist-cyrillic-wght-normal.woff2) format("woff2-variations");
+	unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+	font-family: "Geist Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url(/identity/fonts/geist-latin-wght-normal.woff2) format("woff2-variations");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Geist Mono Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url(/identity/fonts/geist-mono-latin-wght-normal.woff2) format("woff2-variations");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 :root {
 	color-scheme: dark;
-	--bg: #1b1724;
-	--rail: #1e1b21;
-	--panel: #282231;
-	--line: #49444e;
-	--ink: #faf5e8;
-	--dim: #c3bdc6;
+	--bg: #191917;
+	--panel: #232320;
+	--raised: #363632;
+	--line: #3b3b36;
+	--control: #85857b;
+	--ink: #f4f4f5;
+	--dim: #aaaab4;
 	--accent: #ff957e;
-	--orange: #ff9666;
-	--lilac: #c7b3ff;
-	--mono: "Cascadia Mono", Consolas, monospace;
-	--font: "Inter", "Segoe UI", Arial, sans-serif;
-	--head: "Segoe UI Black", "Arial Black", "Segoe UI", Arial, sans-serif;
+	--on-accent: #241522;
+	--sun: #ffdb82;
+	--sky: #a8dbfa;
+	--success: #80ce92;
+	--warning: #e8b75b;
+	--mono: "Geist Mono Variable", "Cascadia Mono", Consolas, monospace;
+	--font: "Geist Variable", "Segoe UI", Roboto, Arial, sans-serif;
 }

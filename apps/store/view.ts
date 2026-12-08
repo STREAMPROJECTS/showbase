@@ -82,7 +82,7 @@ export const empty = (
 	head +
 	"</h2><p>" +
 	body +
-	'</p><a class="button secondary" href="' +
+	'</p><a class="button primary" href="' +
 	link +
 	'">' +
 	label +
@@ -153,6 +153,9 @@ export function gamePage(g: Game, session: Session, back = "#catalog") {
 		<div class="community game-activity"><section hidden>${section("Открытые лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
 		<section hidden>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
 }
+// A page without its own content still needs one heading for the tab title and assistive tech.
+export const missing = (title: string, body: string, link: string, label: string) =>
+	heading(title, body) + `<a class="button primary" href="${link}">${label}</a>`;
 export const heading = (title: string, sub = "") =>
 	'<div class="page-title"><div><h1>' +
 	title +
@@ -164,7 +167,7 @@ export function auth(twitch: boolean, returnTo: string, message: string) {
 		(message ? `<p class="notice" role="status">${html(message)}</p>` : "") +
 		(twitch
 			? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`
-			: '<p class="notice" role="status">Вход через Twitch временно недоступен. Попробуйте позже.</p><button type="button" class="button secondary" data-retry>Проверить ещё раз</button>') +
+			: '<p class="notice" role="status">Вход через Twitch временно недоступен. Попробуйте позже.</p><button type="button" class="button secondary retry" data-retry>Проверить ещё раз</button>') +
 		"</div>";
 }
 export function download(url: string) {

@@ -18,4 +18,17 @@ export const assets = new Map([
 	["/brand.webp", ["apps/web/brand.webp", "image/webp"]],
 	["/tokens.css", ["apps/web/tokens.css", "text/css"]],
 	["/style.css", ["apps/web/style.css", "text/css"]],
+	// The storefront publishes the same files under the same paths, so both pages share one cache entry.
+	[
+		"/identity/fonts/geist-cyrillic-wght-normal.woff2",
+		["apps/store/identity/fonts/geist-cyrillic-wght-normal.woff2", "font/woff2"],
+	],
+	[
+		"/identity/fonts/geist-latin-wght-normal.woff2",
+		["apps/store/identity/fonts/geist-latin-wght-normal.woff2", "font/woff2"],
+	],
+	[
+		"/identity/fonts/geist-mono-latin-wght-normal.woff2",
+		["apps/store/identity/fonts/geist-mono-latin-wght-normal.woff2", "font/woff2"],
+	],
 ] as const);
