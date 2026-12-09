@@ -294,6 +294,8 @@ test("static HTTPS origin + dedicated WSS relay serve the room page and the orig
 	await lottoPlayer.page.getByText("Мой билет").waitFor();
 	const [number]=await lottoPlayer.page.locator(".cell[data-number]").evaluateAll(cells=>cells.map(c=>Number(c.dataset.number)));
 	await operator.page.getByRole("button",{name:String(number),exact:true}).click();
+	// The original rules accept a mark only for a number the player has already seen drawn.
+	await lottoPlayer.page.locator("#gameDrawnList").getByText(String(number),{exact:true}).first().waitFor();
 	await lottoPlayer.page.locator(`.cell[data-number="${number}"]`).click();
 	await lottoPlayer.page.getByText("1 / 15").first().waitFor();
 	phase("player marked a number");

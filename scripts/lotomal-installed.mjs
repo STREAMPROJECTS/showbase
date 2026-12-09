@@ -116,6 +116,8 @@ try {
 	await player.getByText("Мой билет").waitFor();
 	const [number] = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((c) => Number(c.dataset.number)));
 	await operator.getByRole("button", { name: String(number), exact: true }).click();
+	// The original rules accept a mark only for a number the player has already seen drawn.
+	await player.locator("#gameDrawnList").getByText(String(number), { exact: true }).first().waitFor();
 	await player.locator(`.cell[data-number="${number}"]`).click();
 	await player.getByText("1 / 90").waitFor();
 	assert.deepEqual(errors, []);
