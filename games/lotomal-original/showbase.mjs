@@ -9,7 +9,7 @@ export const manifest = Object.freeze({
 	manifestVersion: 1,
 	sdkVersion: 1,
 	id: "lotomal",
-	version: "0.2.0",
+	version: "0.2.1",
 	stateVersion: 1,
 });
 const themes = {
@@ -24,6 +24,13 @@ const frameBytes = 15000;
 const channelLimit = 8;
 const ticketPattern = /^[0-9a-f-]{36}$/;
 const record = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+// A Showbase profile picture: the Twitch avatar or a preset emoji (short, no ASCII).
+const profilePicture = (x) =>
+	typeof x === "string" &&
+	((x.length <= 300 && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(x)) ||
+		(x.length > 0 && x.length <= 8 && [...x].every((ch) => ch.charCodeAt(0) > 127)))
+		? x
+		: undefined;
 const text = (x, max) => typeof x === "string" && x.length <= max;
 
 function originalRole(actor) {
@@ -53,10 +60,16 @@ export function parts(body) {
 }
 
 /**
- * @param {{file: string, link: (kind: "player" | "admin" | "overlay") => string, round?: (event: object) => void}} options
+ * @param {{file: string, link: (kind: "player" | "admin" | "overlay") => string, round?: (event: object) => void, host?: {name: string, avatar?: string}}} options
  */
-export function openLotomal({ file, link, round = () => {} }) {
+export function openLotomal({ file, link, round = () => {}, host }) {
 	const state = originalState(file);
+	// The organizer plays under the signed-in Twitch name, not a generic "Ведущий".
+	const hostName = typeof host?.name === "string" ? host.name.trim().slice(0, 40) : "";
+	if (hostName) {
+		const picture = profilePicture(host.avatar);
+		state.profile(state.ids.owner, hostName, picture ?? state.store.getUser(state.ids.owner)?.avatar);
+	}
 	const peers = new Map();
 	const decoded = new WeakMap();
 	// Accounts proved by a platform ticket, by seat. A seat keeps its ticket when a new lobby gives it a new user id.
@@ -122,7 +135,8 @@ export function openLotomal({ file, link, round = () => {} }) {
 		for (const p of lobby.players.values()) {
 			const ticket = tickets.get(p.id);
 			players.push({
-				...(ticket ? { ticket } : {}),
+				// The organizer's seat is counted for the signed-in organizer: the client adds its own ticket.
+				...(ticket ? { ticket } : p.id === state.ids.owner ? { organizer: true } : {}),
 				won: p.id === lobby.winner_id,
 				rank: ranks.get(p.id) ?? null,
 				seconds,
@@ -165,6 +179,11 @@ export function openLotomal({ file, link, round = () => {} }) {
 				state.setTheme(body.theme);
 			}
 			return [200, { theme: state.theme, themes }];
+		}
+		// The stream scene tells viewers where to join: the one player link and its room code.
+		if (route === "/api/join-info" && method === "GET" && (role === "overlay" || role === "owner")) {
+			const url = new URL(link("player"));
+			return [200, { url: url.href, site: url.host, code: url.searchParams.get("room") ?? "" }];
 		}
 		if (route === "/api/player-invite" && method === "POST" && role === "owner") {
 			if (!current) return [409, { message: "Сначала создайте лобби" }];
@@ -247,9 +266,7 @@ export function openLotomal({ file, link, round = () => {} }) {
 		const id = seat(peer);
 		if (!id || peer.role === "operator" || !text(value.ticket, 36) || !ticketPattern.test(value.ticket)) return;
 		const name = typeof value.name === "string" ? value.name.trim().slice(0, 40) : "";
-		const avatar = text(value.avatar, 300) && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(value.avatar)
-			? value.avatar
-			: undefined;
+		const avatar = profilePicture(value.avatar);
 		accounts.set(peer.role, { ticket: value.ticket });
 		if (name) state.profile(id, name, avatar ?? state.store.getUser(id)?.avatar);
 	}

@@ -1,17 +1,13 @@
 import { call, failure } from "./bridge.js";
-import { esc, icon } from "./kit.js";
+import { esc, icon, plural, sticker } from "./kit.js";
 
-// Profile statistics: time in games, rounds, wins and achievements counted by the Showbase platform.
+// Profile statistics counted by the Showbase platform, one card per game as in Steam:
+// time, rounds, wins, rounds run as the organizer, and the game's own achievements.
 interface Totals {
 	games: number;
 	wins: number;
 	seconds: number;
 	bestRank: number | null;
-}
-interface GameStats extends Totals {
-	gameId: string;
-	title: string;
-	lastPlayed: string | null;
 }
 interface Achievement {
 	id: string;
@@ -20,10 +16,17 @@ interface Achievement {
 	earned: boolean;
 	earnedAt: string | null;
 }
+interface GameStats extends Totals {
+	gameId: string;
+	title: string;
+	hosted: number;
+	bestCrowd: number;
+	lastPlayed: string | null;
+	achievements: Achievement[];
+}
 export interface ProfileStats {
 	total: Totals;
 	games: GameStats[];
-	achievements: Achievement[];
 }
 
 export const stats: { status: "idle" | "loading" | "ok" | "error" | "unavailable"; data: ProfileStats | null; account: string; message: string; loaded: number } = {
@@ -44,15 +47,26 @@ const totals = (v: unknown): Totals => {
 	return { games: num(r.games), wins: num(r.wins), seconds: num(r.seconds), bestRank: rank(r.bestRank) };
 };
 
+const achievement = (a: unknown): Achievement => {
+	const x = rec(a);
+	return { id: text(x.id, 40), title: text(x.title, 60), description: text(x.description, 160), earned: x.earned === true, earnedAt: date(x.earnedAt) };
+};
 export function parseStats(body: unknown): ProfileStats | null {
 	const r = rec(body);
-	if (!r.total || !Array.isArray(r.games) || !Array.isArray(r.achievements)) return null;
+	if (!r.total || !Array.isArray(r.games)) return null;
 	return {
 		total: totals(r.total),
-		games: r.games.slice(0, 50).map((g) => ({ ...totals(g), gameId: text(rec(g).gameId, 80), title: text(rec(g).title, 100), lastPlayed: date(rec(g).lastPlayed) })),
-		achievements: r.achievements.slice(0, 50).map((a) => {
-			const x = rec(a);
-			return { id: text(x.id, 40), title: text(x.title, 60), description: text(x.description, 160), earned: x.earned === true, earnedAt: date(x.earnedAt) };
+		games: r.games.slice(0, 50).map((g) => {
+			const x = rec(g);
+			return {
+				...totals(g),
+				gameId: text(x.gameId, 80),
+				title: text(x.title, 100),
+				hosted: num(x.hosted),
+				bestCrowd: num(x.bestCrowd),
+				lastPlayed: date(x.lastPlayed),
+				achievements: (Array.isArray(x.achievements) ? x.achievements : []).slice(0, 40).map(achievement),
+			};
 		}),
 	};
 }
@@ -94,7 +108,7 @@ export function statsSection() {
 		return `<section class="page-card stats-card">${head}<p class="quiet">${icon("circle-notch", "spin")}Загружаем статистику…</p></section>`;
 	if (!stats.data)
 		return `<section class="page-card stats-card">${head}<p class="quiet">${esc(stats.message || "Статистика загрузится через несколько секунд.")}</p></section>`;
-	const { total, games, achievements } = stats.data;
+	const { total, games } = stats.data;
 	const tiles = [
 		["clock", "Время в играх", playTime(total.seconds)],
 		["game-controller", "Сыграно раундов", String(total.games)],
@@ -103,21 +117,33 @@ export function statsSection() {
 	]
 		.map(([name, label, value]) => `<div class="stat-tile">${icon(name as string)}<b>${esc(value as string)}</b><small>${esc(label as string)}</small></div>`)
 		.join("");
+	// One card per game, as in Steam: its own numbers and its own achievements.
 	const perGame = games.length
-		? `<ul class="stat-games">${games
-				.map(
-					(g) =>
-						`<li><b>${esc(g.title || g.gameId)}</b><span>${g.games} ${g.games % 10 === 1 && g.games % 100 !== 11 ? "раунд" : "раундов"} · ${g.wins} побед · ${esc(playTime(g.seconds))}</span>${g.lastPlayed ? `<small>Последняя игра ${esc(day(g.lastPlayed))}</small>` : ""}</li>`,
-				)
-				.join("")}</ul>`
-		: `<p class="quiet">Сыграйте раунд в комнате Showbase, войдя через Twitch, — результаты появятся здесь.</p>`;
-	const earned = achievements.filter((a) => a.earned).length;
-	const badges = achievements
+		? games.map(gameCard).join("")
+		: `<section class="page-card"><p class="quiet">Сыграйте раунд в комнате Showbase, войдя через Twitch, — тут появится карточка игры с её достижениями.</p></section>`;
+	return `<section class="page-card stats-card">${head}<div class="stat-tiles">${tiles}</div></section>${perGame}`;
+}
+
+function gameCard(g: GameStats) {
+	const facts = [
+		`${g.games} ${plural(g.games, "раунд", "раунда", "раундов")}`,
+		`${g.wins} ${plural(g.wins, "победа", "победы", "побед")}`,
+		playTime(g.seconds),
+		...(g.bestRank ? [`лучшее место ${g.bestRank}-е`] : []),
+	];
+	const host = g.hosted ? `<p class="stat-host">${icon("broadcast")}Ведущий: ${g.hosted} ${plural(g.hosted, "раунд", "раунда", "раундов")} · рекорд зала ${g.bestCrowd}</p>` : "";
+	const earned = g.achievements.filter((a) => a.earned).length;
+	const badges = g.achievements
 		.map(
 			(a) =>
-				`<li class="achievement${a.earned ? " earned" : ""}"><span class="ach-mark">${icon(a.earned ? "trophy" : "key")}</span><span><b>${esc(a.title)}</b><small>${esc(a.earned && a.earnedAt ? `Получено ${day(a.earnedAt)}` : a.description)}</small></span></li>`,
+				`<li class="achievement${a.earned ? " earned" : ""}"><span class="ach-mark">${icon(a.earned ? "trophy" : "key")}</span><span><b>${esc(a.title)}</b><small>${esc(a.earned && a.earnedAt ? `${a.description} · ${day(a.earnedAt)}` : a.description)}</small></span></li>`,
 		)
 		.join("");
-	return `<section class="page-card stats-card">${head}<div class="stat-tiles">${tiles}</div>${perGame}</section>
-	<section class="page-card"><header class="card-head"><h2>Достижения <span class="count">${earned}/${achievements.length}</span></h2></header><ul class="achievements">${badges}</ul></section>`;
+	return `<section class="page-card stat-game">
+		<header class="stat-game-head"><span class="rail-thumb" data-tone="violet"><img src="${sticker(g.gameId)}" alt=""></span><div><h2>${esc(g.title || g.gameId)}</h2><small>${g.lastPlayed ? `Последний раз ${esc(day(g.lastPlayed))}` : ""}</small></div></header>
+		<p class="stat-facts">${facts.map(esc).join(" · ")}</p>${host}
+		<h3 class="ach-head">Достижения <span class="count">${earned}/${g.achievements.length}</span></h3>
+		<ul class="achievements">${badges}</ul>
+	</section>`;
 }
+

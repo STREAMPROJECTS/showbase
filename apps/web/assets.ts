@@ -26,7 +26,7 @@ const lotomalFiles = [
 	"entry-sticker.webp", "midnight.webp", "paper.webp", "spruce.webp", "sticker-broadcast.webp",
 	"sticker-midnight.webp", "sticker-spruce.webp", "sticker-tickets.webp", "inter-cyr.woff2",
 	"inter-lat.woff2", "playfair-cyr.woff2", "playfair-lat.woff2", "roboto-flex-cyr.woff2",
-	"roboto-flex-latin.woff2", "jubilee-sound.mp3", "Inter-OFL.txt", "Lucide-LICENSE.txt",
+	"roboto-flex-latin.woff2", "Inter-OFL.txt", "Lucide-LICENSE.txt",
 	"Playfair-OFL.txt", "Roboto-Flex-OFL.txt",
 ];
 const lotomal = (name: string) =>

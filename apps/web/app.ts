@@ -13,6 +13,7 @@ const code = el<HTMLInputElement>("code"),
 const form = el<HTMLFormElement>("entry"),
 	status = el("status");
 const params = new URLSearchParams(location.search);
+if (params.get("diag") === "1") document.body.dataset.diag = "on";
 const initialRole = params.get("role") ?? "player";
 const privileged = ["owner", "admin", "overlay"].includes(initialRole);
 const invitationKey = `showbase/invite/${params.get("room")}/${initialRole}`;

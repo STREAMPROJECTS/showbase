@@ -40,6 +40,7 @@ namespace Showbase
         bool shellDeveloper;
         readonly Dictionary<string, RoomWindow> roomWindows = new Dictionary<string, RoomWindow>();
         string avatar = "";
+        Dictionary<string, object> profileStyle = new Dictionary<string, object>();
         Updates.Manifest pendingUpdate;
         readonly List<Control> classicControls = new List<Control>();
 
@@ -390,7 +391,8 @@ namespace Showbase
                         var code = ArgText(args, "code", 8).ToUpperInvariant();
                         if (!Regex.IsMatch(code, @"\A[0-9A-F]{8}\z"))
                             throw new ShellRefusal("Введите код лобби из восьми символов.");
-                        Open(new Uri(discoveryOrigin, "/play.html?room=" + code).AbsoluteUri);
+                        // The site's start page sends a room code to its game's own page.
+                        Open(new Uri(discoveryOrigin, "/?room=" + code).AbsoluteUri);
                         return null;
                     }
                 case "open":
@@ -490,6 +492,9 @@ namespace Showbase
                             throw new ShellRefusal("Войдите через Twitch, чтобы игроки могли зайти по ссылке.");
                         deviceAttempt = "";
                         command["value"] = where;
+                        // The game shows the organizer under the name and picture of the signed-in Twitch account.
+                        if (accountId.Length != 0 && displayName.Length != 0)
+                            command["host"] = new Dictionary<string, object> { { "name", displayName }, { "avatar", avatar ?? "" } };
                         break;
                     }
                 case "link":
@@ -702,9 +707,16 @@ namespace Showbase
             return released;
         }
 
+        async void EnableDiscovery()
+        {
+            await SetDiscovery(true);
+        }
+
         async void AutoDevice()
         {
             bool running = Flag("running") && Flag("publicPilot");
+            if (running != presenceLive)
+                Presence(running);
             string code = Value("code"), pairing = Value("pairingId");
             if (!running && deviceCode.Length != 0)
             {
@@ -751,9 +763,29 @@ namespace Showbase
                 !message.TryGetValue("seconds", out seconds) || !(seconds is int))
                 return;
             var players = new List<object>();
+            string ownTicket = null;
             foreach (var entry in (System.Collections.IEnumerable)raw)
-                if (entry is Dictionary<string, object> && players.Count < 1000)
-                    players.Add(entry);
+            {
+                var player = entry as Dictionary<string, object>;
+                if (player == null || players.Count >= 1000)
+                    continue;
+                // The organizer's own seat is counted with a ticket this signed-in client asks for itself.
+                if (player.ContainsKey("organizer") && Object.Equals(player["organizer"], true))
+                {
+                    if (ownTicket == null)
+                        ownTicket = await OwnTicket(FieldValue(message, "room")) ?? "";
+                    if (ownTicket.Length == 0)
+                        continue;
+                    var counted = new Dictionary<string, object> { { "ticket", ownTicket } };
+                    foreach (var key in new[] { "won", "rank", "seconds" })
+                        if (player.ContainsKey(key))
+                            counted[key] = player[key];
+                    player = counted;
+                }
+                players.Add(player);
+            }
+            if (players.Count == 0)
+                return;
             for (int i = 0; i < players.Count; i += 80)
             {
                 var batch = players.GetRange(i, Math.Min(80, players.Count - i));
@@ -781,6 +813,25 @@ namespace Showbase
                     }
                     await Task.Delay(2000 * (attempt + 1));
                 }
+            }
+        }
+
+        async Task<string> OwnTicket(string room)
+        {
+            try
+            {
+                using (var response = await Post("/api/play-ticket", new Dictionary<string, object> { { "room", room } }))
+                {
+                    if (!response.IsSuccessStatusCode)
+                        return null;
+                    var body = json.DeserializeObject(await response.Content.ReadAsStringAsync()) as Dictionary<string, object>;
+                    var ticket = body == null ? "" : FieldValue(body, "ticket");
+                    return System.Text.RegularExpressions.Regex.IsMatch(ticket ?? "", "^[0-9a-f-]{36}$") ? ticket : null;
+                }
+            }
+            catch
+            {
+                return null;
             }
         }
 
@@ -831,6 +882,8 @@ namespace Showbase
         }
 
         DateTime nextUpdateCheck = DateTime.MinValue;
+        // The client covers its window with the update screen while it downloads and hands over to the installer.
+        bool autoInstalling;
         bool autoUpdating;
 
         // Installed Hosts keep themselves current: a newer signed release is installed as soon as
@@ -854,7 +907,8 @@ namespace Showbase
                     return;
                 var target = pendingUpdate;
                 updating = true;
-                updateStatus = "Обновляем Showbase Host до версии " + target.version + "…";
+                autoInstalling = true;
+                updateStatus = "Обновляем Showbase до версии " + target.version + "…";
                 Render();
                 var setup = await Updates.Download(target);
                 if (Flag("running") || busy || closing)
@@ -865,6 +919,7 @@ namespace Showbase
             catch
             {
                 pendingUpdate = null;
+                autoInstalling = false;
                 nextUpdateCheck = DateTime.UtcNow.AddMinutes(30);
             }
             finally
@@ -873,6 +928,7 @@ namespace Showbase
                 if (updating && !closing)
                 {
                     updating = false;
+                    autoInstalling = false;
                     updateStatus = "";
                     Render();
                 }
@@ -977,6 +1033,7 @@ namespace Showbase
                         { "id", accountId },
                         { "name", displayName },
                         { "avatar", avatar },
+                        { "style", profileStyle },
                         { "twitch", twitchLinked },
                         { "discovery", discovery },
                         { "library", library },
@@ -996,6 +1053,7 @@ namespace Showbase
                     {
                         { "busy", updating },
                         { "status", updateStatus },
+                        { "installing", autoInstalling },
                         { "pending", pendingUpdate == null ? "" : pendingUpdate.version }
                     }
                 },

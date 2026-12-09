@@ -18,6 +18,9 @@ import {
 	lobbyRegion,
 	missing,
 	navigationLinks,
+	profileFace,
+	profileForm,
+	profileHead,
 	profileStats,
 	statsFailed,
 	statsSection,
@@ -266,8 +269,14 @@ function results(term: string) {
 		? cards(list)
 		: '<div class="empty"><h2>Игры не найдены</h2><p>Измените запрос или выберите другой фильтр.</p><button id="reset-filter" class="button secondary">Сбросить фильтры</button></div>';
 }
-function player(code: string, port?: number) {
-	const url = new URL(meta("alpha-player") || "/play.html", location.origin);
+// Games with their own pages: a room code leads straight there, without the generic room page.
+const gamePages: Record<string, string> = { lotomal: "/lotomal/" };
+// Lotomal is the only game with internet rooms, so a code on the public site leads to its page.
+// A second such game needs the room's game in the platform's room registry.
+const internetRoomGame = "lotomal";
+function player(code: string, port?: number, gameId?: string) {
+	const page = (gameId && gamePages[gameId]) || meta("alpha-player") || "/play.html";
+	const url = new URL(page, location.origin);
 	if (
 		port &&
 		location.hostname === "127.0.0.1" &&
@@ -277,17 +286,17 @@ function player(code: string, port?: number) {
 	) {
 		url.protocol = "http:";
 		url.host = `127.0.0.1:${port}`;
-		url.pathname = "/";
+		url.pathname = (gameId && gamePages[gameId]) || "/";
 	}
 	url.searchParams.set("room", code);
 	return url.href;
 }
 async function destination(code: string) {
-	if (location.hostname !== "127.0.0.1") return player(code);
+	if (location.hostname !== "127.0.0.1") return player(code, undefined, internetRoomGame);
 	try {
 		const resolved = await request(localRoute, "resolve", { code });
 		if (resolved.lobby.code !== code) throw Error("Проверьте код лобби.");
-		return player(code, resolved.lobby.port);
+		return player(code, resolved.lobby.port, resolved.lobby.gameId);
 	} catch (error) {
 		if (!(error instanceof ApiError) || error.status !== 404) throw error;
 		if (meta("alpha-managed-directory") === "yes")
@@ -314,7 +323,7 @@ async function loadLobbies(id: number, gameId?: string) {
 					.map(
 						(l) =>
 							'<a class="lobby" href="' +
-							html(player(l.code, l.port)) +
+							html(player(l.code, l.port, l.gameId)) +
 							'"><span class="tile-icon">' +
 							icon("lobbies") +
 							"</span><div><b>" +
@@ -399,15 +408,21 @@ function statsData(v: unknown): v is ProfileStats {
 		totals(v.total) &&
 		Array.isArray(v.games) &&
 		v.games.every(
-			(g) => record(g) && totals(g) && strings(g, ["gameId", "title"]) && isoDate(g.lastPlayed),
-		) &&
-		Array.isArray(v.achievements) &&
-		v.achievements.every(
-			(a) =>
-				record(a) &&
-				strings(a, ["id", "title", "description"]) &&
-				typeof a.earned === "boolean" &&
-				(a.earnedAt === null || isoDate(a.earnedAt)),
+			(g) =>
+				record(g) &&
+				totals(g) &&
+				count(g.hosted) &&
+				count(g.bestCrowd) &&
+				strings(g, ["gameId", "title"]) &&
+				isoDate(g.lastPlayed) &&
+				Array.isArray(g.achievements) &&
+				g.achievements.every(
+					(a) =>
+						record(a) &&
+						strings(a, ["id", "title", "description"]) &&
+						typeof a.earned === "boolean" &&
+						(a.earnedAt === null || isoDate(a.earnedAt)),
+				),
 		)
 	);
 }
@@ -576,21 +591,13 @@ function render() {
 		page =
 			heading("Профиль") +
 			(session.user
-				? '<section class="panel narrow"><div class="profile-head"><span class="avatar">' +
-					html(Array.from(session.user.name)[0]) +
-					"</span><div><h2>" +
-					html(session.user.name) +
-					"</h2><p>" +
-					html(
-						session.user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase",
-					) +
-					'</p></div></div><form id="profile-form" class="fields"><label>Отображаемое имя<input name="name" required maxlength="40" value="' +
-					html(session.user.name) +
-					'"></label><button class="button secondary">Сохранить имя</button><p class="field-message" role="status"></p></form>' +
+				? '<section class="panel narrow">' +
+					profileHead(session.user) +
+					profileForm(session.user) +
 					statsSection() +
-					'<section class="privacy"><h2>Twitch и приватность</h2>' +
+					'<section class="privacy"><h2>Twitch</h2>' +
 					(twitchAvailable && session.user.twitchLinked
-						? `<form id="discovery-form" class="fields"><label class="toggle"><input type="checkbox" name="enabled" ${session.user.discoveryEnabled ? "checked" : ""}>Показывать мой эфир</label><small>Показ в каталоге возможен, пока ваш Host активен и на Twitch идёт эфир.</small><button class="button secondary">Сохранить приватность</button><p class="field-message" role="status"></p></form>`
+						? "<p>Ваш эфир появляется в разделе «Эфиры», пока в Showbase открыто ваше лобби. Закрыли лобби — эфир пропал из списка.</p>"
 						: twitchAvailable
 							? '<button id="link-twitch" class="button twitch">Привязать Twitch</button>'
 							: "<p>Подключение Twitch на этом стенде недоступно.</p>") +
@@ -805,29 +812,27 @@ main.addEventListener("submit", (e) => {
 			b,
 			form,
 		);
-	if (form.id === "discovery-form")
-		void run(
-			async () => {
-				const { enabled } = await request(validEnabled, "discovery", {
-					enabled: data.enabled === "on",
-				});
-				if (session.user) session.user.discoveryEnabled = enabled;
-				render();
-				announce("Настройки приватности сохранены.");
-			},
-			b,
-			form,
-		);
 	if (form.id === "profile-form")
 		void run(
 			async () => {
 				session = await request(sessionData, "profile", data);
 				render();
-				announce("Имя сохранено.");
+				announce("Профиль сохранён. Красота!");
 			},
 			b,
 			form,
 		);
+});
+// Picking a profile preset previews it in the header before saving.
+main.addEventListener("change", (event) => {
+	const form = (event.target as HTMLElement).closest("form");
+	const head = main.querySelector<HTMLElement>(".profile-head");
+	if (form?.id !== "profile-form" || !head || !session.user) return;
+	const data = new FormData(form);
+	head.dataset.bg = String(data.get("background") ?? "violet");
+	head.dataset.accent = String(data.get("accent") ?? "lime");
+	const face = head.querySelector(".avatar");
+	if (face) face.innerHTML = profileFace(session.user, String(data.get("avatar") ?? "twitch"));
 });
 // Allow a room code to be pasted as two groups without losing its final digit.
 main.addEventListener("input", event => {

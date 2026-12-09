@@ -6,7 +6,62 @@ export const displayName = z
 	.min(1)
 	.max(40)
 	.regex(/^[^\p{Cc}]+$/u);
-export const editProfile = z.strictObject({ name: displayName });
+// The profile's look, as in Steam: avatar, background, accent colour and a short bio.
+// Presets only, no uploads: nothing a player shows to others needs moderation.
+export const profileAvatars = {
+	twitch: "",
+	fox: "🦊",
+	frog: "🐸",
+	cat: "🐱",
+	panda: "🐼",
+	octopus: "🐙",
+	unicorn: "🦄",
+	penguin: "🐧",
+	tiger: "🐯",
+	owl: "🦉",
+	duck: "🦆",
+	bear: "🐻",
+	alien: "👾",
+	robot: "🤖",
+	ghost: "👻",
+	dice: "🎲",
+	pizza: "🍕",
+	cactus: "🌵",
+	rocket: "🚀",
+	crown: "👑",
+} as const;
+export type ProfileAvatar = keyof typeof profileAvatars;
+export const profileBackgrounds = ["violet", "sunset", "ocean", "forest", "night", "candy", "gold", "paper"] as const;
+export const profileAccents = ["lime", "yellow", "pink", "sky", "orange", "mint"] as const;
+export interface ProfileStyle {
+	bio: string;
+	background: (typeof profileBackgrounds)[number];
+	avatar: ProfileAvatar;
+	accent: (typeof profileAccents)[number];
+}
+export const defaultStyle: ProfileStyle = { bio: "", background: "violet", avatar: "twitch", accent: "lime" };
+const avatarIds = Object.keys(profileAvatars) as [ProfileAvatar, ...ProfileAvatar[]];
+export const profileBio = z.string().trim().max(140).regex(/^[^\p{Cc}]*$/u);
+export const editProfile = z
+	.strictObject({
+		name: displayName.optional(),
+		bio: profileBio.optional(),
+		background: z.enum(profileBackgrounds).optional(),
+		avatar: z.enum(avatarIds).optional(),
+		accent: z.enum(profileAccents).optional(),
+	})
+	.refine((v) => Object.keys(v).length > 0);
+export type ProfileEdit = z.infer<typeof editProfile>;
+// Stored values from before a migration, or from an older client, fall back to the defaults.
+export const storedStyle = z.object({
+	bio: profileBio.catch(""),
+	background: z.enum(profileBackgrounds).catch("violet"),
+	avatar: z.enum(avatarIds).catch("twitch"),
+	accent: z.enum(profileAccents).catch("lime"),
+});
+// What others see as the avatar: the Twitch picture or the chosen preset.
+export const picture = (style: ProfileStyle, twitch: string | null | undefined) =>
+	style.avatar === "twitch" ? twitch || null : profileAvatars[style.avatar];
 export const acquisition = z.strictObject({
 	gameId: z.string().regex(/^[a-z0-9.-]{1,80}$/),
 });
@@ -17,6 +72,8 @@ export interface User {
 	twitchLinked?: boolean;
 	twitch?: { id: string; login: string | null; name: string; avatar: string };
 	discoveryEnabled?: boolean;
+	style?: ProfileStyle;
+	picture?: string | null;
 }
 export interface Session {
 	user: User | null;
@@ -52,8 +109,8 @@ export const socialLimits = {
 	friends: 200,
 	outgoing: 50,
 	incoming: 100,
-	squadMembers: 8,
-	squadInvites: 20,
+	squadMembers: 200,
+	squadInvites: 50,
 	codeMisses: 10,
 	codeWindowMs: 600000,
 	onlineMs: 90000,
@@ -148,16 +205,17 @@ const socialFailures = {
 	incoming_limit: [409, "Пользователь сейчас не может принять новые заявки."],
 	too_many_codes: [429, "Слишком много попыток ввода кода. Повторите позже."],
 	no_request: [404, "Заявка не найдена."],
-	in_squad: [409, "Сначала выйдите из текущего сквада."],
-	no_squad: [409, "Сначала создайте сквад или вступите в него."],
-	not_friend: [403, "Пригласить в сквад можно только друга."],
+	in_squad: [409, "Сначала выйдите из текущего клана."],
+	no_squad: [409, "Сначала создайте клан или вступите в него."],
+	not_friend: [403, "Пригласить в клан можно только друга."],
 	squad_full: [
 		409,
-		`В скваде уже ${socialLimits.squadMembers} участников.`,
+		`В клане уже ${socialLimits.squadMembers} участников.`,
 	],
-	invite_limit: [409, "У сквада слишком много неотвеченных приглашений."],
+	invite_limit: [409, "У клана слишком много неотвеченных приглашений."],
 	no_invite: [404, "Приглашение не найдено."],
-	not_leader: [403, "Это может сделать только лидер сквада."],
+	not_leader: [403, "Это может сделать только лидер клана."],
+	name_taken: [409, "Такой клан уже есть. Придумайте другое название."],
 } as const satisfies Record<string, readonly [number, string]>;
 export type SocialFailure = keyof typeof socialFailures;
 export const isSocialFailure = (key: unknown): key is SocialFailure =>
@@ -225,10 +283,10 @@ export interface StatsTotals {
 	seconds: number;
 	bestRank: number | null;
 }
-export interface GameStats extends StatsTotals {
-	gameId: string;
-	title: string;
-	lastPlayed: string;
+// Rounds this account ran as the organizer and the most players one of them had.
+export interface HostTotals {
+	rounds: number;
+	bestCrowd: number;
 }
 export interface AchievementView {
 	id: string;
@@ -237,10 +295,18 @@ export interface AchievementView {
 	earned: boolean;
 	earnedAt: string | null;
 }
+// One game in the profile, as in Steam: its own totals and its own achievements.
+export interface GameView extends StatsTotals {
+	gameId: string;
+	title: string;
+	hosted: number;
+	bestCrowd: number;
+	lastPlayed: string;
+	achievements: AchievementView[];
+}
 export interface ProfileStats {
 	total: StatsTotals;
-	games: GameStats[];
-	achievements: AchievementView[];
+	games: GameView[];
 }
 // The SQL functions in stats.sql raise exactly these keys as messages.
 const statsFailures = {
@@ -269,7 +335,7 @@ export interface PlatformStore {
 	lobbies(): Promise<Lobby[]>;
 	session(ctx: Context): Promise<Session>;
 	logout(ctx: Context): Promise<Session>;
-	rename(name: string, ctx: Context): Promise<Session>;
+	editProfile(changes: ProfileEdit, ctx: Context): Promise<Session>;
 	acquire(gameId: string, ctx: Context): Promise<Session>;
 	social(ctx: Context): Promise<SocialSnapshot>;
 	friends(args: FriendAction, ctx: Context): Promise<SocialSnapshot>;

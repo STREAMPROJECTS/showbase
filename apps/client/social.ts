@@ -1,4 +1,5 @@
 import { call, failure } from "./bridge.js";
+import { clanHints } from "./clan-names.js";
 import { ago, avatar, esc, icon, type Model, plural } from "./kit.js";
 
 // Friends, requests and squads come from the Showbase platform through the Host bridge.
@@ -39,7 +40,7 @@ export interface Shell {
 	render(): void;
 	toast(text: string, kind?: "error" | "ok"): void;
 	confirm(options: { title: string; text: string; action: string; danger?: boolean }): Promise<boolean>;
-	ask(options: { title: string; label: string; action: string; value?: string; max: number; password?: boolean }): Promise<string | null>;
+	ask(options: { title: string; label: string; action: string; value?: string; max: number; password?: boolean; hints?: readonly string[] }): Promise<string | null>;
 	gameTitle(id: string | null): string;
 }
 
@@ -123,7 +124,7 @@ function apply(result: { status: number; body: unknown }) {
 	}
 	if ([404, 501, 503].includes(result.status)) {
 		social.status = "unavailable";
-		social.message = errorText(result.body) ?? "Друзья и сквады появятся после обновления сервера.";
+		social.message = errorText(result.body) ?? "Друзья и кланы появятся после обновления сервера.";
 		return false;
 	}
 	social.status = "error";
@@ -206,15 +207,15 @@ export async function addFriend(raw: string) {
 
 async function inviteToSquad(friend: Person) {
 	if (!social.data?.squad) {
-		const name = await shell.ask({ title: "Новый сквад", label: "Название сквада", action: "Создать и пригласить", value: `Сквад ${social.data?.me.name ?? ""}`.slice(0, 32), max: 32 });
+		const name = await shell.ask({ title: "Новый клан", label: "Название клана", action: "Создать и пригласить", hints: clanHints(), max: 32 });
 		if (!name?.trim()) return;
 		if (!(await post("/api/squads", { action: "create", name: name.trim() }))) return;
 	}
-	await post("/api/squads", { action: "invite", userId: friend.id }, `${friend.name} приглашён(а) в сквад.`);
+	await post("/api/squads", { action: "invite", userId: friend.id }, `${friend.name} приглашён(а) в клан.`);
 }
 
 export async function shareLobby(code: string | null, gameId: string | null) {
-	return post("/api/squads", code ? { action: "lobby", code, gameId } : { action: "lobby", code: null }, code ? "Сквад позван в лобби." : "Приглашение в лобби снято.");
+	return post("/api/squads", code ? { action: "lobby", code, gameId } : { action: "lobby", code: null }, code ? "Клан позван в лобби." : "Приглашение в лобби снято.");
 }
 
 export const isLeader = () => Boolean(social.data?.squad && social.data.squad.leaderId === social.data.me.id);
@@ -234,7 +235,7 @@ export async function act(name: string, el: HTMLElement) {
 		case "cancel":
 			return post("/api/friends", { action: "cancel", userId: id }, "Заявка отозвана.");
 		case "remove":
-			if (await shell.confirm({ title: "Удалить из друзей?", text: `${who} пропадёт из вашего списка. Сквад это не затронет.`, action: "Удалить", danger: true }))
+			if (await shell.confirm({ title: "Удалить из друзей?", text: `${who} пропадёт из вашего списка. Клан это не затронет.`, action: "Удалить", danger: true }))
 				return post("/api/friends", { action: "remove", userId: id }, "Удалено из друзей.");
 			return;
 		case "invite": {
@@ -243,20 +244,20 @@ export async function act(name: string, el: HTMLElement) {
 			return;
 		}
 		case "create": {
-			const name = await shell.ask({ title: "Новый сквад", label: "Название сквада", action: "Создать", value: `Сквад ${data?.me.name ?? ""}`.slice(0, 32), max: 32 });
-			if (name?.trim()) return post("/api/squads", { action: "create", name: name.trim() }, "Сквад создан.");
+			const name = await shell.ask({ title: "Новый клан", label: "Название клана", action: "Создать", hints: clanHints(), max: 32 });
+			if (name?.trim()) return post("/api/squads", { action: "create", name: name.trim() }, "Клан создан.");
 			return;
 		}
 		case "join":
-			return post("/api/squads", { action: "join", squadId: id }, "Вы в скваде.");
+			return post("/api/squads", { action: "join", squadId: id }, "Вы в клане.");
 		case "decline-squad":
 			return post("/api/squads", { action: "decline", squadId: id });
 		case "leave":
-			if (await shell.confirm({ title: "Покинуть сквад?", text: isLeader() ? "Лидерство перейдёт к участнику, который вступил раньше всех." : "Вернуться можно по новому приглашению.", action: "Покинуть", danger: true }))
-				return post("/api/squads", { action: "leave" }, "Вы покинули сквад.");
+			if (await shell.confirm({ title: "Покинуть клан?", text: isLeader() ? "Лидерство перейдёт к участнику, который вступил раньше всех." : "Вернуться можно по новому приглашению.", action: "Покинуть", danger: true }))
+				return post("/api/squads", { action: "leave" }, "Вы покинули клан.");
 			return;
 		case "kick":
-			if (await shell.confirm({ title: "Исключить из сквада?", text: `${who} больше не увидит приглашения сквада.`, action: "Исключить", danger: true }))
+			if (await shell.confirm({ title: "Исключить из клана?", text: `${who} больше не увидит приглашения клана.`, action: "Исключить", danger: true }))
 				return post("/api/squads", { action: "kick", userId: id });
 			return;
 		case "clear-lobby":
@@ -281,7 +282,7 @@ export async function act(name: string, el: HTMLElement) {
 }
 
 function presence(status: string, lastSeen: number | null, squad = false) {
-	if (status === "online") return squad ? "В сети · в вашем скваде" : "В сети";
+	if (status === "online") return squad ? "В сети · в вашем клане" : "В сети";
 	return `Не в сети · ${ago(lastSeen)}`;
 }
 
@@ -292,7 +293,7 @@ function friendRow(friend: Friend, compact: boolean) {
 	const full = Boolean(squad && squad.members.length >= (social.data?.limits.squadMembers ?? 8));
 	const inviteButton = inSquad
 		? ""
-		: `<button class="icon-button" type="button" data-act="social:invite" data-id="${esc(friend.id)}" aria-label="Пригласить ${esc(friend.name)} в сквад" title="${invited ? "Приглашение отправлено" : "Пригласить в сквад"}"${invited || full || social.busy ? " disabled" : ""}>${icon(invited ? "check" : "plus")}</button>`;
+		: `<button class="icon-button" type="button" data-act="social:invite" data-id="${esc(friend.id)}" aria-label="Пригласить ${esc(friend.name)} в клан" title="${invited ? "Приглашение отправлено" : "Пригласить в клан"}"${invited || full || social.busy ? " disabled" : ""}>${icon(invited ? "check" : "plus")}</button>`;
 	return `<li class="friend${friend.status === "online" ? " online" : ""}">
 		<span class="presence-avatar">${avatar(friend.name, friend.avatar, friend.id)}<i class="dot ${friend.status}"></i></span>
 		<span class="friend-text"><b>${esc(friend.name)}</b><small>${esc(presence(friend.status, friend.lastSeen, inSquad))}</small></span>
@@ -307,8 +308,8 @@ function requests(compact: boolean) {
 		.map(
 			(i) => `<li class="request squad-invite">
 		<span class="tile-icon">${icon("users-three-fill")}</span>
-		<span class="friend-text"><b>${esc(i.name)}</b><small>${esc(i.from.name)} зовёт в сквад</small></span>
-		<span class="friend-actions"><button class="pill small lime" type="button" data-act="social:join" data-id="${esc(i.squadId)}"${social.busy ? " disabled" : ""}>Вступить</button><button class="icon-button" type="button" data-act="social:decline-squad" data-id="${esc(i.squadId)}" aria-label="Отклонить приглашение в сквад ${esc(i.name)}"${social.busy ? " disabled" : ""}>${icon("x")}</button></span>
+		<span class="friend-text"><b>${esc(i.name)}</b><small>${esc(i.from.name)} зовёт в клан</small></span>
+		<span class="friend-actions"><button class="pill small lime" type="button" data-act="social:join" data-id="${esc(i.squadId)}"${social.busy ? " disabled" : ""}>Вступить</button><button class="icon-button" type="button" data-act="social:decline-squad" data-id="${esc(i.squadId)}" aria-label="Отклонить приглашение в клан ${esc(i.name)}"${social.busy ? " disabled" : ""}>${icon("x")}</button></span>
 	</li>`,
 		)
 		.join("");
@@ -342,8 +343,8 @@ function squadCard(compact: boolean) {
 	const squad = data.squad;
 	if (!squad)
 		return `<section class="squad-card empty-squad">
-		<div><h3>Сквад</h3><p>Соберите друзей в команду и заходите в лобби вместе.</p></div>
-		<button class="pill violet" type="button" data-act="social:create"${social.busy ? " disabled" : ""}>${icon("plus")}Создать сквад</button>
+		<div><h3>Клан</h3><p>Соберите друзей под одним гордым названием и заходите в лобби толпой.</p></div>
+		<button class="pill violet" type="button" data-act="social:create"${social.busy ? " disabled" : ""}>${icon("plus")}Создать клан</button>
 	</section>`;
 	const leader = squad.leaderId === data.me.id;
 	const lobby = squad.lobby;
@@ -358,13 +359,13 @@ function squadCard(compact: boolean) {
 	const slots = Math.max(0, data.limits.squadMembers - squad.members.length);
 	const lobbyBlock = lobby
 		? `<div class="squad-lobby">
-			<span class="squad-lobby-text"><small>${leader ? "Вы позвали сквад" : "Лидер зовёт в лобби"}</small><b>${esc(shell.gameTitle(lobby.gameId))}</b><code>${esc(lobby.code.slice(0, 4))} ${esc(lobby.code.slice(4))}</code></span>
+			<span class="squad-lobby-text"><small>${leader ? "Вы позвали клан" : "Лидер зовёт в лобби"}</small><b>${esc(shell.gameTitle(lobby.gameId))}</b><code>${esc(lobby.code.slice(0, 4))} ${esc(lobby.code.slice(4))}</code></span>
 			${leader ? `<button class="pill small" type="button" data-act="social:clear-lobby"${social.busy ? " disabled" : ""}>Снять</button>` : `<button class="pill small lime" type="button" data-act="social:join-lobby" data-code="${esc(lobby.code)}">${icon("play")}Войти</button>`}
 		</div>`
 		: "";
 	return `<section class="squad-card">
-		<header><span class="squad-badge">${icon("users-three-fill")}</span><div><h3>${esc(squad.name)}</h3><small>${squad.members.length} из ${data.limits.squadMembers} · ${leader ? "вы лидер" : "участник"}</small></div>
-		<button class="icon-button" type="button" data-act="social:leave" aria-label="Покинуть сквад" title="Покинуть сквад"${social.busy ? " disabled" : ""}>${icon("sign-in")}</button></header>
+		<header><span class="squad-badge">${icon("users-three-fill")}</span><div><h3>${esc(squad.name)}</h3><small>${squad.members.length} ${plural(squad.members.length, "участник", "участника", "участников")} · ${leader ? "вы лидер" : "в клане"}</small></div>
+		<button class="icon-button" type="button" data-act="social:leave" aria-label="Покинуть клан" title="Покинуть клан"${social.busy ? " disabled" : ""}>${icon("sign-in")}</button></header>
 		<ul class="squad-members${compact ? " compact" : ""}">${members}${compact ? "" : Array.from({ length: Math.min(slots, 3) }, () => `<li class="member slot" aria-hidden="true"><span class="slot-ring">${icon("plus")}</span></li>`).join("")}</ul>
 		${squad.invited.length ? `<p class="squad-invited">Ждём ответа: ${squad.invited.map((m) => esc(m.name)).join(", ")}</p>` : ""}
 		${lobbyBlock}
@@ -380,7 +381,7 @@ function addForm(id: string) {
 
 function stateNotice() {
 	if (social.status === "signed-out")
-		return `<div class="social-empty">${icon("users-three")}<b>Друзья и сквады</b><p>Войдите через Twitch, чтобы добавлять друзей, собирать сквад и звать его в лобби.</p><button class="pill twitch" type="button" data-act="login">${icon("twitch-logo")}Войти через Twitch</button></div>`;
+		return `<div class="social-empty">${icon("users-three")}<b>Друзья и кланы</b><p>Войдите через Twitch, чтобы добавлять друзей, собирать клан и звать его в лобби.</p><button class="pill twitch" type="button" data-act="login">${icon("twitch-logo")}Войти через Twitch</button></div>`;
 	if (social.status === "loading" || (social.status === "ok" && !social.data))
 		return `<div class="social-empty">${icon("circle-notch", "spin")}<b>Загружаем друзей…</b></div>`;
 	if (social.status === "unavailable")
@@ -425,7 +426,7 @@ export function friendsPage() {
 			${requests(false) ? `<section class="page-card">${requests(false)}</section>` : ""}
 		</div>
 		<section class="page-card">
-			<header class="card-head"><h2>Друзья <span class="count">${friends.length} из ${data.limits.friends}</span></h2><span class="quiet">${onlineCount()} ${plural(onlineCount(), "в сети", "в сети", "в сети")}</span></header>
+			<header class="card-head"><h2>Друзья <span class="count">${friends.length}</span></h2><span class="quiet">${onlineCount()} ${plural(onlineCount(), "в сети", "в сети", "в сети")}</span></header>
 			${friends.length ? `<ul class="people roomy">${friends.map((f) => friendRow(f, false)).join("")}</ul>` : `<div class="empty-card">${icon("users-three")}<b>Пока никого</b><p>Обменяйтесь кодами с друзьями — они появятся здесь со статусом в сети.</p></div>`}
 		</section>
 	</div>`;
@@ -439,15 +440,15 @@ export function squadPage() {
 	const candidates = data.friends.filter((f) => !squad?.members.some((m) => m.id === f.id)).sort(onlineFirst);
 	return `<div class="community-grid">
 		<div class="stack">${squadCard(false)}${requests(false) ? `<section class="page-card">${requests(false)}</section>` : ""}
-			<section class="page-card how"><h2>Как работает сквад</h2><ol class="steps">
-				<li><b>Соберите друзей.</b> До ${data.limits.squadMembers} человек в одном скваде.</li>
+			<section class="page-card how"><h2>Как работает клан</h2><ol class="steps">
+				<li><b>Соберите друзей.</b> До ${data.limits.squadMembers} человек в одном клане.</li>
 				<li><b>Создайте лобби</b> в библиотеке Host.</li>
-				<li><b>Позовите сквад</b> кнопкой в лобби — участники увидят код и кнопку «Войти».</li>
+				<li><b>Позовите клан</b> кнопкой в лобби — участники увидят код и кнопку «Войти».</li>
 			</ol></section>
 		</div>
 		<section class="page-card">
-			<header class="card-head"><h2>Позвать в сквад</h2></header>
-			${candidates.length ? `<ul class="people roomy">${candidates.map((f) => friendRow(f, true)).join("")}</ul>` : `<div class="empty-card">${icon("user")}<b>Некого позвать</b><p>${data.friends.length ? "Все друзья уже в скваде." : "Сначала добавьте друзей по коду."}</p></div>`}
+			<header class="card-head"><h2>Позвать в клан</h2></header>
+			${candidates.length ? `<ul class="people roomy">${candidates.map((f) => friendRow(f, true)).join("")}</ul>` : `<div class="empty-card">${icon("user")}<b>Некого позвать</b><p>${data.friends.length ? "Все друзья уже в клане." : "Сначала добавьте друзей по коду."}</p></div>`}
 		</section>
 	</div>`;
 }

@@ -384,10 +384,21 @@ class GameStore {
   }
 
   overlayState(lobby) {
+    // The stream scene shows who is in the lobby before the round: the latest arrivals and the total.
+    const roster = [];
+    for (const p of lobby.players.values()) {
+      const user = this.getUser(p.id);
+      const avatar = user && typeof user.avatar === 'string' && !user.avatar.startsWith('data:') && !user.avatar.startsWith('/') ? user.avatar : '';
+      roster.push({ name: user ? user.nickname : 'Игрок', avatar });
+    }
+    const winner = lobby.winner_id ? this.getUser(lobby.winner_id) : null;
     return {
       type: 'overlay_state',
       revision: lobby.revision,
       status: lobby.status,
+      playerCount: roster.length,
+      roster: roster.slice(-24),
+      winnerName: lobby.status === 'finished' && winner ? winner.nickname : null,
       drawnNumbers: lobby.drawn,
       currentNumber: lobby.drawn.length ? lobby.drawn[lobby.drawn.length - 1] : null,
     };
@@ -532,6 +543,7 @@ class GameStore {
     const left = { type: 'player_left', lobbyId: lobby.id, userId, revision: lobby.revision };
     this.hub.broadcastLobby(lobby.id, left, { userId });
     this.hub.sendToAdmins(lobby.id, left);
+    this.hub.sendToOverlays(lobby.id, this.overlayState(lobby));
     this.publishTop(lobby);
     return true;
   }
@@ -563,6 +575,7 @@ class GameStore {
     this.hub.broadcastLobby(lobby.id, finished);
     this.hub.sendToAdmins(lobby.id, finished);
     this.hub.sendToOverlays(lobby.id, finished);
+    this.hub.sendToOverlays(lobby.id, this.overlayState(lobby));
     this.flushProgress();
   }
 
@@ -720,6 +733,7 @@ class GameStore {
           const joined = { type: 'player_joined', lobbyId: lobby.id, revision: lobby.revision, player: this.publicPlayer(lobby, player) };
           this.hub.broadcastLobby(lobby.id, joined, { userId: user.id });
           this.hub.sendToAdmins(lobby.id, joined);
+          this.hub.sendToOverlays(lobby.id, this.overlayState(lobby));
         }
         player.last_seen = now();
         if (session) { this.hub.bindUser(session, user.id); this.hub.bindLobby(session, lobby.id); }
@@ -795,6 +809,8 @@ class GameStore {
         const lobby = this.lobbies.get(lobbyId);
         if (!lobby) return err('lobby_not_found', 'Lobby not found');
         if (lobby.admin_id !== userId) return err('forbidden', 'Only host can draw numbers');
+        // Barrels are drawn only during a round: before «Начать игру» the panel is a preview.
+        if (lobby.status !== 'playing') return err('not_playing', 'Игра ещё не началась. Ведущий начинает её кнопкой «Начать игру».');
         const number = Number(payload.number);
         if (!Number.isInteger(number) || number < 1 || number > 90) return err('bad_number', 'Number must be between 1 and 90');
         if (!lobby.drawnSet.has(number)) {
@@ -815,6 +831,7 @@ class GameStore {
         const lobby = this.lobbies.get(lobbyId);
         if (!lobby) return err('lobby_not_found', 'Lobby not found');
         if (lobby.admin_id !== userId) return err('forbidden', 'Only host can change numbers');
+        if (lobby.status !== 'playing') return err('not_playing', 'Игра ещё не началась. Ведущий начинает её кнопкой «Начать игру».');
         if (action === 'reset_numbers') {
           lobby.drawn = [];
         } else {

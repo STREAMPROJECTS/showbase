@@ -282,7 +282,11 @@ body.in-room:not(.online) #status::before {
 }
 
 /* ---------- Room ---------- */
+/* Transport, revision and RTT are for support only: shown with ?diag=1. */
 .diagnostics {
+	display: none;
+}
+body[data-diag="on"] .diagnostics {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;

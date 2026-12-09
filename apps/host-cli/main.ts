@@ -76,6 +76,9 @@ const roomApp: RoomApp | undefined = loaded.openApp?.({
 			: kind === "admin"
 				? `${screen(origin, "admin")}#${room.invite("admin")}`
 				: `${screen(local, "overlay")}#${room.invite("overlay", 300000, "local")}`,
+	...(process.env.SHOWBASE_HOST_NAME
+		? { host: { name: process.env.SHOWBASE_HOST_NAME, avatar: process.env.SHOWBASE_HOST_AVATAR ?? "" } }
+		: {}),
 	// Results leave the Host only through the signed-in organizer's client.
 	round: (event) =>
 		console.log(JSON.stringify({ event: "round_finished", room: room.code, ...event })),

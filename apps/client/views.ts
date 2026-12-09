@@ -1,4 +1,4 @@
-import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, size, statusLabel, sticker, tone } from "./kit.js";
+import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, presetAvatar, profileAccents, profileAvatars, profileBackgrounds, size, statusLabel, sticker, tone } from "./kit.js";
 import { friendsPage, isLeader, onlineCount, pendingCount, social, squadPage } from "./social.js";
 import { statsSection } from "./stats.js";
 
@@ -11,6 +11,8 @@ export const ui = {
 	lobbyGame: "all",
 	joinCode: "",
 	revealCode: false,
+	// Unsaved profile look: kept across re-renders until saved or cancelled.
+	profileDraft: null as null | { name: string; bio: string; avatar: string; background: string; accent: string },
 	panel: window.innerWidth >= 1280,
 };
 export const directory = {
@@ -73,7 +75,7 @@ export function rail(m: Model) {
 	return `<div class="rail-head"><h2>Библиотека</h2><span class="count">${games.length}</span></div>
 	<label class="search">${icon("magnifying-glass")}<input type="search" placeholder="Поиск игр" aria-label="Поиск игр" data-model="librarySearch" data-key="library-search" value="${esc(ui.librarySearch)}"></label>
 	<div class="rail-list" id="rail-list">${railList(m)}</div>
-	<button class="rail-add" type="button" data-act="pick-package"${dis(!idle(m) || Boolean(m.runtime.running))}>${icon("plus")}Установить из файла</button>`;
+	<button class="rail-add" type="button" data-act="go" data-tab="store">${icon("plus")}Найти игры в магазине</button>`;
 }
 
 export function railList(m: Model) {
@@ -94,10 +96,10 @@ export function railList(m: Model) {
 
 export function statusbar(m: Model) {
 	const download = m.update.busy ? m.update.status || "Загрузка…" : m.update.pending ? `Доступно обновление ${m.update.pending}` : "Нет активных загрузок";
-	return `<button class="bar-button" type="button" data-act="pick-package"${dis(!idle(m) || Boolean(m.runtime.running))}>${icon("plus")}Добавить игру</button>
+	return `<button class="bar-button" type="button" data-act="go" data-tab="store">${icon("plus")}Добавить игру</button>
 	<button class="bar-button center${m.update.busy ? " working" : ""}" type="button" data-act="go" data-tab="downloads">${icon(m.update.busy ? "circle-notch" : "download-simple", m.update.busy ? "spin" : "")}<span>Загрузки</span><small>${esc(download)}</small></button>
 	<span class="bar-note">${m.busy ? `${icon("circle-notch", "spin")}Выполняется…` : ""}</span>
-	<button class="bar-button friends" type="button" data-act="panel"${attr("aria-pressed", ui.panel)}>${icon("users-three-fill")}<span>Друзья и сквад</span><small>${social.status === "ok" ? `${onlineCount()} в сети` : m.account.id ? "" : "Войти"}</small></button>`;
+	<button class="bar-button friends" type="button" data-act="panel"${attr("aria-pressed", ui.panel)}>${icon("users-three-fill")}<span>Друзья и клан</span><small>${social.status === "ok" ? `${onlineCount()} в сети` : m.account.id ? "" : "Войти"}</small></button>`;
 }
 
 // ---------- Store ----------
@@ -164,7 +166,7 @@ function storeGame(m: Model, id: string) {
 	let primary: string;
 	if (selected && r.installed) primary = `<button class="pill lime large" type="button" data-act="go" data-tab="library">${icon("play")}Открыть в библиотеке</button>`;
 	else if (playable && selected) primary = `<button class="pill lime large" type="button" data-act="go" data-tab="library">${icon("download-simple")}Установить в библиотеке</button>`;
-	else if (playable) primary = `<button class="pill lime large" type="button" data-act="select" data-id="${esc(g.id)}"${dis(!idle(m) || Boolean(r.running))}>${icon("books")}Добавить в библиотеку Host</button>`;
+	else if (playable) primary = `<button class="pill lime large" type="button" data-act="select" data-id="${esc(g.id)}"${dis(!idle(m) || Boolean(r.running))}>${icon("books")}Добавить в библиотеку</button>`;
 	else primary = `<button class="pill large" type="button" disabled>${icon("clock")}Скоро в Showbase</button>`;
 	const account =
 		m.account.id && g.free && g.status === "available" && !inAccount
@@ -191,7 +193,7 @@ function storeGame(m: Model, id: string) {
 		</div>
 	</section>
 	<div class="game-columns"><section class="page-card"><h2>Об игре</h2><p class="prose">${esc(g.description ?? "")}</p></section>
-	<section class="page-card how"><h2>Как провести игру</h2><ol class="steps"><li><b>Установите</b> модуль в библиотеке Host.</li><li><b>Создайте лобби</b> и откройте экран ведущего.</li><li><b>Отправьте ссылку</b> — игроки входят с телефона без установки.</li></ol></section></div>`;
+	<section class="page-card how"><h2>Как провести игру</h2><ol class="steps"><li><b>Установите</b> игру в библиотеке.</li><li><b>Создайте лобби</b> и откройте экран ведущего.</li><li><b>Отправьте ссылку</b> в чат — игроки входят через Twitch с телефона, ничего не устанавливая.</li></ol></section></div>`;
 }
 
 // ---------- Library ----------
@@ -224,6 +226,13 @@ function startButton(m: Model) {
 		<button class="pill" type="button" data-act="start" data-where="local"${dis(!ready)}>Только на этом компьютере</button>`;
 }
 
+// The game always runs here; the note only says how players reach it.
+const onlineNote = (mode: string | undefined) =>
+	mode === "direct-only"
+		? "Игроки подключаются напрямую к этому компьютеру. Сайт Showbase только помогает им найти лобби."
+		: mode === "prefer-direct"
+			? "Игроки подключаются напрямую к этому компьютеру, а если не выйдет — через сервер Showbase."
+			: "Игроки подключаются через сервер Showbase, адрес этого компьютера от них скрыт.";
 const modeLabel = (mode: string | undefined) =>
 	mode === "direct-only" ? "Напрямую к этому компьютеру" : mode === "prefer-direct" ? "Напрямую, резерв через сервер" : "Через сервер Showbase";
 
@@ -243,7 +252,6 @@ function library(m: Model) {
 	const id = r.gameId ?? "";
 	const g = listing(m, id);
 	const players = r.participants?.length ?? 0;
-	const lobbyState = r.running ? `Идёт · ${players} ${plural(players, "участник", "участника", "участников")}` : "Не создано";
 	const friends = social.data?.friends.filter((f) => f.status === "online").slice(0, 5) ?? [];
 	return `<section class="game-hero" data-tone="${tone(id)}">
 		<div class="hero-art"><img src="${sticker(id)}" alt=""></div>
@@ -253,15 +261,13 @@ function library(m: Model) {
 		<div class="play-main">${primaryAction(m)}</div>
 		<dl class="play-stats">
 			<div><dt>Установка</dt><dd>${r.installed ? `Установлено${r.version ? ` · v${esc(r.version)}` : ""}` : "Не установлено"}</dd></div>
-			<div><dt>Лобби</dt><dd>${esc(lobbyState)}</dd></div>
-			<div><dt>Подключение</dt><dd>${r.running ? (r.publicPilot ? "Игроки из интернета" : "Только этот компьютер") : internetReady(m) ? "Игроки из интернета" : "Нужен вход через Twitch"}</dd></div>
 			${size(r.bytes ?? g?.bytes) ? `<div><dt>Размер</dt><dd>${size(r.bytes ?? g?.bytes)}</dd></div>` : ""}
 		</dl>
 		<details class="menu"><summary class="round" aria-label="Действия с игрой">${icon("dots-three")}</summary><div class="menu-list">
 			<button type="button" data-act="go" data-tab="store" data-sub="game:${esc(id)}">${icon("compass")}Страница в магазине</button>
-			${r.installed ? `<button type="button" data-act="broker" data-cmd="install"${dis(!idle(m) || Boolean(r.running) || id === "lotomal")}>${icon("check")}Проверить пакет</button>` : ""}
-			${id === "lotomal" ? `<button type="button" data-act="releases">${icon("arrow-up-right")}Выпуски модуля</button>` : ""}
-			${r.installed ? `<button type="button" class="danger" data-act="remove"${dis(!idle(m) || Boolean(r.running))}>${icon("x")}Удалить модуль</button>` : ""}
+			${r.installed ? `<button type="button" data-act="broker" data-cmd="install"${dis(!idle(m) || Boolean(r.running) || id === "lotomal")}>${icon("check")}Проверить файлы игры</button>` : ""}
+			${id === "lotomal" ? `<button type="button" data-act="releases">${icon("arrow-up-right")}История версий</button>` : ""}
+			${r.installed ? `<button type="button" class="danger" data-act="remove"${dis(!idle(m) || Boolean(r.running))}>${icon("x")}Удалить игру</button>` : ""}
 			<button type="button" data-act="go" data-tab="settings">${icon("gear")}Настройки комнат</button>
 		</div></details>
 	</section>
@@ -275,7 +281,7 @@ function library(m: Model) {
 					: ""
 			}
 			<section class="page-card"><h2>Об игре</h2><p class="prose">${esc(r.summary || g?.description || "")}</p></section>
-			<section class="page-card how"><h2>Как провести раунд</h2><ol class="steps"><li><b>Создайте лобби.</b> Host запустит комнату на этом компьютере.</li><li><b>Откройте экран ведущего</b> и выведите сцену OBS на стрим.</li><li><b>Позовите игроков</b> ссылкой или кодом — они играют с телефона.</li></ol></section>
+			<section class="page-card how"><h2>Как провести раунд</h2><ol class="steps"><li><b>Создайте лобби.</b> Игра запустится прямо на этом компьютере.</li><li><b>Добавьте сцену OBS</b> на стрим: до начала она покажет код лобби и кто уже зашёл.</li><li><b>Позовите игроков</b> ссылкой или кодом — они входят через Twitch и играют с телефона.</li><li><b>Тяните бочонки</b> на экране ведущего. Кто первым закроет карточку, тот и молодец.</li></ol></section>
 		</div>
 		<div class="stack">
 			<section class="page-card side"><header class="card-head"><h2>Друзья в сети</h2><span class="count">${onlineCount()}</span></header>
@@ -335,17 +341,17 @@ function myLobby(m: Model) {
 	const squadCall =
 		social.status === "ok" && social.data?.squad
 			? isLeader()
-				? `<section class="page-card squad-call"><header class="card-head"><h2>${icon("users-three-fill")}Сквад «${esc(social.data.squad.name)}»</h2></header>
+				? `<section class="page-card squad-call"><header class="card-head"><h2>${icon("users-three-fill")}Клан «${esc(social.data.squad.name)}»</h2></header>
 				${
 					social.data.squad.lobby?.code === code
-						? `<p>Сквад видит это лобби и кнопку «Войти».</p><button class="pill small" type="button" data-act="social:clear-lobby">Снять приглашение</button>`
-						: `<p>Отправьте участникам сквада код и кнопку входа.</p><button class="pill violet" type="button" data-act="call-squad"${dis(!r.guestOpen || !code || social.busy)}>${icon("users-three")}Позвать сквад</button>${r.guestOpen ? "" : `<small class="quiet">Нужен вход по коду: включите его в настройках перед созданием лобби.</small>`}`
+						? `<p>Клан видит это лобби и кнопку «Войти».</p><button class="pill small" type="button" data-act="social:clear-lobby">Снять приглашение</button>`
+						: `<p>Отправьте участникам клана код и кнопку входа.</p><button class="pill violet" type="button" data-act="call-squad"${dis(!r.guestOpen || !code || social.busy)}>${icon("users-three")}Позвать клан</button>${r.guestOpen ? "" : `<small class="quiet">Нужен вход по коду: включите его в настройках перед созданием лобби.</small>`}`
 				}</section>`
 				: ""
 			: "";
 	const pilot = r.publicPilot
 		? `<section class="page-card"><header class="card-head"><h2>Доступ из интернета</h2><span class="status-chip ${r.online ? "ok" : "wait"}"><i></i>${r.online ? "На связи" : "Подключаемся"}</span></header>
-			<p>${r.online ? "Игроки входят по ссылке с любого интернета через защищённый сервер Showbase. Адрес этого компьютера скрыт." : m.account.id ? "Регистрируем комнату в аккаунте и подключаемся к серверу Showbase…" : "Войдите через Twitch, чтобы открыть комнату для интернета."}</p>
+			<p>${r.online ? onlineNote(r.mode) : m.account.id ? "Сообщаем сайту Showbase, где искать ваше лобби…" : "Войдите через Twitch, чтобы открыть лобби для интернета."}</p>
 			${r.online || m.account.id ? "" : `<div class="button-row"><button class="pill twitch" type="button" data-act="login">${icon("twitch-logo")}Войти через Twitch</button></div>`}</section>`
 		: `<section class="page-card"><header class="card-head"><h2>Только этот компьютер</h2></header><p>Игроки из интернета не смогут зайти. Остановите лобби, войдите через Twitch и создайте новое.</p></section>`;
 	const password =
@@ -355,7 +361,7 @@ function myLobby(m: Model) {
 	return `<section class="lobby-hero" data-tone="${tone(id)}">
 		<div class="lobby-hero-art"><img src="${sticker(id)}" alt=""></div>
 		<div class="lobby-hero-text"><span class="eyebrow dark">Лобби</span><h1>${esc(r.gameTitle ?? "")}</h1>
-			<div class="chip-row"><span class="status-chip live"><i></i>Идёт</span><span class="status-chip">${r.publicPilot ? (r.online ? "Relay на связи" : "Relay недоступен") : "Только этот компьютер"}</span><span class="status-chip">${r.guestOpen ? "Вход по коду" : "По приглашениям"}</span></div>
+			<div class="chip-row"><span class="status-chip live"><i></i>Идёт</span><span class="status-chip">${r.publicPilot ? (r.online ? "Открыто для игроков" : "Нет связи с сайтом") : "Только этот компьютер"}</span><span class="status-chip">${r.guestOpen ? "Вход по коду" : "По приглашениям"}</span></div>
 		</div>
 		${codeBlock}
 	</section>
@@ -389,7 +395,7 @@ function myLobby(m: Model) {
 				}
 			</section>
 			${squadCall}
-			<section class="page-card danger-card"><header class="card-head"><h2>Завершение</h2></header><p>Игра сохраняется на компьютере, лобби можно продолжить позже.</p>
+			<section class="page-card danger-card"><header class="card-head"><h2>Завершение</h2></header><p>Игроки отключатся, а следующее лобби начнётся с чистого листа.</p>
 				<button class="pill danger" type="button" data-act="stop"${dis(!idle(m))}>${icon("x")}Остановить лобби</button></section>
 		</div>
 	</div>`;
@@ -457,10 +463,10 @@ function streams(m: Model) {
 function community(m: Model, sub: string) {
 	const tab = sub === "squad" || sub === "streams" ? sub : "friends";
 	const count = pendingCount();
-	return `<div class="page-head"><div><span class="eyebrow">Сообщество</span><h1>${tab === "streams" ? "Эфиры" : tab === "squad" ? "Сквад" : "Друзья"}</h1></div>
+	return `<div class="page-head"><div><span class="eyebrow">Сообщество</span><h1>${tab === "streams" ? "Эфиры" : tab === "squad" ? "Клан" : "Друзья"}</h1></div>
 	<div class="subtabs" role="tablist" aria-label="Сообщество">
 		<button type="button" role="tab" data-act="go" data-tab="community" data-sub="friends"${attr("aria-selected", tab === "friends")}>Друзья${count ? ` <b class="count hot">${count}</b>` : ""}</button>
-		<button type="button" role="tab" data-act="go" data-tab="community" data-sub="squad"${attr("aria-selected", tab === "squad")}>Сквад</button>
+		<button type="button" role="tab" data-act="go" data-tab="community" data-sub="squad"${attr("aria-selected", tab === "squad")}>Клан</button>
 		<button type="button" role="tab" data-act="go" data-tab="community" data-sub="streams"${attr("aria-selected", tab === "streams")}>Эфиры</button>
 	</div></div>
 	${tab === "streams" ? streams(m) : tab === "squad" ? squadPage() : friendsPage()}`;
@@ -474,18 +480,20 @@ function profile(m: Model) {
 		return `<section class="login-hero">
 		<div class="login-stickers" aria-hidden="true"><img src="identity/stickers/lotomal.webp" alt=""><img src="identity/stickers/wheel.svg" alt=""><img src="identity/stickers/counter.svg" alt=""></div>
 		<div class="login-text"><span class="eyebrow dark">Аккаунт Showbase</span><h1>Войдите через Twitch</h1>
-			<p>Локальные комнаты работают без входа. Аккаунт нужен для друзей, сквадов, библиотеки аккаунта и показа вашего эфира в каталоге.</p>
+			<p>Локальные комнаты работают без входа. Аккаунт нужен для друзей, кланов, библиотеки аккаунта и показа вашего эфира в каталоге.</p>
 			${
 				a.signingIn
 					? `<div class="button-row"><span class="status-chip wait">${icon("circle-notch", "spin")}Подтвердите вход в браузере</span><button class="pill ink" type="button" data-act="cancel-login">Отменить вход</button></div>`
 					: `<button class="pill twitch large" type="button" data-act="login">${icon("twitch-logo")}Войти через Twitch</button>`
 			}
-			<ul class="perks"><li>${icon("users-three-fill")}Друзья по коду и сквады до 8 человек</li><li>${icon("game-controller-fill")}Приглашение сквада в лобби одной кнопкой</li><li>${icon("broadcast-fill")}Ваш эфир в каталоге Showbase по желанию</li></ul>
+			<ul class="perks"><li>${icon("users-three-fill")}Друзья по коду и кланы до 200 человек</li><li>${icon("game-controller-fill")}Весь клан в лобби одной кнопкой</li><li>${icon("broadcast-fill")}Ваш эфир в каталоге, пока открыто ваше лобби</li></ul>
 		</div></section>`;
 	const titles = a.library.map((id) => gameTitle(m, id));
-	return `<section class="profile-hero">
-		${avatar(a.name, a.avatar, a.id, "xl")}
-		<div><span class="eyebrow dark">Профиль</span><h1>${esc(a.name)}</h1>
+	const look = profileLook(m);
+	const shown = look.avatar === "twitch" ? (presetAvatar(a.avatar) ? "" : a.avatar) : (profileAvatars[look.avatar] ?? "");
+	return `<section class="profile-hero" data-bg="${esc(look.background)}" data-accent="${esc(look.accent)}">
+		${avatar(look.name || a.name, shown, a.id, "xl")}
+		<div><span class="eyebrow dark">Профиль</span><h1>${esc(look.name || a.name)}</h1>${look.bio ? `<p class="bio">${esc(look.bio)}</p>` : ""}
 			<div class="chip-row">${a.twitch ? `<span class="meta-chip">${icon("twitch-logo")}Twitch подключён</span>` : ""}${social.data ? `<button class="meta-chip" type="button" data-act="social:copy-code">${icon("copy")}Код друга ${esc(social.data.me.friendCode.slice(0, 4))}-${esc(social.data.me.friendCode.slice(4))}</button>` : ""}</div>
 		</div>
 		<div class="button-row">${a.cloud ? `<button class="pill" type="button" data-act="site" data-path="/#profile">${icon("arrow-up-right")}Профиль на сайте</button>` : ""}<button class="pill" type="button" data-act="logout"${dis(a.signingOut)}>${a.signingOut ? "Выходим…" : "Выйти"}</button></div>
@@ -494,11 +502,46 @@ function profile(m: Model) {
 		<div class="stack">
 			<section class="page-card"><h2>Библиотека аккаунта</h2>${titles.length ? `<ul class="owned-list">${a.library.map((id) => `<li data-tone="${tone(id)}"><span class="rail-thumb"><img src="${sticker(id)}" alt=""></span>${esc(gameTitle(m, id))}</li>`).join("")}</ul>` : `<p class="quiet">Пока пусто. Бесплатные игры добавляются со страницы магазина.</p>`}</section>
 			${statsSection()}
-			${a.twitch ? `<section class="page-card">${switchControl("Показывать канал в эфирах Showbase", a.discovery, "discovery", false, "Ваш эфир появится в каталоге, пока открыто публичное лобби.")}</section>` : ""}
 		</div>
-		<div class="stack"><section class="page-card side"><header class="card-head"><h2>Друзья</h2><button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button></header>
+		<div class="stack">${profileEditor(m, look)}<section class="page-card side"><header class="card-head"><h2>Друзья</h2><button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button></header>
 			<p class="quiet">${social.status === "ok" ? `${social.data?.friends.length ?? 0} ${plural(social.data?.friends.length ?? 0, "друг", "друга", "друзей")} · ${onlineCount()} в сети` : esc(social.message || "Список друзей загружается.")}</p></section></div>
 	</div>`;
+}
+
+type Look = { name: string; bio: string; avatar: string; background: string; accent: string };
+function profileLook(m: Model): Look {
+	const s = m.account.style ?? {};
+	return (
+		ui.profileDraft ?? {
+			name: m.account.name,
+			bio: s.bio ?? "",
+			avatar: s.avatar ?? "twitch",
+			background: s.background ?? "violet",
+			accent: s.accent ?? "lime",
+		}
+	);
+}
+// Presets only, like Steam's profile themes: nothing a player shows needs moderation.
+function profileEditor(m: Model, look: Look) {
+	const a = m.account;
+	const twitchPicture = presetAvatar(a.avatar) ? "" : a.avatar;
+	const pick = (field: string, value: string, label: string, face: string) =>
+		`<label class="pick" title="${esc(label)}"><input type="radio" name="${field}" value="${esc(value)}"${look[field as keyof Look] === value ? " checked" : ""}><span>${face}</span><b class="sr-only">${esc(label)}</b></label>`;
+	const avatars = [
+		...(a.twitch ? [pick("avatar", "twitch", "Аватар Twitch", avatar(a.name, twitchPicture, a.id))] : []),
+		...Object.entries(profileAvatars).map(([id, emoji]) => pick("avatar", id, emoji, `<span class="emoji">${emoji}</span>`)),
+	].join("");
+	const backgrounds = profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`)).join("");
+	const accents = profileAccents.map(([id, label]) => pick("accent", id, label, `<i class="swatch accent" data-accent="${id}"></i>`)).join("");
+	return `<form class="page-card profile-style" data-form="profile">
+		<header class="card-head"><h2>Оформление профиля</h2>${ui.profileDraft ? `<span class="status-chip wait">Не сохранено</span>` : ""}</header>
+		<label class="field dark"><span>Ник</span><input name="name" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(look.name)}" data-key="profile-name"></label>
+		<label class="field dark"><span>О себе</span><input name="bio" maxlength="140" autocomplete="off" placeholder="Например: закрываю карточку быстрее, чем ведущий тянет бочонок" value="${esc(look.bio)}" data-key="profile-bio"></label>
+		<fieldset class="picks avatars"><legend>Аватар</legend>${avatars}</fieldset>
+		<fieldset class="picks"><legend>Фон</legend>${backgrounds}</fieldset>
+		<fieldset class="picks"><legend>Цвет рамки</legend>${accents}</fieldset>
+		<div class="button-row"><button class="pill lime" type="submit">Сохранить</button>${ui.profileDraft ? `<button class="pill" type="button" data-act="profile-reset">Отменить</button>` : ""}</div>
+	</form>`;
 }
 
 // ---------- Settings and downloads ----------
@@ -525,10 +568,11 @@ function settings(m: Model) {
 			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}
 		</section>
 		<section class="page-card"><h2>Хранилище</h2><p class="quiet">Комнаты и игровые пакеты хранятся на этом компьютере.</p>${r.data ? `<code class="path">${esc(r.data)}</code>` : ""}
-			<div class="button-row"><button class="pill" type="button" data-act="pick-storage"${dis(!ready)}>${icon("tray")}Выбрать папку</button><button class="pill" type="button" data-act="export-results"${dis(!ready)}>${icon("download-simple")}Экспорт результатов Lotomal</button></div></section>
-		<section class="page-card"><h2>Система</h2>${switchControl("Открывать Host при входе в Windows", m.autostart.enabled, "autostart", !m.autostart.available, m.autostart.available ? "При сворачивании Host остаётся в системном трее." : "Недоступно в тестовой сборке.")}
-			<p class="quiet build">Сборка: ${esc(m.host.build)}</p></section>
-		<section class="page-card wide"><h2>События Host</h2>${m.events.length ? `<ol class="events">${[...m.events].reverse().map((e) => `<li>${esc(e)}</li>`).join("")}</ol>` : `<p class="quiet">Событий пока нет.</p>`}</section>
+			<div class="button-row"><button class="pill" type="button" data-act="pick-storage"${dis(!ready)}>${icon("tray")}Выбрать папку</button><button class="pill" type="button" data-act="export-results"${dis(!ready)}>${icon("download-simple")}Экспорт результатов Lotomal</button></div>
+			<p class="quiet">Игры ставятся из магазина. Разработчики могут установить свою сборку из файла.</p>
+			<div class="button-row"><button class="pill" type="button" data-act="pick-package"${dis(!ready)}>${icon("plus")}Установить игру из файла</button></div></section>
+		<section class="page-card"><h2>Система</h2>${switchControl("Открывать Showbase при входе в Windows", m.autostart.enabled, "autostart", !m.autostart.available, m.autostart.available ? "Showbase будет ждать в трее, пока вы не позовёте." : "Недоступно в тестовой сборке.")}</section>
+		<details class="page-card wide support"><summary>Для поддержки</summary><p class="quiet build">Сборка: ${esc(m.host.build)}</p>${m.events.length ? `<ol class="events">${[...m.events].reverse().map((e) => `<li>${esc(e)}</li>`).join("")}</ol>` : `<p class="quiet">Событий пока нет.</p>`}</details>
 	</div>`;
 }
 
@@ -548,12 +592,17 @@ function downloads(m: Model) {
 							: `<button class="pill" type="button" data-act="update-check"${dis(blocked)}>${icon("arrow-up-right")}Проверить обновления</button>`
 			}
 			${r.running ? `<p class="quiet">Завершите лобби, чтобы установить обновление.</p>` : ""}</div></section>
-		<section class="page-card"><h2>Игровые модули</h2>${(r.games ?? [])
+		<section class="page-card"><h2>Игры</h2>${(r.games ?? [])
 			.map(
 				(g) => `<div class="module-row" data-tone="${tone(g.id)}"><span class="rail-thumb"><img src="${sticker(g.id)}" alt=""></span><span><b>${esc(g.title)}</b><small>${g.id === r.gameId ? (r.installed ? `Установлено · v${esc(r.version ?? "")}` : "Не установлено") : "Выберите в библиотеке, чтобы проверить"}</small></span></div>`,
 			)
 			.join("")}</section>
 	</div>`;
+}
+
+// While the Host installs a new version by itself, the whole window shows it.
+export function updatingScreen(m: Model) {
+	return `<div class="updating-card"><img src="brand.webp" alt="" width="64" height="64"><h2>Обновляем Showbase</h2><p>${esc(m.update.status || "Загружаем новую версию…")}</p><span class="updating-bar" aria-hidden="true"></span><small>Подкручиваем барабан и протираем бочонки. Showbase откроется сам через несколько секунд.</small></div>`;
 }
 
 export function view(m: Model, route: Route) {

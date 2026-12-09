@@ -41,6 +41,9 @@ export async function statsDatabaseScenario({
 	sql(
 		await readFile(new URL("../../apps/platform/stats.sql", import.meta.url), "utf8"),
 	);
+	sql(
+		await readFile(new URL("../../apps/platform/stats-games.sql", import.meta.url), "utf8"),
+	);
 	sql("notify pgrst, 'reload schema'");
 	let empty;
 	for (let i = 0; !empty; i++) {
@@ -53,8 +56,6 @@ export async function statsDatabaseScenario({
 	}
 	assert.deepEqual(empty.total, { games: 0, wins: 0, seconds: 0, bestRank: null });
 	assert.deepEqual(empty.games, []);
-	assert.equal(empty.achievements.length, 6);
-	assert.ok(empty.achievements.every((a) => !a.earned && a.earnedAt === null));
 
 	// Each organizer registers a Host device for their own room.
 	const room = "5A7A0001",
@@ -145,7 +146,7 @@ export async function statsDatabaseScenario({
 	);
 	assert.ok(Math.abs(Date.parse(annaView.games[0].lastPlayed) - Date.now()) < 60000);
 	assert.deepEqual(
-		annaView.achievements.filter((x) => x.earned).map((x) => x.id),
+		annaView.games[0].achievements.filter((x) => x.earned).map((x) => x.id),
 		["first-game", "first-win", "podium"],
 	);
 	assert.deepEqual((await adapter.profileStats(boris.ctx)).total, {
@@ -154,26 +155,40 @@ export async function statsDatabaseScenario({
 		seconds: 300,
 		bestRank: 2,
 	});
-	assert.equal((await adapter.profileStats(host.ctx)).total.games, 0);
+	// The organizer gets a card for the game too: rounds run, the biggest crowd and host achievements.
+	const hostView = await adapter.profileStats(host.ctx);
+	assert.equal(hostView.total.games, 0);
+	assert.deepEqual(
+		hostView.games.map((g) => [g.gameId, g.games, g.hosted > 0, g.bestCrowd]),
+		[["lotomal", 0, true, 2]],
+	);
+	assert.deepEqual(
+		hostView.games[0].achievements.filter((x) => x.earned).map((x) => x.id),
+		["host-first"],
+	);
 
 	// Achievement times are fixed when first earned.
 	sql(
-		`update public.sb_achievements set earned_at='2026-01-01T00:00:00Z' where user_id='${anna.id}'`,
+		`update public.sb_game_achievements set earned_at='2026-01-01T00:00:00Z' where user_id='${anna.id}'`,
 	);
 	for (let i = 0; i < 9; i++)
 		await report(host, `series/${i}`, [{ ticket: a, won: true, rank: 4 }], { seconds: 300 });
 	const series = await adapter.profileStats(anna.ctx);
 	assert.deepEqual(series.total, { games: 10, wins: 10, seconds: 3300, bestRank: 1 });
 	assert.deepEqual(
-		series.achievements.filter((x) => x.earned).map((x) => x.id),
+		series.games[0].achievements.filter((x) => x.earned).map((x) => x.id),
 		["first-game", "first-win", "podium", "regular", "champion"],
 	);
 	assert.equal(
-		series.achievements.find((x) => x.id === "first-game").earnedAt,
+		series.games[0].achievements.find((x) => x.id === "first-game").earnedAt,
 		"2026-01-01T00:00:00.000Z",
 	);
 	await report(host, "series/long", [{ ticket: a }], { seconds: 300 });
-	assert.ok((await adapter.profileStats(anna.ctx)).achievements.every((x) => x.earned));
+	assert.ok(
+		(await adapter.profileStats(anna.ctx)).games[0].achievements
+			.filter((x) => !x.id.startsWith("host-"))
+			.every((x) => x.earned),
+	);
 
 	// A revoked device can no longer report.
 	await adapter.manageDevice({ code: room, device, revoke: true }, host.ctx);
@@ -254,6 +269,9 @@ export async function statsDatabaseScenario({
 		"select * from public.sb_round_players",
 		`insert into public.sb_achievements(user_id,id) values('${anna.id}','champion')`,
 		`select public.sb_stats_award('${anna.id}')`,
+		"select * from public.sb_game_achievements",
+		"select * from public.sb_host_stats",
+		`select public.sb_game_award('${anna.id}','lotomal')`,
 		"select public.sb_stats_entry('{}'::jsonb)",
 	])
 		assert.throws(() => as(anna.id, statement), /permission denied/);

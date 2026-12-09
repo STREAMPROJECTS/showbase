@@ -1,3 +1,4 @@
+import { existingLocalSession } from "./fixtures/local-session.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -278,11 +279,16 @@ test("static HTTPS origin + dedicated WSS relay serve the room page and the orig
 	const lottoOwner=await visit(secondHost.links.local_owner);
 	await lottoOwner.page.getByRole("button",{name:"Начать игру"}).waitFor();
 	const lottoPlayer=await visit(secondHost.links.player);
-	// The site has profile statistics, so a signed-out player is offered Twitch or a guest seat.
+	// The site has profile statistics, so a signed-out player of an internet lobby signs in through Twitch: no guest seat.
 	const twitch=lottoPlayer.page.getByRole("link",{name:"Войти через Twitch"});
 	assert.equal(await twitch.getAttribute("href"),`/api/twitch/start?returnTo=${encodeURIComponent("/lotomal/?room="+secondHost.code)}`);
-	await lottoPlayer.page.getByRole("button",{name:"Играть как гость"}).click();
+	assert.equal(await lottoPlayer.page.getByRole("button",{name:"Играть как гость"}).count(),0);
+	// A signed-in account (seeded as after a Twitch sign-in) joins on its own.
+	const seat=existingLocalSession(join(s.dir,"platform"),origin,"Игрок");
+	await lottoPlayer.page.context().addCookies([{...seat,name:"__Host-"+seat.name,url:origin+"/",secure:true}]);
+	await lottoPlayer.page.reload();
 	await lottoPlayer.page.getByText("Ждём начала игры").waitFor();
+	assert.equal(await lottoPlayer.page.locator(".sb-gate").count(),0);
 	assert.equal(lottoPlayer.wsUrls[0],relayOrigin+"/room");
 	phase("Lotomal player joined");
 	const operator=await visit(secondHost.links.admin);

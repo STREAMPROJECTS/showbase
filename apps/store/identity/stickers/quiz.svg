@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+<defs><pattern id="d" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1.5" fill="#141414" opacity=".32"/></pattern></defs>
+<g fill="#fff3d1" stroke="#fff3d1" stroke-linejoin="round">
+<rect x="26" y="50" width="188" height="148" rx="18" stroke-width="22"/>
+<circle cx="52" cy="206" r="22" stroke-width="14"/>
+<path d="M206 20c2 11 5 14 16 16-11 2-14 5-16 16-2-11-5-14-16-16 11-2 14-5 16-16z" stroke-width="14"/>
+</g>
+<rect x="26" y="50" width="188" height="148" rx="18" fill="#141414"/>
+<g stroke="#141414" stroke-width="3">
+<rect x="36" y="60" width="52" height="40" rx="8" fill="#7a63ff"/><rect x="94" y="60" width="52" height="40" rx="8" fill="#7a63ff"/><rect x="152" y="60" width="52" height="40" rx="8" fill="#7a63ff"/>
+<rect x="36" y="104" width="52" height="40" rx="8" fill="#4fc3ff"/><rect x="94" y="104" width="52" height="40" rx="8" fill="#4fc3ff"/><rect x="152" y="104" width="52" height="40" rx="8" fill="#ff5c93"/>
+<rect x="36" y="148" width="52" height="40" rx="8" fill="#ff7a3d"/><rect x="94" y="148" width="52" height="40" rx="8" fill="#ff7a3d"/><rect x="152" y="148" width="52" height="40" rx="8" fill="#ff7a3d"/>
+</g>
+<rect x="36" y="148" width="168" height="40" fill="url(#d)"/>
+<g font-family="'Arial Black', Arial, sans-serif" font-weight="900" font-size="17" text-anchor="middle" fill="#ffd52e" stroke="#141414" stroke-width="4" paint-order="stroke">
+<text x="62" y="86">100</text><text x="120" y="86">100</text><text x="178" y="86">100</text>
+<text x="62" y="130">200</text><text x="120" y="130">200</text>
+<text x="62" y="174">300</text><text x="120" y="174">300</text><text x="178" y="174">300</text>
+</g>
+<text x="178" y="133" font-family="'Arial Black', Arial, sans-serif" font-weight="900" font-size="26" text-anchor="middle" fill="#fff3d1" stroke="#141414" stroke-width="4" paint-order="stroke">?</text>
+<circle cx="52" cy="206" r="17" fill="#ff4d6d" stroke="#141414" stroke-width="6"/>
+<path d="M43 199a11 11 0 0 1 9-4" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"/>
+<path d="M206 20c2 11 5 14 16 16-11 2-14 5-16 16-2-11-5-14-16-16 11-2 14-5 16-16z" fill="#ffd52e" stroke="#141414" stroke-width="4.5" stroke-linejoin="round"/>
+</svg>

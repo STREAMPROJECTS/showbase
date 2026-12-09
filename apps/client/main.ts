@@ -2,7 +2,7 @@ import { call, embedded, failure, onPush } from "./bridge.js";
 import { esc, icon, type Model } from "./kit.js";
 import { act as socialAct, addFriend, panel, refresh, shareLobby, start } from "./social.js";
 import { loadStats } from "./stats.js";
-import { directory, gameTitle, lobbyList, type Route, railList, rail, statusbar, storeGrid, topActions, ui, view } from "./views.js";
+import { directory, gameTitle, lobbyList, type Route, railList, rail, statusbar, storeGrid, topActions, ui, updatingScreen, view } from "./views.js";
 
 const root = document.getElementById("app") as HTMLElement;
 const regions = {
@@ -69,14 +69,27 @@ function confirmAction(options: { title: string; text: string; action: string; d
 	);
 }
 
-function ask(options: { title: string; label: string; action: string; value?: string; max: number; password?: boolean }) {
-	return dialog<string | null>(
+// Hints show as the field's placeholder; «Другое» shows the next one, and an empty field takes the hint shown.
+function ask(options: { title: string; label: string; action: string; value?: string; max: number; password?: boolean; hints?: readonly string[] }) {
+	const hints = options.hints ?? [];
+	let shown = 0;
+	const answer = dialog<string | null>(
 		`<form class="modal-card"><h2>${esc(options.title)}</h2>
-		<label class="field"><span>${esc(options.label)}</span><input name="value" maxlength="${options.max}" autocomplete="off" spellcheck="false" type="${options.password ? "password" : "text"}" value="${esc(options.value ?? "")}"></label>
+		<label class="field"><span>${esc(options.label)}</span><input name="value" maxlength="${options.max}" autocomplete="off" spellcheck="false" type="${options.password ? "password" : "text"}" value="${esc(options.value ?? "")}"${hints[0] ? ` placeholder="${esc(hints[0])}"` : ""}></label>
+		${hints.length > 1 ? `<button class="text-button hint-next" type="button" data-next>${icon("arrow-clockwise")}Другое название</button>` : ""}
 		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill lime" type="submit">${esc(options.action)}</button></div></form>`,
-		(form) => (form.elements.namedItem("value") as HTMLInputElement).value,
+		(form) => (form.elements.namedItem("value") as HTMLInputElement).value.trim() || hints[shown] || "",
 		null,
 	);
+	modal.querySelector("[data-next]")?.addEventListener("click", () => {
+		shown = (shown + 1) % hints.length;
+		const input = modal.querySelector("input");
+		if (input) {
+			input.placeholder = hints[shown] ?? "";
+			input.focus();
+		}
+	});
+	return answer;
 }
 
 // An internet lobby asks once how players reach this computer. Direct keeps the game between the players
@@ -127,6 +140,11 @@ function render() {
 	regions.view.innerHTML = view(model, route);
 	regions.social.innerHTML = showPanel ? panel(model) : "";
 	regions.status.innerHTML = statusbar(model);
+	const updating = document.getElementById("updating");
+	if (updating) {
+		updating.hidden = !model.update.installing;
+		if (model.update.installing) updating.innerHTML = updatingScreen(model);
+	}
 	if (key === lastRouteKey) regions.view.scrollTop = scroll;
 	else {
 		regions.view.scrollTop = 0;
@@ -250,6 +268,10 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		navigate({ tab: "lobby", sub: "mine" });
 	},
 	"stats-refresh": () => loadStats(model?.account.id ?? "", render, true),
+	"profile-reset": () => {
+		ui.profileDraft = null;
+		render();
+	},
 	stop: async () => {
 		if (await confirmAction({ title: "Остановить лобби?", text: "Игроки отключатся, лобби закроется. Результаты сыгранных раундов уже записаны в профили игроков.", action: "Остановить", danger: true }))
 			await broker("stop");
@@ -357,11 +379,50 @@ document.addEventListener("input", (event) => {
 	if (key === "lobbySearch") (document.getElementById("lobby-list") as HTMLElement).innerHTML = lobbyList(model);
 });
 
+// The profile form keeps its draft across re-renders; picking a preset previews it at once.
+function profileDraft(form: HTMLFormElement) {
+	const data = new FormData(form);
+	const value = (key: string) => String(data.get(key) ?? "");
+	return { name: value("name"), bio: value("bio"), avatar: value("avatar"), background: value("background"), accent: value("accent") };
+}
+document.addEventListener("input", (event) => {
+	const form = (event.target as HTMLElement).closest<HTMLFormElement>('form[data-form="profile"]');
+	if (!form) return;
+	const first = !ui.profileDraft;
+	ui.profileDraft = profileDraft(form);
+	if (first || (event.target as HTMLInputElement).type === "radio") render();
+});
+
+async function saveProfile(form: HTMLFormElement) {
+	const draft = profileDraft(form);
+	if (!draft.name.trim()) {
+		toast("Ник не может быть пустым.", "error");
+		return;
+	}
+	try {
+		const result = await call<{ status: number; body: unknown }>("platform", { method: "POST", path: "/api/profile", body: { ...draft, name: draft.name.trim(), bio: draft.bio.trim() } });
+		if (result.status !== 200) {
+			const body = result.body as { error?: unknown } | null;
+			toast(typeof body?.error === "string" ? body.error : "Не удалось сохранить профиль.", "error");
+			return;
+		}
+		ui.profileDraft = null;
+		toast("Профиль обновлён. Красота!", "ok");
+		render();
+	} catch (error) {
+		toast(failure(error), "error");
+	}
+}
+
 document.addEventListener("submit", async (event) => {
 	const form = event.target as HTMLFormElement;
 	const kind = form.dataset.form;
 	if (!kind) return;
 	event.preventDefault();
+	if (kind === "profile") {
+		await saveProfile(form);
+		return;
+	}
 	const field = form.elements.namedItem("code") as HTMLInputElement | null;
 	const value = field?.value ?? "";
 	if (kind === "add-friend") {

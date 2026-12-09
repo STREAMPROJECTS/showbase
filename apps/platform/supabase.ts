@@ -11,6 +11,9 @@ import {
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
+	type ProfileEdit,
+	picture,
+	profileAvatars,
 	type RoundResults,
 	type SocialSnapshot,
 	type SquadAction,
@@ -18,6 +21,7 @@ import {
 	socialLimits,
 	statsError,
 	statsLimits,
+	storedStyle,
 } from "./contracts.js";
 
 const authUser = z.object({
@@ -63,7 +67,8 @@ const pair = z.object({
 	refresh_token: z.string().min(1),
 });
 // social.sql builds the snapshot; this projection drops any extra column and
-// keeps only approved Twitch CDN avatars.
+// keeps only approved Twitch CDN avatars or a preset profile emoji (profile-style.sql).
+const presetPictures = new Set<string>(Object.values(profileAvatars).filter(Boolean));
 const socialPerson = {
 	id: z.uuid(),
 	name: z.string().max(100),
@@ -71,7 +76,7 @@ const socialPerson = {
 		.string()
 		.max(1000)
 		.nullable()
-		.transform((raw) => (raw ? twitchImage(raw) : "") || null),
+		.transform((raw) => (raw ? (presetPictures.has(raw) ? raw : twitchImage(raw)) : "") || null),
 };
 const epochMs = z.number().int().nonnegative();
 const presence = z.enum(["online", "offline"]);
@@ -124,7 +129,7 @@ function socialFailure(status: number, body: unknown) {
 	if (status === 404)
 		return new PlatformError(
 			503,
-			"Друзья и сквады появятся после обновления сервера.",
+			"Друзья и кланы появятся после обновления сервера.",
 		);
 	const failure = raised.safeParse(body);
 	if (status === 400 && failure.success && isSocialFailure(failure.data.message))
@@ -142,13 +147,21 @@ const statsView = z.object({
 				wins: z.number().int().nonnegative(),
 				seconds: z.number().int().nonnegative(),
 				bestRank: z.number().int().min(1).max(1000).nullable(),
+				hosted: z.number().int().nonnegative(),
+				bestCrowd: z.number().int().nonnegative(),
 				lastPlayed: epochMs,
 			}),
 		)
 		.max(200),
 	achievements: z
-		.array(z.object({ id: z.string().max(40), earnedAt: epochMs }))
-		.max(50),
+		.array(
+			z.object({
+				gameId: z.string().regex(/^[a-z0-9.-]{1,80}$/),
+				id: z.string().max(40),
+				earnedAt: epochMs,
+			}),
+		)
+		.max(2000),
 });
 // Until the owner applies stats.sql, PostgREST answers 404 (PGRST202).
 function statsFailure(status: number, body: unknown) {
@@ -337,10 +350,14 @@ export class SupabasePlatform implements PlatformStore {
 			])
 			.parse(profile);
 		const identity = twitchProfile(user, row.name);
+		// Before profile-style.sql the columns are absent and the defaults apply.
+		const style = storedStyle.parse(z.tuple([z.record(z.string(), z.unknown())]).parse(profile)[0]);
 		return {
 			user: {
 				id: user.id,
 				name: row.name,
+				style,
+				picture: picture(style, identity?.avatar),
 				...(!identity && user.email ? { email: user.email } : {}),
 				twitchLinked: !!identity,
 				...(identity ? { twitch: identity } : {}),
@@ -540,13 +557,20 @@ export class SupabasePlatform implements PlatformStore {
 				);
 		}
 	}
-	async rename(name: string, ctx: Context) {
+	async editProfile(changes: ProfileEdit, ctx: Context) {
 		const user = await this.requireUser(ctx);
+		const styled = Object.keys(changes).some((key) => key !== "name");
 		await this.call(
 			`/rest/v1/sb_profiles?id=eq.${user.id}`,
 			"PATCH",
-			{ name },
+			changes,
 			ctx.tokens.access,
+			undefined,
+			// Until the owner applies profile-style.sql, PostgREST does not know the new columns.
+			(status) =>
+				styled && status === 400
+					? new PlatformError(503, "Оформление профиля появится после обновления сервера.")
+					: undefined,
 		);
 		return this.session(ctx);
 	}
@@ -650,17 +674,17 @@ export class SupabasePlatform implements PlatformStore {
 		const [ticket, profile] = await Promise.all([
 			this.statsRpc("sb_issue_ticket", { p_room: room }, ctx),
 			this.call(
-				`/rest/v1/sb_profiles?select=name&id=eq.${user.id}`,
+				`/rest/v1/sb_profiles?select=*&id=eq.${user.id}`,
 				"GET",
 				undefined,
 				ctx.tokens.access,
 			),
 		]);
-		const [row] = z.tuple([z.object({ name: z.string().max(40) })]).parse(profile);
+		const [row] = z.tuple([z.object({ name: z.string().max(40) }).passthrough()]).parse(profile);
 		return {
 			ticket: z.uuid().parse(ticket),
 			name: row.name,
-			avatar: twitchProfile(user, row.name)?.avatar || null,
+			avatar: picture(storedStyle.parse(row), twitchProfile(user, row.name)?.avatar),
 		};
 	}
 	async recordResults(args: RoundResults, ctx: Context) {

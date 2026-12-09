@@ -7,14 +7,31 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test, vi } from "vitest";
 import { achievements } from "../apps/platform/achievements.js";
 import {
+	defaultStyle,
+	profileAccents as platformAccents,
+	profileAvatars as platformAvatars,
+	profileBackgrounds as platformBackgrounds,
 	type ProfileStats,
 	roundResults,
 	statsLimits,
+	type User,
 } from "../apps/platform/contracts.js";
 import { createPlatform } from "../apps/platform/http.js";
 import { SupabasePlatform } from "../apps/platform/supabase.js";
 import { pkceChallenge, TwitchFlow } from "../apps/platform/twitch-flow.js";
-import { playTime, profileStats } from "../apps/store/view.js";
+import {
+	playTime,
+	profileAccents as siteAccents,
+	profileAvatars as siteAvatars,
+	profileBackgrounds as siteBackgrounds,
+	profileStats,
+} from "../apps/store/view.js";
+import {
+	profileAccents as clientAccents,
+	profileAvatars as clientAvatars,
+	profileBackgrounds as clientBackgrounds,
+	presetAvatar,
+} from "../apps/client/kit.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const device = "d".repeat(64);
@@ -281,11 +298,14 @@ test("results count each ticket of a round once and skip unknown, foreign and ex
 			wins: 1,
 			seconds: 600,
 			bestRank: 1,
+			hosted: 0,
+			bestCrowd: 0,
 			lastPlayed: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+			achievements: expect.any(Array),
 		},
 	]);
 	expect(
-		annaStats.achievements.filter((x) => x.earned).map((x) => x.id),
+		annaStats.games[0]?.achievements.filter((x) => x.earned).map((x) => x.id),
 	).toEqual(["first-game", "first-win", "podium"]);
 	expect((await boris.stats()).total).toEqual({
 		games: 1,
@@ -296,10 +316,15 @@ test("results count each ticket of a round once and skip unknown, foreign and ex
 	const untouched = await vera.stats();
 	expect(untouched.total).toEqual({ games: 0, wins: 0, seconds: 0, bestRank: null });
 	expect(untouched.games).toEqual([]);
-	expect(untouched.achievements.map((x) => [x.id, x.earned, x.earnedAt])).toEqual(
-		achievements.map((x) => [x.id, false, null]),
+	// The organizer gets a card for the game: rounds run, the biggest crowd, host achievements.
+	const hosted = await host.stats();
+	expect(hosted.total.games).toBe(0);
+	expect(hosted.games.map((g) => [g.gameId, g.games, g.hosted, g.bestCrowd])).toEqual([
+		["lotomal", 0, 1, 2],
+	]);
+	expect(hosted.games[0]?.achievements.map((x) => [x.id, x.earned])).toEqual(
+		achievements.map((x) => [x.id, x.id === "host-first"]),
 	);
-	expect((await host.stats()).total.games).toBe(0);
 });
 
 test("achievements are granted once, when their threshold is first crossed", async () => {
@@ -314,17 +339,18 @@ test("achievements are granted once, when their threshold is first crossed", asy
 				.body,
 		).toEqual({ recorded: 1 });
 	const before = await anna.stats();
+	const earned = (stats: ProfileStats) => stats.games[0]?.achievements ?? [];
 	const earnedAt = (stats: ProfileStats, id: string) =>
-		stats.achievements.find((x) => x.id === id)?.earnedAt ?? null;
-	expect(before.achievements.filter((x) => x.earned).map((x) => x.id)).toEqual([
+		earned(stats).find((x) => x.id === id)?.earnedAt ?? null;
+	expect(earned(before).filter((x) => x.earned).map((x) => x.id)).toEqual([
 		"first-game",
 		"first-win",
 	]);
-	app.sql("UPDATE achievements SET earned_at=? WHERE user_id=?", 1765000000000, anna.id);
+	app.sql("UPDATE game_achievements SET earned_at=? WHERE user_id=?", 1765000000000, anna.id);
 	await host.results(round(room, "r9", [{ ticket, won: true, rank: 3 }], 300));
 	const after = await anna.stats();
 	expect(after.total).toEqual({ games: 10, wins: 10, seconds: 3000, bestRank: 3 });
-	expect(after.achievements.filter((x) => x.earned).map((x) => x.id)).toEqual([
+	expect(earned(after).filter((x) => x.earned).map((x) => x.id)).toEqual([
 		"first-game",
 		"first-win",
 		"podium",
@@ -338,7 +364,15 @@ test("achievements are granted once, when their threshold is first crossed", asy
 	await host.results(round(room, "r10", [{ ticket, won: false }], 600));
 	const marathon = await anna.stats();
 	expect(marathon.total.seconds).toBe(3600);
-	expect(marathon.achievements.every((x) => x.earned)).toBe(true);
+	expect(
+		earned(marathon).filter((x) => !x.id.startsWith("host-")).every((x) => x.earned),
+	).toBe(true);
+	// Host achievements go to the organizer: ten rounds run with one player each.
+	const host10 = await host.stats();
+	expect(host10.games[0]?.hosted).toBe(11);
+	expect(
+		host10.games[0]?.achievements.filter((x) => x.earned).map((x) => x.id),
+	).toEqual(["host-first", "host-regular"]);
 	expect(earnedAt(marathon, "first-game")).toBe("2025-12-06T05:46:40.000Z");
 });
 
@@ -476,11 +510,16 @@ test("hosted adapter fails closed before stats.sql and maps database failures", 
 					wins: 1,
 					seconds: 4000,
 					bestRank: 2,
+					hosted: 4,
+					bestCrowd: 12,
 					lastPlayed: 1765000000000,
 					private: "dropped",
 				},
 			],
-			achievements: [{ id: "first-game", earnedAt: 1765000000000 }],
+			achievements: [
+				{ gameId: "lotomal", id: "first-game", earnedAt: 1765000000000 },
+				{ gameId: "lotomal", id: "host-crowd", earnedAt: 1765000000000 },
+			],
 		});
 	const view = await store.profileStats(ctx);
 	expect(view.total).toEqual({ games: 3, wins: 1, seconds: 4000, bestRank: 2 });
@@ -491,15 +530,21 @@ test("hosted adapter fails closed before stats.sql and maps database failures", 
 		wins: 1,
 		seconds: 4000,
 		bestRank: 2,
+		hosted: 4,
+		bestCrowd: 12,
 		lastPlayed: "2025-12-06T05:46:40.000Z",
+		achievements: expect.any(Array),
 	});
-	expect(view.achievements.find((x) => x.id === "first-game")).toEqual({
+	expect(view.games[0]?.achievements.find((x) => x.id === "first-game")).toEqual({
 		id: "first-game",
-		title: "Первая игра",
+		title: "Я только посмотреть",
 		description: "Сыграть первый раунд.",
 		earned: true,
 		earnedAt: "2025-12-06T05:46:40.000Z",
 	});
+	expect(
+		view.games[0]?.achievements.filter((x) => x.earned).map((x) => x.id),
+	).toEqual(["first-game", "host-crowd"]);
 	await expect(
 		store.profileStats({ tokens: { access: "" }, setTokens() {} }),
 	).rejects.toMatchObject({ status: 401 });
@@ -627,25 +672,29 @@ test("the profile renders time, rounds, wins, places and locked achievements", (
 				wins: 2,
 				seconds: 11520,
 				bestRank: 2,
+				hosted: 3,
+				bestCrowd: 14,
 				lastPlayed: "2026-12-09T12:00:00.000Z",
+				achievements: achievements.map((a, i) => ({
+					id: a.id,
+					title: a.title,
+					description: a.description,
+					earned: i === 0,
+					earnedAt: i === 0 ? "2026-12-09T12:00:00.000Z" : null,
+				})),
 			},
 		],
-		achievements: achievements.map((a, i) => ({
-			id: a.id,
-			title: a.title,
-			description: a.description,
-			earned: i === 0,
-			earnedAt: i === 0 ? "2026-12-09T12:00:00.000Z" : null,
-		})),
 	});
 	expect(page).toContain("<dd>3 ч 12 мин</dd>");
 	expect(page).toContain("<dd>2-е</dd>");
-	expect(page).toContain("21 раунд · 2 победы · лучшее место 2-е");
+	expect(page).toContain(
+		"21 раунд · 2 победы · лучшее место 2-е · ведущий: 3 раунда, рекорд зала 14",
+	);
 	expect(page).toContain("Лото &lt;b&gt;");
 	expect(page).not.toContain("Лото <b>");
-	expect(page).toContain("Достижения <span>1 из 6</span>");
+	expect(page).toContain("Достижения <span>1 из 10</span>");
 	expect(page).toContain('data-earned="true"');
-	expect(page.match(/data-earned="false"/g)).toHaveLength(5);
+	expect(page.match(/data-earned="false"/g)).toHaveLength(9);
 	expect(page).toContain(
 		'Получено <time datetime="2026-12-09T12:00:00.000Z">9 декабря 2026</time>',
 	);
@@ -653,8 +702,55 @@ test("the profile renders time, rounds, wins, places and locked achievements", (
 	const empty = profileStats({
 		total: { games: 0, wins: 0, seconds: 0, bestRank: null },
 		games: [],
-		achievements: [],
 	});
 	expect(empty).toContain("Сыгранных раундов пока нет");
 	expect(empty).toContain("<dd>—</dd>");
+});
+
+test("profile look: presets are saved per account, checked and carried into play tickets", async () => {
+	const app = await launch();
+	const anna = app.account("Анна");
+	const before = await app.call("session", { cookie: anna.cookie });
+	expect((before.body.user as User).style).toEqual(defaultStyle);
+	const saved = await app.call("profile", {
+		cookie: anna.cookie,
+		data: { name: "Анна Лото", bio: "  Закрываю карточку быстрее всех  ", avatar: "fox", background: "ocean", accent: "pink" },
+	});
+	expect(saved.status).toBe(200);
+	const user = saved.body.user as User;
+	expect(user.name).toBe("Анна Лото");
+	expect(user.style).toEqual({ bio: "Закрываю карточку быстрее всех", avatar: "fox", background: "ocean", accent: "pink" });
+	expect(user.picture).toBe("🦊");
+	// Partial edits keep the rest; the ticket carries the chosen picture into the game.
+	const renamed = await app.call("profile", { cookie: anna.cookie, data: { name: "Аня" } });
+	expect((renamed.body.user as User).style?.background).toBe("ocean");
+	const ticket = await anna.ticket("ABCDEF12");
+	expect(ticket.body).toMatchObject({ name: "Аня", avatar: "🦊" });
+	for (const data of [
+		{ avatar: "dragon" },
+		{ background: "https://example.invalid/bg.png" },
+		{ accent: "red" },
+		{ bio: "x".repeat(141) },
+		{ bio: "line\nbreak" },
+		{ name: "" },
+		{},
+		{ name: "Аня", picture: "https://example.invalid/a.png" },
+	])
+		expect((await app.call("profile", { cookie: anna.cookie, data })).status).toBe(400);
+	expect((await app.call("profile", { data: { avatar: "fox" } })).status).toBe(401);
+	// Another account keeps its own look.
+	const boris = app.account("Борис");
+	expect(((await app.call("session", { cookie: boris.cookie })).body.user as User).style).toEqual(defaultStyle);
+});
+
+test("profile presets are the same on the platform, the client and the site", () => {
+	const { twitch, ...presets } = platformAvatars;
+	expect(twitch).toBe("");
+	expect(clientAvatars).toEqual(presets);
+	expect(siteAvatars).toEqual(presets);
+	for (const list of [clientBackgrounds, siteBackgrounds]) expect(list.map(([id]) => id)).toEqual([...platformBackgrounds]);
+	for (const list of [clientAccents, siteAccents]) expect(list.map(([id]) => id)).toEqual([...platformAccents]);
+	// The Host, the shell and Lotomal accept a preset picture as a short emoji without ASCII.
+	for (const emoji of Object.values(presets)) expect(presetAvatar(emoji)).toBe(true);
+	expect(presetAvatar("fox")).toBe(false);
 });

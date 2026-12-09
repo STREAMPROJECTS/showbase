@@ -17,10 +17,7 @@ namespace Showbase.Setup
         readonly Label status = new Label();
         bool installing;
         string executable;
-        public SetupForm() : this(false) { }
-        // --update comes from a running Host that verified this installer: wait for it to close,
-        // install without questions and start the new Host.
-        public SetupForm(bool update)
+        public SetupForm()
         {
             Text = "Установка Showbase Host" + (Showbase.ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
             ClientSize = new Size(560, 278);
@@ -82,27 +79,29 @@ namespace Showbase.Setup
                 if (installing)
                     e.Cancel = true;
             };
-            if (update)
-                Shown += async delegate
-                {
-                    install.Enabled = false;
-                    status.Text = "Обновляем Showbase Host до версии " + Showbase.ReleaseInfo.Version + "…";
-                    for (int i = 0; i < 120; i++)
-                    {
-                        System.Threading.Mutex openHost;
-                        if (!System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + Showbase.ReleaseInfo.Scope, out openHost))
-                            break;
-                        openHost.Dispose();
-                        await Task.Delay(500);
-                    }
-                    install.Enabled = true;
-                    install.PerformClick();
-                    await Task.Delay(100);
-                    while (installing)
-                        await Task.Delay(100);
-                    if (executable != null)
-                        install.PerformClick();
-                };
+        }
+
+        // --update comes from a running Host that verified this installer and shows the update
+        // in its own window: wait for it to close, install without a window and start the new Host.
+        static bool UpdateQuietly()
+        {
+            for (int i = 0; i < 120; i++)
+            {
+                System.Threading.Mutex openHost;
+                if (!System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + Showbase.ReleaseInfo.Scope, out openHost))
+                    break;
+                openHost.Dispose();
+                System.Threading.Thread.Sleep(500);
+            }
+            try
+            {
+                Process.Start(Install());
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         static string Install()
@@ -231,9 +230,12 @@ namespace Showbase.Setup
                 }
             }
 
+            // A failed quiet update falls back to the installer window, where the organizer can retry.
+            if (args.Length == 1 && args[0] == "--update" && UpdateQuietly())
+                return 0;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(args.Length == 1 && args[0] == "--update"));
+            Application.Run(new SetupForm());
             return 0;
         }
     }

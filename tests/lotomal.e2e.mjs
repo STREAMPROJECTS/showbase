@@ -51,7 +51,11 @@ test(`Original Lotomal pages play a round through Showbase (${transport})`, {tim
 	// The organizer's own screen comes from this computer and lands in the room's ready lobby.
 	const owner = await open(host.links.local_owner);
 	await owner.getByRole("button",{name:"Начать игру"}).waitFor();
-	const code = (await owner.locator("#currentLobbyCode").innerText()).trim();
+	// The screen shows the Showbase room code, the one «Войти по коду» on the site accepts.
+	const room = new URL(host.links.local_owner).searchParams.get("room");
+	assert.match(room, /^[A-F0-9]{8}$/);
+	assert.equal((await owner.locator("#currentLobbyCode").innerText()).trim(), room);
+	const code = await owner.evaluate(() => window.currentLobby.code);
 	assert.match(code, /^[A-Z0-9]{6}$/);
 	// One player link for everyone. A site without profile statistics never asks the player to sign in.
 	const player = await open(host.links.player, true);

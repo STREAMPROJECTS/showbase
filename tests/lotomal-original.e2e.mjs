@@ -69,6 +69,11 @@ test("original commands acknowledge only committed state and deduplicate after r
 		};
 		const created = game.action("owner", create, null);
 		assert.equal(created.lobby.maxPlayers, 200);
+		// Numbers are drawn only in a started round: the operator cannot draw in the waiting lobby.
+		const early = { action: "draw_number", number: 3, lobbyId: created.lobby.id, commandId: randomUUID() };
+		assert.equal(game.action("operator", early, null).code, "not_playing");
+		const start = { action: "start_game", lobbyId: created.lobby.id, commandId: randomUUID() };
+		assert.notEqual(game.action("owner", start, null).type, "error");
 		const draw = {
 			action: "draw_number",
 			number: 7,
@@ -86,6 +91,7 @@ test("original commands acknowledge only committed state and deduplicate after r
 		game.close();
 		game = originalState(file);
 		assert.equal(game.action("owner", create, null).lobby.id, created.lobby.id);
+		assert.notEqual(game.action("owner", start, null).type, "error");
 		assert.equal(game.action("operator", draw, null).revision, ack.revision);
 		assert.equal(game.lobby().drawn.length, 1);
 	} finally {
@@ -190,13 +196,19 @@ test("original Lotomal from Host: role projections, original controls, victory a
 			"Players must have distinct cards",
 		);
 		const projection = await api(overlay, "/api/overlay?lobbyId=" + lobbyId);
+		// The OBS scene shows the lobby while it fills: how many joined and who (public names and avatars only).
 		assert.deepEqual(Object.keys(projection).sort(), [
 			"currentNumber",
 			"drawnNumbers",
+			"playerCount",
 			"revision",
+			"roster",
 			"status",
 			"type",
+			"winnerName",
 		]);
+		for (const person of projection.roster)
+			assert.deepEqual(Object.keys(person).sort(), ["avatar", "name"]);
 		assert.equal(
 			(await api(overlay, "/api/admin-state?lobbyId=" + lobbyId)).type,
 			"error",

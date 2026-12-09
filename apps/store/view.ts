@@ -58,10 +58,11 @@ export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
 // Each game owns a sticker and a colour, shared by the storefront and the Windows client.
 const stickers: Record<string, string> = {
  lotomal: "/identity/stickers/lotomal.webp", "wheel-show": "/identity/stickers/wheel.svg",
+ "quiz-board": "/identity/stickers/quiz.svg",
 };
-const tones: Record<string, string> = { lotomal: "violet", "wheel-show": "yellow" };
 export const sticker = (g: Game) => stickers[g.id] ?? "/identity/stickers/counter.svg";
-export const tone = (g: Game) => tones[g.id] ?? "sky";
+// Every game sits on the same backdrop, so the shelf reads as one even row.
+export const tone = (_g: Game) => "violet";
 export const categoryLabel = (category: string) => category === "Диагностика" ? "Разминка" : category;
 const players = (g: Game) => g.players ? `<span class="players">${html(g.players)}</span>` : "";
 export function cards(games: Game[]) {
@@ -247,9 +248,83 @@ export const statsSection = () =>
 export function statsFailed(message: string) {
 	return `<p class="stats-note" role="status">${html(message)} <button type="button" class="textlink" data-stats-retry>Повторить</button></p>`;
 }
+// Profile look presets; apps/platform/contracts.ts keeps the same lists (tests/profile-style.test.ts).
+export const profileAvatars: Record<string, string> = {
+	fox: "🦊",
+	frog: "🐸",
+	cat: "🐱",
+	panda: "🐼",
+	octopus: "🐙",
+	unicorn: "🦄",
+	penguin: "🐧",
+	tiger: "🐯",
+	owl: "🦉",
+	duck: "🦆",
+	bear: "🐻",
+	alien: "👾",
+	robot: "🤖",
+	ghost: "👻",
+	dice: "🎲",
+	pizza: "🍕",
+	cactus: "🌵",
+	rocket: "🚀",
+	crown: "👑",
+};
+export const profileBackgrounds: [string, string][] = [
+	["violet", "Фиолетовый"],
+	["sunset", "Закат"],
+	["ocean", "Океан"],
+	["forest", "Лес"],
+	["night", "Ночь"],
+	["candy", "Конфета"],
+	["gold", "Золото"],
+	["paper", "Бумага"],
+];
+export const profileAccents: [string, string][] = [
+	["lime", "Лайм"],
+	["yellow", "Жёлтый"],
+	["pink", "Розовый"],
+	["sky", "Голубой"],
+	["orange", "Оранжевый"],
+	["mint", "Мятный"],
+];
+type ProfileUser = NonNullable<Session["user"]>;
+const twitchPicture = (url: string | null | undefined) =>
+	url && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(url) ? url : "";
+// The avatar face: the Twitch picture, a preset emoji or the first letter of the name.
+export function profileFace(user: ProfileUser, avatar: string = user.style?.avatar ?? "twitch") {
+	const image = avatar === "twitch" ? twitchPicture(user.twitch?.avatar) : "";
+	if (image) return `<img src="${html(image)}" alt="" referrerpolicy="no-referrer">`;
+	const emoji = profileAvatars[avatar];
+	if (emoji) return `<span class="emoji">${emoji}</span>`;
+	return html(Array.from(user.name)[0] ?? "?");
+}
+export function profileHead(user: ProfileUser) {
+	const style = user.style;
+	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span><div><h2>${html(user.name)}</h2>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p></div></div>`;
+}
+// Presets only, like Steam's profile themes: nothing a player shows to others needs moderation.
+export function profileForm(user: ProfileUser) {
+	const style = user.style;
+	const current = { avatar: style?.avatar ?? "twitch", background: style?.background ?? "violet", accent: style?.accent ?? "lime" };
+	const pick = (field: keyof typeof current, value: string, label: string, face: string) =>
+		`<label class="pick" title="${html(label)}"><input type="radio" name="${field}" value="${html(value)}"${current[field] === value ? " checked" : ""}><span>${face}</span><b class="sr-only">${html(label)}</b></label>`;
+	const avatars = [
+		...(user.twitchLinked ? [pick("avatar", "twitch", "Аватар Twitch", `<span class="avatar">${profileFace(user, "twitch")}</span>`)] : []),
+		...Object.entries(profileAvatars).map(([id, emoji]) => pick("avatar", id, emoji, `<span class="emoji">${emoji}</span>`)),
+	].join("");
+	return `<form id="profile-form" class="fields profile-form">
+		<label>Ник<input name="name" required maxlength="40" autocomplete="off" value="${html(user.name)}"></label>
+		<label>О себе<input name="bio" maxlength="140" autocomplete="off" placeholder="Например: закрываю карточку быстрее, чем ведущий тянет бочонок" value="${html(style?.bio ?? "")}"></label>
+		<fieldset class="picks"><legend>Аватар</legend>${avatars}</fieldset>
+		<fieldset class="picks"><legend>Фон</legend>${profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`)).join("")}</fieldset>
+		<fieldset class="picks"><legend>Цвет рамки</legend>${profileAccents.map(([id, label]) => pick("accent", id, label, `<i class="swatch accent" data-accent="${id}"></i>`)).join("")}</fieldset>
+		<button class="button secondary">Сохранить профиль</button><p class="field-message" role="status"></p>
+	</form>`;
+}
+
 export function profileStats(stats: ProfileStats) {
 	const { total } = stats;
-	const earned = stats.achievements.filter((a) => a.earned).length;
 	const tiles = [
 		["Время в играх", playTime(total.seconds)],
 		["Раунды", String(total.games)],
@@ -258,23 +333,27 @@ export function profileStats(stats: ProfileStats) {
 	]
 		.map(([label, value]) => `<div><dt>${label}</dt><dd>${html(value)}</dd></div>`)
 		.join("");
+	// One card per game, as in Steam: its own numbers and its own achievements.
 	const games = stats.games.length
-		? `<h3>По играм</h3><ul class="stat-games">${stats.games
+		? stats.games
 				.map((g) => {
 					const facts = [
 						plural(g.games, ["раунд", "раунда", "раундов"]),
 						plural(g.wins, ["победа", "победы", "побед"]),
 						...(g.bestRank === null ? [] : [`лучшее место ${place(g.bestRank)}`]),
+						...(g.hosted ? [`ведущий: ${plural(g.hosted, ["раунд", "раунда", "раундов"])}, рекорд зала ${g.bestCrowd}`] : []),
 					].join(" · ");
-					return `<li><div><b>${html(g.title)}</b><small>${facts}</small></div><div class="stat-game-time"><b>${playTime(g.seconds)}</b><small>${day(g.lastPlayed)}</small></div></li>`;
+					const earned = g.achievements.filter((a) => a.earned).length;
+					const badges = g.achievements
+						.map(
+							(a) =>
+								`<li class="achievement" data-earned="${a.earned}"><span class="achievement-mark">${icon("trophy")}</span><div><b>${html(a.title)}</b><p>${html(a.description)}</p><small>${a.earned && a.earnedAt ? `Получено ${day(a.earnedAt)}` : "Ещё не получено"}</small></div></li>`,
+						)
+						.join("");
+					return `<article class="stat-game"><header><div><h3>${html(g.title)}</h3><small>${facts}</small></div><div class="stat-game-time"><b>${playTime(g.seconds)}</b><small>${day(g.lastPlayed)}</small></div></header>
+					<h4>Достижения <span>${earned} из ${g.achievements.length}</span></h4><ul class="achievements">${badges}</ul></article>`;
 				})
-				.join("")}</ul>`
+				.join("")
 		: '<p class="stats-note">Сыгранных раундов пока нет. Откройте игру по ссылке ведущего и войдите через Twitch: время, победы и достижения появятся здесь после первого раунда.</p>';
-	const badges = stats.achievements
-		.map(
-			(a) =>
-				`<li class="achievement" data-earned="${a.earned}"><span class="achievement-mark">${icon("trophy")}</span><div><b>${html(a.title)}</b><p>${html(a.description)}</p><small>${a.earned && a.earnedAt ? `Получено ${day(a.earnedAt)}` : "Ещё не получено"}</small></div></li>`,
-		)
-		.join("");
-	return `<dl class="stat-tiles">${tiles}</dl>${games}<h3>Достижения <span>${earned} из ${stats.achievements.length}</span></h3><ul class="achievements">${badges}</ul>`;
+	return `<dl class="stat-tiles">${tiles}</dl>${games}`;
 }

@@ -157,9 +157,54 @@ async function install(packageFile) {
 }
 function remove() {
 	mayChange();
+	remember(game.id, false);
 	if (!lstatSync(modulePath,{throwIfNoEntry:false})) return;
 	if (!recognizedDirectory(modulePath)) throw Error("В папке модуля есть посторонние файлы");
 	clearModule(modulePath, true);
+}
+// Games live next to the Host program, and every Host update is a new program folder.
+// The profile remembers which games the organizer installed, so an update brings them back.
+function remember(id, on) {
+	const set = new Set(config.installedGames ?? []);
+	if (on) set.add(id);
+	else set.delete(id);
+	config.installedGames = [...set];
+	atomic(prefs, config);
+}
+// Before 0.5.2 nothing was remembered: look for games in the previous program folders.
+function installedEarlier(entry) {
+	try {
+		return readdirSync(dirname(bundle), { withFileTypes: true }).some((dir) => {
+			if (!dir.isDirectory() || join(dirname(bundle), dir.name) === bundle) return false;
+			const path = join(dirname(bundle), dir.name, "dist", "games", entry.directory);
+			return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true && readdirSync(path).length > 0;
+		});
+	} catch {
+		return false;
+	}
+}
+async function restoreInstalled() {
+	if (fieldPilot || deployment.scope === "lotomal-lab") return;
+	if (!Array.isArray(config.installedGames)) {
+		config.installedGames = library.filter((entry) => entry.id !== diagnosticModule.id && installedEarlier(entry)).map((entry) => entry.id);
+		atomic(prefs, config);
+	}
+	const selected = game;
+	for (const id of config.installedGames) {
+		const entry = library.find((row) => row.id === id);
+		// Only games that ship inside the Host come back offline; others wait for the organizer.
+		if (!entry || entry.externalPackage) continue;
+		game = entry;
+		modulePath = join(bundle, "dist", "games", game.directory);
+		restoreInterruptedInstall();
+		try {
+			if (!installed()) await install();
+		} catch (e) {
+			emit({ type: "error", message: `Не удалось вернуть игру «${entry.title}» после обновления: ${e.message}` });
+		}
+	}
+	game = selected;
+	modulePath = join(bundle, "dist", "games", game.directory);
 }
 const { site: publicSite, relay: publicRelay } = deployment;
 let publicRoom = false,
@@ -176,6 +221,7 @@ let host,
 	heartbeat,
 	shutting = false,
 	relayRetry,
+	organizer = { name: "", avatar: "" },
 	crashes = [];
 let queue = Promise.resolve();
 const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
@@ -291,6 +337,19 @@ function envFor(dir) {
 		// Direct rooms learn their public address from a free STUN server; game data never passes through it.
 		...(config.mode === "protected" ? {} : { SHOWBASE_STUN: directStun }),
 		...(game.id === "lotomal" ? { SHOWBASE_RTC_PEERS: "1000" } : {}),
+		...(organizer.name ? { SHOWBASE_HOST_NAME: organizer.name } : {}),
+		...(organizer.avatar ? { SHOWBASE_HOST_AVATAR: organizer.avatar } : {}),
+	};
+}
+// A preset profile avatar is a short emoji: no ASCII at all.
+const presetAvatar = (value) => value.length > 0 && value.length <= 8 && [...value].every((ch) => ch.charCodeAt(0) > 127);
+// The signed-in organizer's name and picture, as the shell read them from the platform session.
+function hostProfile(value) {
+	const name = typeof value?.name === "string" ? value.name.trim() : "";
+	const avatar = typeof value?.avatar === "string" ? value.avatar : "";
+	return {
+		name: name.length >= 1 && name.length <= 40 && ![...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127) ? name : "",
+		avatar: (avatar.length <= 300 && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(avatar)) || presetAvatar(avatar) ? avatar : "",
 	};
 }
 function child(script, env, handler) {
@@ -467,7 +526,7 @@ async function launch(id, dir) {
 			}
 			// Round results go to the organizer's client, which reports them with its own session.
 			if (m.event === "round_finished" && publicRoom && Array.isArray(m.players)) {
-				const players = m.players.filter(p => typeof p?.ticket === "string");
+				const players = m.players.filter(p => typeof p?.ticket === "string" || p?.organizer === true);
 				if (players.length) emit({ type: "round", room: m.room, device: pairingId, gameId: game.id,
 					round: m.round, seconds: m.seconds, players });
 			}
@@ -535,11 +594,13 @@ async function action(m) {
 			break;
 		case "install":
 			await install(m.value);
+			remember(game.id, true);
 			break;
 		case "remove":
 			remove();
 			break;
 		case "start":
+			organizer = hostProfile(m.host);
 			// The client starts an internet lobby for a signed-in organizer and a local one otherwise.
 			if (m.value === "public" || m.value === "local") {
 				mayChange();
@@ -765,4 +826,4 @@ input.on("close", () => {
 		.finally(() => process.exit(0));
 });
 unpublish();
-notify();
+queue = queue.then(() => restoreInstalled()).catch(() => {}).then(() => notify());

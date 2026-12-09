@@ -36,3 +36,5 @@ window.labSocket = async () => {
 		await labSession,
 	]);
 };
+// In Showbase the pages ask through Showbase's own dialog (showbase-session.js); the local lab keeps the browser's.
+window.sbConfirm = (text) => Promise.resolve(window.confirm(String(text)));

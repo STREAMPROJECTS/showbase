@@ -6,6 +6,8 @@
 	const local = "__SHOWBASE_LOCAL__";
 	const params = new URLSearchParams(location.search);
 	const room = (params.get("room") || "").toUpperCase();
+	// In Showbase the lobby is known by its room code: the same code works on the site's «Войти по коду».
+	if (/^[A-F0-9]{8}$/.test(room)) window.sbRoomCode = room;
 	const roles = { player: "Игрок", owner: "Ведущий", admin: "Оператор", overlay: "Сцена OBS" };
 	const role = Object.hasOwn(roles, params.get("role")) ? params.get("role") : "player";
 	const page = location.pathname.endsWith("admin.html")
@@ -537,6 +539,55 @@
 	function hideNotice() {
 		if (box) box.hidden = true;
 	}
+	// Lotomal's own confirmation and message windows instead of the browser's system dialogs.
+	function dialog(text, action, cancel) {
+		return new Promise((resolve) => {
+			const show = () => {
+				const layer = document.createElement("div");
+				layer.className = "sb-gate sb-dialog";
+				const section = document.createElement("section");
+				section.setAttribute("role", "alertdialog");
+				section.setAttribute("aria-modal", "true");
+				const message = document.createElement("p");
+				message.textContent = text;
+				const buttons = document.createElement("div");
+				buttons.className = "sb-dialog-actions";
+				const finish = (value) => {
+					layer.remove();
+					document.removeEventListener("keydown", key, true);
+					resolve(value);
+				};
+				const key = (event) => {
+					if (event.key === "Escape") {
+						event.preventDefault();
+						finish(false);
+					}
+				};
+				if (cancel) {
+					const no = Object.assign(document.createElement("button"), { type: "button", textContent: cancel });
+					no.onclick = () => finish(false);
+					buttons.append(no);
+				}
+				const yes = Object.assign(document.createElement("button"), { type: "button", className: "sb-primary", textContent: action });
+				yes.onclick = () => finish(true);
+				buttons.append(yes);
+				section.append(message, buttons);
+				layer.append(section);
+				layer.addEventListener("click", (event) => {
+					if (event.target === layer) finish(false);
+				});
+				document.addEventListener("keydown", key, true);
+				document.body.append(layer);
+				yes.focus();
+			};
+			if (document.body) show();
+			else document.addEventListener("DOMContentLoaded", show, { once: true });
+		});
+	}
+	window.sbConfirm = (text, action = "Да") => dialog(String(text), action, "Отмена");
+	window.alert = (text) => {
+		void dialog(String(text ?? ""), "Понятно");
+	};
 	const style = document.createElement("style");
 	style.textContent = `
 .sb-notice{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:14px;background:#14121f;color:#fff;font:600 15px/1.35 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}
@@ -551,23 +602,23 @@
 .sb-gate a{background:#9146ff;color:#fff}
 .sb-gate button{background:rgba(255,255,255,.1);color:#fff}
 .sb-gate a:focus-visible,.sb-gate button:focus-visible{outline:3px solid #f5c542;outline-offset:2px}
-.sb-gate svg{width:20px;height:20px;fill:currentColor}`;
+.sb-gate svg{width:20px;height:20px;fill:currentColor}
+.sb-dialog p{margin:0 0 18px;color:#fff;font-size:17px}
+.sb-dialog-actions{display:flex;gap:10px}
+.sb-dialog-actions button{flex:1;margin-top:0}
+.sb-dialog-actions .sb-primary{background:#f5c542;color:#1c1830}`;
 	document.head.append(style);
 	async function choose() {
-		if (local || role !== "player" || page !== "game" || sessionStorage.getItem("showbase/lotomal/guest")) return;
+		// Players join an internet lobby with their Twitch account only.
+		if (local || role !== "player" || page !== "game") return;
 		await accountReady;
 		if (account || !signedOut) return;
-		await new Promise((resolve) => {
+		await new Promise(() => {
 			const show = () => {
 				const gate = document.createElement("div");
 				gate.className = "sb-gate";
 				const back = encodeURIComponent(`/lotomal/?room=${room}`);
-				gate.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="sb-gate-title"><img src="/lotomal/lotomal-mark.svg" alt=""><h2 id="sb-gate-title">Лотомаль</h2><p>Войдите через Twitch, чтобы игры, победы, время в игре и достижения сохранялись в вашем профиле Showbase.</p><a href="/api/twitch/start?returnTo=${back}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0 1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z"/></svg>Войти через Twitch</a><button type="button">Играть как гость</button></section>`;
-				gate.querySelector("button").onclick = () => {
-					sessionStorage.setItem("showbase/lotomal/guest", "1");
-					gate.remove();
-					resolve();
-				};
+				gate.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="sb-gate-title"><img src="/lotomal/lotomal-mark.svg" alt=""><h2 id="sb-gate-title">Лотомаль</h2><p>Играем по Twitch: войдите, и ведущий увидит ваш ник и аватар, а победы и достижения попадут в профиль Showbase.</p><a href="/api/twitch/start?returnTo=${back}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0 1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z"/></svg>Войти через Twitch</a></section>`;
 				document.body.append(gate);
 				gate.querySelector("a").focus();
 			};

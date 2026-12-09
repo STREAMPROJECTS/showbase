@@ -74,4 +74,6 @@ export interface RoomAppOptions {
 	file: string;
 	link(kind: "player" | "admin" | "overlay"): string;
 	round(event: Record<string, unknown>): void;
+	/** The organizer's display name and https picture from the signed-in account, when there is one. */
+	host?: { name: string; avatar?: string };
 }

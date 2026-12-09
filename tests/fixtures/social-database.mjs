@@ -43,6 +43,10 @@ export async function socialDatabaseScenario({
 	sql(
 		await readFile(new URL("../../apps/platform/social.sql", import.meta.url), "utf8"),
 	);
+	// profile-style.sql ran before social.sql here; running it again puts the chosen avatar on friend cards.
+	sql(
+		await readFile(new URL("../../apps/platform/profile-style.sql", import.meta.url), "utf8"),
+	);
 	sql("notify pgrst, 'reload schema'");
 	let first;
 	for (let i = 0; !first; i++) {
@@ -56,7 +60,7 @@ export async function socialDatabaseScenario({
 	assert.equal(first.me.id, sonya.id);
 	assert.equal(first.me.name, "Соня");
 	assert.match(first.me.friendCode, /^[0-9A-HJKMNP-TV-Z]{8}$/);
-	assert.deepEqual(first.limits, { friends: 200, squadMembers: 8 });
+	assert.deepEqual(first.limits, { friends: 200, squadMembers: 200 });
 	const code = async (who) => (await adapter.social(who.ctx)).me.friendCode;
 	const codes = [first.me.friendCode, await code(timur), await code(ulyana)];
 	assert.equal(new Set(codes).size, 3);
@@ -69,9 +73,16 @@ export async function socialDatabaseScenario({
 		[sonya.id],
 	);
 	assert.deepEqual(
-		(await adapter.social(sonya.ctx)).incoming.map((r) => [r.id, r.name]),
-		[[timur.id, "Тимур"]],
+		(await adapter.social(sonya.ctx)).incoming.map((r) => [r.id, r.name, r.avatar]),
+		[[timur.id, "Тимур", null]],
 	);
+	// A chosen preset avatar is what friends see.
+	await adapter.editProfile({ avatar: "robot" }, timur.ctx);
+	assert.deepEqual(
+		(await adapter.social(sonya.ctx)).incoming.map((r) => r.avatar),
+		["🤖"],
+	);
+	await adapter.editProfile({ avatar: "twitch" }, timur.ctx);
 	for (let i = 0; i < 2; i++)
 		assert.deepEqual(
 			(await friends(sonya, { action: "accept", userId: timur.id })).friends.map(
@@ -145,10 +156,10 @@ export async function socialDatabaseScenario({
 	// Squad lifecycle through PostgREST.
 	await assert.rejects(
 		squads(sonya, { action: "invite", userId: timur.id }),
-		failsWith(409, /создайте сквад/),
+		failsWith(409, /создайте клан/),
 	);
-	const squad = (await squads(sonya, { action: "create", name: " Сквад " })).squad;
-	assert.equal(squad.name, "Сквад");
+	const squad = (await squads(sonya, { action: "create", name: " Клан " })).squad;
+	assert.equal(squad.name, "Клан");
 	assert.equal(squad.leaderId, sonya.id);
 	await squads(sonya, { action: "invite", userId: timur.id });
 	await squads(sonya, { action: "lobby", code: "ABCD1234", gameId: "lotomal" });
@@ -218,15 +229,15 @@ export async function socialDatabaseScenario({
 		assert.throws(() => as(timur.id, statement), /permission denied/);
 	assert.throws(() => sql("set role anon; select public.sb_social()"), /permission denied/);
 	assert.throws(() => sql("set role authenticated; select public.sb_social()"), /denied/);
-	for (const name of ["Сквад' || chr(7) || '", "Сквад' || chr(8238) || '", ""])
+	for (const name of ["Клан' || chr(7) || '", "Клан' || chr(8238) || '", ""])
 		assert.throws(
 			() => as(timur.id, `select public.sb_squads('create','${name}',null,null,null,null)`),
 			/invalid/,
 		);
 
-	// Eight members, one squad per user. Extra members are raw Auth rows driven by SQL.
+	// 200 members, one clan per user, unique names. Extra members are raw Auth rows driven by SQL.
 	const rpc = (user, call) => JSON.parse(as(user, `select public.${call}`));
-	const extras = Array.from({ length: 7 }, () => randomUUID());
+	const extras = Array.from({ length: 198 }, () => randomUUID());
 	sql(
 		`insert into auth.users(id) values ${extras.map((id) => `('${id}')`).join(",")}`,
 	);
@@ -234,15 +245,16 @@ export async function socialDatabaseScenario({
 		rpc(id, `sb_friends('request','${codes[0]}',null)`);
 		rpc(sonya.id, `sb_friends('accept',null,'${id}')`);
 	}
-	const eight = rpc(sonya.id, "sb_squads('create','Восьмёрка',null,null,null,null)").squad;
-	for (const id of [...extras, timur.id])
+	const full = rpc(sonya.id, "sb_squads('create','Двести',null,null,null,null)").squad;
+	assert.throws(() => rpc(timur.id, "sb_squads('create','двести',null,null,null,null)"), /name_taken/);
+	for (const id of [...extras, timur.id]) {
 		rpc(sonya.id, `sb_squads('invite',null,'${id}',null,null,null)`);
-	for (const id of extras)
-		rpc(id, `sb_squads('join',null,null,'${eight.id}',null,null)`);
-	assert.equal(rpc(sonya.id, "sb_social()").squad.members.length, 8);
+		rpc(id, `sb_squads('join',null,null,'${full.id}',null,null)`);
+	}
+	assert.equal(rpc(sonya.id, "sb_social()").squad.members.length, 200);
 	await assert.rejects(
-		squads(timur, { action: "join", squadId: eight.id }),
-		failsWith(409, /уже 8/),
+		squads(sonya, { action: "invite", userId: ulyana.id }),
+		failsWith(409, /уже 200/),
 	);
 	const other = (await squads(ulyana, { action: "create", name: "Другой" })).squad;
 	await squads(ulyana, { action: "invite", userId: sonya.id });

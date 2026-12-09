@@ -69,10 +69,11 @@ function sql(stmt) {
 function env(vars) {
 	return Object.entries(vars).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
 }
+// Docker Desktop answered GoTrue /user in over 5 s on a busy machine (2026-12-10): allow 15 s per request.
 async function internalFetch(url, options = {}) {
 	const script = `let payload=""; for await(const chunk of process.stdin)payload+=chunk;
  const {url,options}=JSON.parse(payload);
- const res=await fetch(url,{...options,signal:AbortSignal.timeout(5000)});
+ const res=await fetch(url,{...options,signal:AbortSignal.timeout(15000)});
  console.log(JSON.stringify({status:res.status,body:await res.text()}));`;
 	const input = JSON.stringify({
 		url,
@@ -200,6 +201,7 @@ try {
 		"twitch",
 		"owner-devices",
 		"twitch-presence",
+		"profile-style",
 	])
 		sql(
 			await readFile(
@@ -236,10 +238,24 @@ try {
 		(url, opts) => {
 			const { pathname, search } = new URL(url);
 			const authRoute = pathname.startsWith("/auth/v1/");
+			// The adapter turns any transport failure into 503; keep the real cause in the test log.
 			return internalFetch(
 				(authRoute ? authUrl : restUrl) + pathname.slice(8) + search,
 				opts,
-			);
+			).catch((error) => {
+				console.error(`internal fetch ${opts?.method ?? "GET"} ${pathname} failed: ${error.message}`);
+				// What the services and the database were doing at that moment.
+				try {
+					const logs = spawnSync("docker", ["logs", "--tail", "15", authRoute ? auth : rest], { encoding: "utf8", windowsHide: true });
+					console.error(`--- ${authRoute ? "GoTrue" : "PostgREST"} log
+${logs.stdout}${logs.stderr}`);
+					console.error(`--- pg_stat_activity
+${sql("select pid,usename,state,wait_event_type,wait_event,left(query,120) from pg_stat_activity where datname='postgres' and pid<>pg_backend_pid()")}`);
+				} catch (detail) {
+					console.error(`no diagnostics: ${detail.message}`);
+				}
+				throw error;
+			});
 		},
 	);
 	// Only the disposable GoTrue container provisions fixture accounts by password.
@@ -262,11 +278,16 @@ try {
 			password: randomBytes(18).toString("hex"),
 			name: "Алиса",
 		};
-	assert.equal((await adapter.games()).length, 3);
+	assert.equal((await adapter.games()).length, 4);
 	assert.deepEqual(await adapter.lobbies(), []);
 	const signup = await fixtureAccount(account, a, true);
 	assert.equal(signup.user.name, account.name);
-	assert.equal((await adapter.rename("Анна", a)).user.name, "Анна");
+	assert.equal((await adapter.editProfile({ name: "Анна" }, a)).user.name, "Анна");
+	// The profile's look: presets only, stored per account, the picture follows the avatar choice.
+	const styled = await adapter.editProfile({ avatar: "fox", background: "ocean", bio: "Люблю лото" }, a);
+	assert.deepEqual(styled.user.style, { bio: "Люблю лото", background: "ocean", avatar: "fox", accent: "lime" });
+	assert.equal(styled.user.picture, "🦊");
+	await assert.rejects(() => adapter.editProfile({ avatar: "dragon" }, a));
 	const bob = await fixtureAccount(
 		{ ...account, email: "bob@example.test", name: "Борис" },
 		b, true,

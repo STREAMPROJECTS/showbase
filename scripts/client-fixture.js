@@ -22,7 +22,7 @@
 		},
 		acknowledged: true, busy: false, stopped: false, notice: "",
 		events: ["12:01:04    Открыт Showbase Host", "12:03:40    Лобби запущено", "12:03:42    Связь с relay установлена"],
-		account: { id: signedIn ? "me" : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true },
+		account: { id: signedIn ? "me" : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true, style: { bio: "", background: "violet", avatar: "twitch", accent: "lime" } },
 		streams: { loading: false, status: "ok", items: [] },
 		update: { busy: false, status: "", pending: "" },
 		autostart: { available: true, enabled: false },
@@ -44,20 +44,23 @@
 			{ id: "f2", name: "Max_Play", avatar: null, status: "online", leader: false },
 		], invited: [{ id: "f3", name: "Тимур" }], lobby: running ? { code: "7F3A91C2", gameId: "lotomal", sharedAt: now - 60000 } : null },
 		squadInvites: [{ squadId: "s9", name: "Ночные стримеры", from: { id: "f4", name: "nightowl" }, at: now - 300000 }],
-		limits: { friends: 200, squadMembers: 8 },
+		limits: { friends: 200, squadMembers: 200 },
 	};
 	const day = 86400000;
 	const stats = {
 		total: { games: 23, wins: 4, seconds: 11520, bestRank: 1 },
-		games: [{ gameId: "lotomal", title: "Lotomal", games: 23, wins: 4, seconds: 11520, bestRank: 1, lastPlayed: new Date(now - day).toISOString() }],
-		achievements: [
-			{ id: "first-game", title: "Первая игра", description: "Сыграть первый раунд", earned: true, earnedAt: new Date(now - 20 * day).toISOString() },
-			{ id: "first-win", title: "Первая победа", description: "Выиграть раунд", earned: true, earnedAt: new Date(now - 18 * day).toISOString() },
-			{ id: "podium", title: "Пьедестал", description: "Занять место с 1-го по 3-е", earned: true, earnedAt: new Date(now - 18 * day).toISOString() },
-			{ id: "regular", title: "Завсегдатай", description: "Сыграть 10 раундов", earned: true, earnedAt: new Date(now - 6 * day).toISOString() },
-			{ id: "champion", title: "Чемпион", description: "Выиграть 10 раундов", earned: false, earnedAt: null },
-			{ id: "marathon", title: "Марафонец", description: "Провести в играх 1 час", earned: true, earnedAt: new Date(now - 3 * day).toISOString() },
-		],
+		games: [{ gameId: "lotomal", title: "Lotomal", games: 23, wins: 4, seconds: 11520, bestRank: 1, hosted: 6, bestCrowd: 14, lastPlayed: new Date(now - day).toISOString(), achievements: [
+			{ id: "first-game", title: "Я только посмотреть", description: "Сыграть первый раунд.", earned: true, earnedAt: new Date(now - 20 * day).toISOString() },
+			{ id: "first-win", title: "Новичкам везёт", description: "Выиграть раунд.", earned: true, earnedAt: new Date(now - 18 * day).toISOString() },
+			{ id: "podium", title: "Почти чемпион", description: "Занять место с первого по третье.", earned: true, earnedAt: new Date(now - 18 * day).toISOString() },
+			{ id: "regular", title: "Свой человек", description: "Сыграть 10 раундов.", earned: true, earnedAt: new Date(now - 6 * day).toISOString() },
+			{ id: "champion", title: "Гроза стримов", description: "Выиграть 10 раундов.", earned: false, earnedAt: null },
+			{ id: "marathon", title: "Ещё одну и спать", description: "Провести в игре 1 час.", earned: true, earnedAt: new Date(now - 3 * day).toISOString() },
+			{ id: "host-first", title: "Первый эфир", description: "Провести первый раунд как ведущий.", earned: true, earnedAt: new Date(now - 5 * day).toISOString() },
+			{ id: "host-regular", title: "Голос барабана", description: "Провести 10 раундов как ведущий.", earned: false, earnedAt: null },
+			{ id: "host-crowd", title: "Полный зал", description: "Провести раунд, в котором сыграли 10 человек.", earned: true, earnedAt: new Date(now - 2 * day).toISOString() },
+			{ id: "host-arena", title: "Аншлаг", description: "Провести раунд, в котором сыграли 50 человек.", earned: false, earnedAt: null },
+		] }],
 	};
 	const listeners = [];
 	const push = () => {
@@ -71,8 +74,15 @@
 		addEventListener: (_type, listener) => listeners.push(listener),
 		postMessage({ id, op, args }) {
 			if (op === "hello") return reply(id, structuredClone(model));
+			if (op === "platform" && args.path === "/api/profile" && signedIn) {
+				const { name, ...style } = args.body;
+				const emoji = { fox: "🦊", owl: "🦉", robot: "🤖", crown: "👑" };
+				Object.assign(model.account, { name, style, avatar: emoji[style.avatar] ?? (style.avatar === "twitch" ? "" : "🎲") });
+				push();
+				return reply(id, { status: 200, body: { user: { id: "me", name, style }, library: model.account.library } });
+			}
 			if (op === "platform" && args.path === "/api/profile-stats") return reply(id, signedIn ? { status: 200, body: stats } : { status: 401, body: {} });
-			if (op === "platform") return reply(id, signedIn ? { status: scene === "nosocial" ? 503 : 200, body: scene === "nosocial" ? { error: "Друзья и сквады появятся после обновления сервера." } : social } : { status: 401, body: {} });
+			if (op === "platform") return reply(id, signedIn ? { status: scene === "nosocial" ? 503 : 200, body: scene === "nosocial" ? { error: "Друзья и кланы появятся после обновления сервера." } : social } : { status: 401, body: {} });
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);
 			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; push(); }

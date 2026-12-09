@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,7 +117,16 @@ async function launch() {
 			handle.close();
 		}
 	}
-	return { origin, call, account, lastSeen };
+	// Bulk rows for size limits: one test client cannot send hundreds of requests a minute.
+	function sql(statement: string, ...params: (string | number)[]) {
+		const handle = db();
+		try {
+			handle.prepare(statement).run(...params);
+		} finally {
+			handle.close();
+		}
+	}
+	return { origin, call, account, lastSeen, sql };
 }
 const snapshot = (reply: Reply) => {
 	expect(reply.status).toBe(200);
@@ -179,15 +188,15 @@ test("social endpoints require a session, the site origin and strict JSON", asyn
 		["friends", { action: "block", userId: randomUUID() }, /заявки/],
 		["friends", { action: "remove", userId: "not-a-uuid" }, /заявки/],
 		["friends", [], /заявки/],
-		["squads", { action: "leave", squadId: randomUUID() }, /сквада/],
+		["squads", { action: "leave", squadId: randomUUID() }, /клана/],
 		["squads", { action: "create", name: "x".repeat(33) }, /32/],
 		["squads", { action: "create", name: "   " }, /32/],
-		["squads", { action: "create", name: "Сквад\u0007" }, /32/],
-		["squads", { action: "create", name: "Сквад‮" }, /32/],
+		["squads", { action: "create", name: "Клан\u0007" }, /32/],
+		["squads", { action: "create", name: "Клан‮" }, /32/],
 		["squads", { action: "lobby", code: "abcd1234" }, /комнаты/],
 		["squads", { action: "lobby", code: "ABCD1234", gameId: "Bad Id" }, /комнаты/],
 		["squads", { action: "lobby" }, /комнаты/],
-		["squads", { action: "join" }, /сквада/],
+		["squads", { action: "join" }, /клана/],
 	];
 	for (const [path, data, message] of rejected) {
 		const reply = await app.call(path, { data, cookie: ann.cookie });
@@ -207,7 +216,7 @@ test("social endpoints require a session, the site origin and strict JSON", asyn
 		outgoing: [],
 		squad: null,
 		squadInvites: [],
-		limits: { friends: 200, squadMembers: 8 },
+		limits: { friends: 200, squadMembers: 200 },
 	});
 	expect((await ann.social()).me.friendCode).toBe(first.me.friendCode);
 });
@@ -235,6 +244,10 @@ test("requests, reverse requests, accept, decline, cancel and remove between thr
 	expect((await boris.social()).incoming).toEqual([
 		{ id: ann.id, name: "Аня", avatar: null, at: expect.any(Number) },
 	]);
+	// A chosen preset avatar is what friends see.
+	expect((await app.call("profile", { cookie: ann.cookie, data: { avatar: "cat" } })).status).toBe(200);
+	expect((await boris.social()).incoming.map((r: { avatar: unknown }) => r.avatar)).toEqual(["🐱"]);
+	expect((await app.call("profile", { cookie: ann.cookie, data: { avatar: "twitch" } })).status).toBe(200);
 	expect(await ann.friends({ action: "request", code: codes.ann })).toEqual({
 		status: 400,
 		body: { error: "Это ваш собственный код друга." },
@@ -382,16 +395,16 @@ test("squads: invite friends, join, decline, lobby for members, kick and leader 
 	await befriend(boris, vera);
 	expect(await boris.squads({ action: "invite", userId: vera.id })).toEqual({
 		status: 409,
-		body: { error: "Сначала создайте сквад или вступите в него." },
+		body: { error: "Сначала создайте клан или вступите в него." },
 	});
 	const created = snapshot(
-		await ann.squads({ action: "create", name: "  Вечерний сквад " }),
+		await ann.squads({ action: "create", name: "  Вечерний клан " }),
 	);
 	const squad = created.squad;
 	if (!squad) throw Error("Squad missing");
 	expect(squad).toEqual({
 		id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-		name: "Вечерний сквад",
+		name: "Вечерний клан",
 		leaderId: ann.id,
 		createdAt: expect.any(Number),
 		members: [
@@ -402,7 +415,7 @@ test("squads: invite friends, join, decline, lobby for members, kick and leader 
 	});
 	expect(await ann.squads({ action: "invite", userId: gleb.id })).toEqual({
 		status: 403,
-		body: { error: "Пригласить в сквад можно только друга." },
+		body: { error: "Пригласить в клан можно только друга." },
 	});
 	expect((await ann.squads({ action: "invite", userId: ann.id })).status).toBe(
 		400,
@@ -426,7 +439,7 @@ test("squads: invite friends, join, decline, lobby for members, kick and leader 
 	expect(invited.squadInvites).toEqual([
 		{
 			squadId: squad.id,
-			name: "Вечерний сквад",
+			name: "Вечерний клан",
 			from: { id: ann.id, name: "Аня" },
 			at: expect.any(Number),
 		},
@@ -462,7 +475,7 @@ test("squads: invite friends, join, decline, lobby for members, kick and leader 
 	])
 		expect(await boris.squads(data)).toEqual({
 			status: 403,
-			body: { error: "Это может сделать только лидер сквада." },
+			body: { error: "Это может сделать только лидер клана." },
 		});
 	snapshot(await gleb.squads({ action: "join", squadId: squad.id }));
 	expect(
@@ -501,54 +514,64 @@ test("squads: invite friends, join, decline, lobby for members, kick and leader 
 	);
 });
 
-test("a squad holds eight members and each user belongs to one squad", async () => {
+test("a clan holds 200 members, keeps a unique name and each user belongs to one clan", async () => {
 	const app = await launch();
 	const leader = app.account("Лидер");
-	const others = Array.from({ length: 9 }, (_, i) =>
-		app.account(`Игрок ${i + 1}`),
-	);
+	const joiner = app.account("Двухсотый"),
+		last = app.account("Лишний");
 	const code = await leader.code();
-	for (const user of others) {
+	for (const user of [joiner, last]) {
 		snapshot(await user.friends({ action: "request", code }));
 		snapshot(await leader.friends({ action: "accept", userId: user.id }));
 	}
 	const squadId = snapshot(
-		await leader.squads({ action: "create", name: "Восьмёрка" }),
+		await leader.squads({ action: "create", name: "Двести" }),
 	).squad?.id;
-	if (!squadId) throw Error("Squad missing");
-	const [ninth, outsider] = [others[7], others[8]];
-	if (!ninth || !outsider) throw Error("Missing users");
-	for (const user of others.slice(0, 8))
-		snapshot(await leader.squads({ action: "invite", userId: user.id }));
-	for (const user of others.slice(0, 7))
-		snapshot(await user.squads({ action: "join", squadId }));
-	expect((await leader.social()).squad?.members).toHaveLength(8);
-	expect(await ninth.squads({ action: "join", squadId })).toEqual({
+	if (!squadId) throw Error("Clan missing");
+	// Names do not repeat between people, whatever the letter case.
+	expect(await last.squads({ action: "create", name: "двести" })).toEqual({
 		status: 409,
-		body: { error: "В скваде уже 8 участников." },
+		body: { error: "Такой клан уже есть. Придумайте другое название." },
 	});
+	// 198 members arrive straight in the disposable database; the last places go through the API.
+	for (let i = 0; i < 198; i++)
+		app.sql(
+			"INSERT INTO squad_members(user_id,squad_id,joined_at) VALUES(?,?,?)",
+			app.account(`Игрок ${i + 1}`).id,
+			squadId,
+			Date.now() + i + 1,
+		);
+	snapshot(await leader.squads({ action: "invite", userId: joiner.id }));
+	snapshot(await leader.squads({ action: "invite", userId: last.id }));
+	snapshot(await joiner.squads({ action: "join", squadId }));
+	expect((await leader.social()).squad?.members).toHaveLength(200);
+	expect(await last.squads({ action: "join", squadId })).toEqual({
+		status: 409,
+		body: { error: "В клане уже 200 участников." },
+	});
+	expect((await last.social()).squadInvites).toHaveLength(1);
+	snapshot(await last.squads({ action: "decline", squadId }));
 	expect(
-		(await leader.squads({ action: "invite", userId: outsider.id })).status,
+		(await leader.squads({ action: "invite", userId: last.id })).status,
 	).toBe(409);
-	expect((await ninth.social()).squadInvites).toHaveLength(1);
-	// One squad per user: members can neither create nor join another one.
+	// One clan per user: members can neither create nor join another one.
 	const second = snapshot(
-		await outsider.squads({ action: "create", name: "Другой" }),
+		await last.squads({ action: "create", name: "Другой" }),
 	).squad?.id;
-	if (!second) throw Error("Second squad missing");
-	snapshot(await outsider.squads({ action: "invite", userId: leader.id }));
+	if (!second) throw Error("Second clan missing");
+	snapshot(await last.squads({ action: "invite", userId: leader.id }));
 	for (const data of [
 		{ action: "create", name: "Ещё один" },
 		{ action: "join", squadId: second },
 	])
 		expect(await leader.squads(data)).toEqual({
 			status: 409,
-			body: { error: "Сначала выйдите из текущего сквада." },
+			body: { error: "Сначала выйдите из текущего клана." },
 		});
 	expect((await leader.social()).squadInvites.map((row) => row.squadId)).toEqual(
 		[second],
 	);
-});
+}, 30_000);
 
 test("hosted adapter fails closed before social.sql and maps database failures", async () => {
 	const owner = randomUUID(),
@@ -572,7 +595,7 @@ test("hosted adapter fails closed before social.sql and maps database failures",
 	const ctx = { tokens: { access: "session-test" }, setTokens() {} };
 	await expect(store.social(ctx)).rejects.toMatchObject({
 		status: 503,
-		message: "Друзья и сквады появятся после обновления сервера.",
+		message: "Друзья и кланы появятся после обновления сервера.",
 	});
 	expect(calls[0]).toEqual({ path: "/rest/v1/rpc/sb_social", body: {} });
 	reply = () =>
@@ -620,7 +643,7 @@ test("hosted adapter fails closed before social.sql and maps database failures",
 			outgoing: [],
 			squad: {
 				id: squad,
-				name: "Сквад",
+				name: "Клан",
 				leaderId: owner,
 				createdAt: 1765000000000,
 				members: [
@@ -657,8 +680,20 @@ test("hosted adapter fails closed before social.sql and maps database failures",
 		lastSeen: 1765000000000,
 		squadId: squad,
 	});
-	expect(view.limits).toEqual({ friends: 200, squadMembers: 8 });
+	expect(view.limits).toEqual({ friends: 200, squadMembers: 200 });
 	await expect(
 		store.social({ tokens: { access: "" }, setTokens() {} }),
 	).rejects.toMatchObject({ status: 401 });
+});
+
+test("clans.sql carries the same sb_squads function as social.sql", async () => {
+	const read = (name: string) =>
+		readFile(new URL(`../apps/platform/${name}`, import.meta.url), "utf8");
+	const body = (sql: string) => {
+		const start = sql.search(/create (or replace )?function public\.sb_squads\(/);
+		return sql.slice(sql.indexOf("(", start), sql.indexOf("end; $$;", start));
+	};
+	const clans = body(await read("clans.sql"));
+	expect(clans).toContain(">=200 then raise exception 'squad_full'");
+	expect(clans).toBe(body(await read("social.sql")));
 });

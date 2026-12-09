@@ -41,6 +41,8 @@ create table public.sb_squad_members (
   joined_at timestamptz not null default clock_timestamp()
 );
 create index sb_squad_members_squad on public.sb_squad_members(squad_id,joined_at);
+-- Clan names do not repeat between people, whatever the letter case.
+create unique index sb_squads_name on public.sb_squads(lower(name));
 create table public.sb_squad_invites (
   squad_id uuid not null references public.sb_squads(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -232,7 +234,10 @@ begin
     if mine is not null then raise exception 'in_squad'; end if;
     if p_name is null or char_length(btrim(p_name)) not between 1 and 32
       or p_name ~ '[[:cntrl:]‪-‮⁦-⁩]' then raise exception 'invalid'; end if;
-    insert into public.sb_squads(name,leader_id) values(btrim(p_name),me) returning id into mine;
+    begin
+      insert into public.sb_squads(name,leader_id) values(btrim(p_name),me) returning id into mine;
+    exception when unique_violation then raise exception 'name_taken';
+    end;
     insert into public.sb_squad_members(user_id,squad_id) values(me,mine);
   elsif p_action in ('join','decline') then
     if p_squad is null then raise exception 'invalid'; end if;
@@ -244,7 +249,7 @@ begin
       if not found or not exists(select 1 from public.sb_squad_invites where squad_id=p_squad and user_id=me) then
         raise exception 'no_invite';
       end if;
-      if (select count(*) from public.sb_squad_members where squad_id=p_squad)>=8 then raise exception 'squad_full'; end if;
+      if (select count(*) from public.sb_squad_members where squad_id=p_squad)>=200 then raise exception 'squad_full'; end if;
       delete from public.sb_squad_invites where squad_id=p_squad and user_id=me;
       insert into public.sb_squad_members(user_id,squad_id) values(me,p_squad);
     end if;
@@ -274,8 +279,8 @@ begin
       end if;
       if not exists(select 1 from public.sb_squad_members where user_id=p_user and squad_id=mine)
         and not exists(select 1 from public.sb_squad_invites where squad_id=mine and user_id=p_user) then
-        if (select count(*) from public.sb_squad_members where squad_id=mine)>=8 then raise exception 'squad_full'; end if;
-        if (select count(*) from public.sb_squad_invites where squad_id=mine)>=20 then raise exception 'invite_limit'; end if;
+        if (select count(*) from public.sb_squad_members where squad_id=mine)>=200 then raise exception 'squad_full'; end if;
+        if (select count(*) from public.sb_squad_invites where squad_id=mine)>=50 then raise exception 'invite_limit'; end if;
         insert into public.sb_squad_invites(squad_id,user_id,from_id) values(mine,p_user,me);
       end if;
     elsif squad.leader_id<>me then

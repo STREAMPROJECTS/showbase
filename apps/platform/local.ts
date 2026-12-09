@@ -12,12 +12,15 @@ import { achievements, profileView } from "./achievements.js";
 import { catalog, diagnosticModule } from "./catalog.js";
 import {
 	type Context,
+	defaultStyle,
 	type FriendAction,
 	friendCodeAlphabet,
 	loggedOut,
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
+	type ProfileEdit,
+	picture,
 	type RoundResults,
 	type SocialFailure,
 	type SocialSnapshot,
@@ -26,6 +29,7 @@ import {
 	socialLimits,
 	statsError,
 	statsLimits,
+	storedStyle,
 	type User,
 } from "./contracts.js";
 
@@ -82,7 +86,10 @@ export class LocalPlatform implements PlatformStore {
     CREATE INDEX IF NOT EXISTS rounds_age ON rounds(created_at);
     CREATE TABLE IF NOT EXISTS round_players(room_code TEXT NOT NULL,round TEXT NOT NULL,ticket TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,won INTEGER NOT NULL,rank INTEGER,seconds INTEGER NOT NULL,recorded_at INTEGER NOT NULL,PRIMARY KEY(room_code,round,ticket),FOREIGN KEY(room_code,round) REFERENCES rounds(room_code,round) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS player_stats(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,games INTEGER NOT NULL,wins INTEGER NOT NULL,seconds INTEGER NOT NULL,best_rank INTEGER,last_played INTEGER NOT NULL,PRIMARY KEY(user_id,game_id));
-    CREATE TABLE IF NOT EXISTS achievements(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,id TEXT NOT NULL,earned_at INTEGER NOT NULL,PRIMARY KEY(user_id,id));`);
+    CREATE TABLE IF NOT EXISTS achievements(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,id TEXT NOT NULL,earned_at INTEGER NOT NULL,PRIMARY KEY(user_id,id));
+    CREATE TABLE IF NOT EXISTS profile_style(user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,bio TEXT NOT NULL DEFAULT '',background TEXT NOT NULL DEFAULT 'violet',avatar TEXT NOT NULL DEFAULT 'twitch',accent TEXT NOT NULL DEFAULT 'lime');
+    CREATE TABLE IF NOT EXISTS game_achievements(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,id TEXT NOT NULL,earned_at INTEGER NOT NULL,PRIMARY KEY(user_id,game_id,id));
+    CREATE TABLE IF NOT EXISTS host_stats(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,rounds INTEGER NOT NULL,best_crowd INTEGER NOT NULL,last_hosted INTEGER NOT NULL,PRIMARY KEY(user_id,game_id));`);
 	}
 	async games() {
 		return catalog;
@@ -135,10 +142,17 @@ export class LocalPlatform implements PlatformStore {
 			)
 			.get(digest(ctx.tokens.access), Date.now());
 		if (!row) return loggedOut();
+		const style = storedStyle.parse(
+			this.db
+				.prepare("SELECT bio,background,avatar,accent FROM profile_style WHERE user_id=?")
+				.get(String(row.id)) ?? {},
+		);
 		const user: User = {
 			id: String(row.id),
 			email: String(row.email),
 			name: String(row.name),
+			style,
+			picture: picture(style, null),
 		};
 		return {
 			user,
@@ -160,9 +174,28 @@ export class LocalPlatform implements PlatformStore {
 		if (!user) throw new PlatformError(401, "Войдите в аккаунт.");
 		return user;
 	}
-	async rename(name: string, ctx: Context) {
+	async editProfile(changes: ProfileEdit, ctx: Context) {
 		const user = await this.requireUser(ctx);
-		this.db.prepare("UPDATE accounts SET name=? WHERE id=?").run(name, user.id);
+		this.transaction(() => {
+			if (changes.name !== undefined)
+				this.run("UPDATE accounts SET name=? WHERE id=?", changes.name, user.id);
+			const base = user.style ?? defaultStyle;
+			const style = {
+				bio: changes.bio ?? base.bio,
+				background: changes.background ?? base.background,
+				avatar: changes.avatar ?? base.avatar,
+				accent: changes.accent ?? base.accent,
+			};
+			this.run(
+				`INSERT INTO profile_style(user_id,bio,background,avatar,accent) VALUES(?,?,?,?,?)
+				ON CONFLICT(user_id) DO UPDATE SET bio=excluded.bio,background=excluded.background,avatar=excluded.avatar,accent=excluded.accent`,
+				user.id,
+				style.bio,
+				style.background,
+				style.avatar,
+				style.accent,
+			);
+		});
 		return this.session(ctx);
 	}
 	async acquire(id: string, ctx: Context) {
@@ -286,6 +319,11 @@ export class LocalPlatform implements PlatformStore {
 			switch (args.action) {
 				case "create": {
 					if (mine) throw socialError("in_squad");
+					// Clan names do not repeat between people, whatever the letter case.
+					const wanted = args.name.toLocaleLowerCase("ru");
+					for (const row of this.db.prepare("SELECT name FROM squads").all())
+						if (String(row.name).toLocaleLowerCase("ru") === wanted)
+							throw socialError("name_taken");
 					const id = randomUUID();
 					this.run(
 						"INSERT INTO squads(id,name,leader_id,created_at) VALUES(?,?,?,?)",
@@ -472,7 +510,7 @@ export class LocalPlatform implements PlatformStore {
 			);
 			return id;
 		});
-		return { ticket, name: user.name, avatar: null };
+		return { ticket, name: user.name, avatar: user.picture ?? null };
 	}
 	async recordResults(args: RoundResults, ctx: Context) {
 		const { id: owner } = await this.requireUser(ctx);
@@ -570,7 +608,7 @@ export class LocalPlatform implements PlatformStore {
 					p.rank,
 					now,
 				);
-				this.award(p.user, now);
+				this.award(p.user, args.gameId, now);
 			}
 			this.run(
 				"UPDATE rounds SET players=players+? WHERE room_code=? AND round=?",
@@ -578,6 +616,24 @@ export class LocalPlatform implements PlatformStore {
 				args.room,
 				args.round,
 			);
+			// The organizer's own card for this game: rounds run and the biggest crowd.
+			const crowd = Number(
+				this.get(
+					"SELECT players FROM rounds WHERE room_code=? AND round=?",
+					args.room,
+					args.round,
+				)?.players,
+			);
+			this.run(
+				`INSERT INTO host_stats(user_id,game_id,rounds,best_crowd,last_hosted) VALUES(?,?,?,?,?)
+				ON CONFLICT(user_id,game_id) DO UPDATE SET rounds=rounds+excluded.rounds,best_crowd=max(best_crowd,excluded.best_crowd),last_hosted=excluded.last_hosted`,
+				owner,
+				args.gameId,
+				existing ? 0 : 1,
+				crowd,
+				now,
+			);
+			this.award(owner, args.gameId, now);
 			return fresh.size;
 		});
 		return { recorded };
@@ -585,10 +641,16 @@ export class LocalPlatform implements PlatformStore {
 	async profileStats(ctx: Context) {
 		const { id } = await this.requireUser(ctx);
 		const listings = [...catalog, diagnosticModule];
+		// Every game the account played or hosted, latest first.
 		return profileView(
 			this.db
 				.prepare(
-					"SELECT game_id,games,wins,seconds,best_rank,last_played FROM player_stats WHERE user_id=? ORDER BY last_played DESC,game_id",
+					`SELECT g.game_id,coalesce(p.games,0) AS games,coalesce(p.wins,0) AS wins,coalesce(p.seconds,0) AS seconds,p.best_rank,
+					coalesce(h.rounds,0) AS hosted,coalesce(h.best_crowd,0) AS best_crowd,max(coalesce(p.last_played,0),coalesce(h.last_hosted,0)) AS last_played
+					FROM (SELECT game_id FROM player_stats WHERE user_id=?1 UNION SELECT game_id FROM host_stats WHERE user_id=?1) g
+					LEFT JOIN player_stats p ON p.user_id=?1 AND p.game_id=g.game_id
+					LEFT JOIN host_stats h ON h.user_id=?1 AND h.game_id=g.game_id
+					ORDER BY last_played DESC,g.game_id`,
 				)
 				.all(id)
 				.map((row) => {
@@ -600,35 +662,54 @@ export class LocalPlatform implements PlatformStore {
 						wins: Number(row.wins),
 						seconds: Number(row.seconds),
 						bestRank: epoch(row.best_rank),
+						hosted: Number(row.hosted),
+						bestCrowd: Number(row.best_crowd),
 						lastPlayed: Number(row.last_played),
 					};
 				}),
 			this.db
-				.prepare("SELECT id,earned_at FROM achievements WHERE user_id=?")
+				.prepare("SELECT game_id,id,earned_at FROM game_achievements WHERE user_id=?")
 				.all(id)
-				.map((row) => ({ id: String(row.id), earnedAt: Number(row.earned_at) })),
+				.map((row) => ({
+					gameId: String(row.game_id),
+					id: String(row.id),
+					earnedAt: Number(row.earned_at),
+				})),
 		);
 	}
 	private listings() {
 		return this.sdkFixture ? [...catalog, diagnosticModule] : catalog;
 	}
-	// Grants every achievement whose threshold the player's totals have crossed.
-	private award(user: string, now: number) {
-		const sum = this.get(
-			"SELECT coalesce(sum(games),0) AS g,coalesce(sum(wins),0) AS w,coalesce(sum(seconds),0) AS s,min(best_rank) AS r FROM player_stats WHERE user_id=?",
+	// Grants every achievement of the game whose threshold the account's totals in it have crossed.
+	private award(user: string, gameId: string, now: number) {
+		const played = this.get(
+			"SELECT games,wins,seconds,best_rank FROM player_stats WHERE user_id=? AND game_id=?",
 			user,
+			gameId,
+		);
+		const hosted = this.get(
+			"SELECT rounds,best_crowd FROM host_stats WHERE user_id=? AND game_id=?",
+			user,
+			gameId,
 		);
 		const reached = {
-			games: Number(sum?.g),
-			wins: Number(sum?.w),
-			seconds: Number(sum?.s),
-			bestRank: epoch(sum?.r),
+			player: {
+				games: Number(played?.games ?? 0),
+				wins: Number(played?.wins ?? 0),
+				seconds: Number(played?.seconds ?? 0),
+				bestRank: epoch(played?.best_rank),
+			},
+			host: {
+				rounds: Number(hosted?.rounds ?? 0),
+				bestCrowd: Number(hosted?.best_crowd ?? 0),
+			},
 		};
 		for (const a of achievements)
 			if (a.earned(reached))
 				this.run(
-					"INSERT INTO achievements(user_id,id,earned_at) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+					"INSERT INTO game_achievements(user_id,game_id,id,earned_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
 					user,
+					gameId,
 					a.id,
 					now,
 				);
@@ -724,10 +805,13 @@ export class LocalPlatform implements PlatformStore {
 				? ("online" as const)
 				: ("offline" as const);
 		};
+		// Friends see the chosen preset avatar; the local platform has no Twitch pictures.
+		const face = (id: string) =>
+			picture(storedStyle.parse(this.get("SELECT avatar FROM profile_style WHERE user_id=?", id) ?? {}), null);
 		const person = (row: Record<string, SQLOutputValue>) => ({
 			id: String(row.id),
 			name: String(row.name),
-			avatar: null,
+			avatar: face(String(row.id)),
 		});
 		const self = this.get(
 			"SELECT a.name,p.friend_code FROM accounts a JOIN social_profiles p ON p.user_id=a.id WHERE a.id=?",
@@ -742,7 +826,7 @@ export class LocalPlatform implements PlatformStore {
 			me: {
 				id: me,
 				name: String(self?.name),
-				avatar: null,
+				avatar: face(me),
 				friendCode: String(self?.friend_code),
 			},
 			friends: all(

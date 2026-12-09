@@ -1,7 +1,7 @@
 'use strict';
 // The host and the player can have the same lobby open in different tabs.
 window.drawAudio = (() => {
-  let ctx, jubileeBuffer, loading, playingJubilee;
+  let ctx;
   function preferences() {
     try { return JSON.parse(localStorage.getItem('settings')) || {}; }
     catch { return {}; }
@@ -16,11 +16,6 @@ window.drawAudio = (() => {
     if (!(window.AudioContext || window.webkitAudioContext)) return;
     const audio = context();
     if (audio.state !== 'running') audio.resume().catch(() => {});
-    if (!loading && !jubileeBuffer) {
-      loading = fetch('/lotomal/jubilee-sound.mp3').then(r => r.arrayBuffer())
-        .then(bytes => audio.decodeAudioData(bytes)).then(buffer => { jubileeBuffer = buffer; })
-        .catch(() => {}).finally(() => { loading = null; });
-    }
     audio.onstatechange = () => {
       const button = document.getElementById('unlockDrawSound');
       if (button && audio.state === 'running') button.hidden = true;
@@ -28,10 +23,6 @@ window.drawAudio = (() => {
   }
   function syncSettings() {
     const prefs = preferences();
-    if (!enabled(prefs.sound) || !enabled(prefs.jubilee)) {
-      playingJubilee?.stop();
-      playingJubilee = null;
-    }
     const button = document.getElementById('unlockDrawSound');
     if (button && !enabled(prefs.sound)) button.hidden = true;
   }
@@ -70,18 +61,9 @@ window.drawAudio = (() => {
         if (localStorage.getItem('lotomal-last-sounded-draw') === draw) return;
         localStorage.setItem('lotomal-last-sounded-draw',draw);
       } catch { /* Playback also works when browser storage is unavailable. */ }
-      if (number % 5 === 0 && enabled(prefs.jubilee) && jubileeBuffer) {
-        const source = audio.createBufferSource();
-        source.buffer = jubileeBuffer;
-        source.connect(audio.destination);
-        playingJubilee?.stop();
-        playingJubilee = source;
-        source.onended = () => { if (playingJubilee === source) playingJubilee = null; };
-        source.start();
-      } else {
-        strike(audio,300,80,.5,.35);
-        strike(audio,600,300,.2,.2);
-      }
+      // Every barrel sounds the same: the special tune on every fifth number is gone.
+      strike(audio,300,80,.5,.35);
+      strike(audio,600,300,.2,.2);
     }
     if (navigator.locks) navigator.locks.request('lotomal-draw-sound',emit).catch(emit);
     else emit();

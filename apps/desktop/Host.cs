@@ -295,7 +295,7 @@ namespace Showbase
         HttpClient http;
         CookieContainer cookies;
         Uri sessionOrigin;
-        bool twitchLinked, discovery, streamLoading, updating, restoreStarted;
+        bool twitchLinked, discovery, streamLoading, updating, restoreStarted, presenceLive, discoveryAsked;
         readonly HttpClient images = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
         {
             MaxResponseContentBufferSize = 512 * 1024,
@@ -577,17 +577,23 @@ namespace Showbase
                 Restore();
             };
             tray.Visible = true;
-            Resize += delegate
-            {
-                if (WindowState == FormWindowState.Minimized)
-                    Hide();
-            };
+            // A minimized window stays on the taskbar: hiding it made a double click on the
+            // taskbar button send Showbase to the hidden tray icons.
             Shown += delegate
             {
                 Event("Открыт Showbase Host");
                 Render();
                 StartShell();
                 StartBroker();
+                // Check for a new version right after launch, before the organizer starts a lobby.
+                var firstCheck = new System.Windows.Forms.Timer { Interval = 3000 };
+                firstCheck.Tick += delegate
+                {
+                    firstCheck.Stop();
+                    firstCheck.Dispose();
+                    AutoUpdate();
+                };
+                firstCheck.Start();
             };
             FormClosing += ClosingApp;
             if (ShellAvailable())
@@ -1498,8 +1504,9 @@ namespace Showbase
                 http.Dispose();
             originGeneration++;
             accountId = displayName = avatar = "";
+            profileStyle = new Dictionary<string, object>();
             entitlements.Clear();
-            discovery = twitchLinked = restoreStarted = false;
+            discovery = twitchLinked = restoreStarted = presenceLive = discoveryAsked = false;
             streamStatus = "";
             streamLoading = false;
             streams = new Dictionary<string, object>[0];
@@ -1639,8 +1646,23 @@ namespace Showbase
             }
         }
 
+        // The channel shows in Showbase streams only while this computer runs a lobby for the internet:
+        // Showbase may stay open while the streamer chats or plays something else.
         bool Presence(bool active)
         {
+            if (active && !(Flag("running") && Flag("publicPilot")))
+            {
+                if (!presenceLive)
+                    return false;
+                active = false;
+            }
+            // Listing is always on for a Twitch account; older accounts that turned it off are switched on once.
+            if (active && twitchLinked && !discovery && !discoveryAsked && accountId.Length != 0)
+            {
+                discoveryAsked = true;
+                EnableDiscovery();
+                return false;
+            }
             if ((active && loggingOut) || !Flag("publicPilot") || !twitchLinked || !discovery || accountId.Length == 0 || Value("presenceDevice").Length != 64 || broker == null)
                 return false;
             try
@@ -1650,6 +1672,7 @@ namespace Showbase
                     return false;
                 broker.StandardInput.WriteLine(json.Serialize(new { cmd = "presence", value = new { active = active, cookie = cookie } }));
                 presenceIssued++;
+                presenceLive = active;
                 return true;
             }
             catch (InvalidOperationException)
@@ -1731,6 +1754,25 @@ namespace Showbase
             return matched ? result : null;
         }
 
+        // The browser tab that Twitch returns to. Static text only: no scripts, nothing from the request.
+        static string CallbackPage(bool ok)
+        {
+            string title = ok ? "Вы вошли через Twitch" : "Ссылка входа устарела";
+            string text = ok
+                ? "Возвращайтесь в Showbase — он закончит вход сам. Эту вкладку можно закрыть, бочонки уже ждут."
+                : "Вернитесь в Showbase и нажмите «Войти через Twitch» ещё раз.";
+            string mark = ok
+                ? "<path d=\"M20 34l9 9 19-21\" fill=\"none\" stroke=\"#141414\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+                : "<path d=\"M34 18v20M34 48v1\" fill=\"none\" stroke=\"#141414\" stroke-width=\"7\" stroke-linecap=\"round\"/>";
+            return "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + title + " · Showbase</title><style>" +
+                "*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:grid;place-items:center;padding:24px;background:#141318;color:#fff;font:16px/1.5 \"Segoe UI\",system-ui,sans-serif;" +
+                "background-image:radial-gradient(rgba(255,255,255,.06) 1.4px,transparent 1.6px);background-size:16px 16px}" +
+                ".card{max-width:440px;padding:36px 34px 32px;border-radius:30px;background:#7a63ff;text-align:center;box-shadow:0 0 0 6px #141318,0 0 0 9px #fff3d1,0 30px 60px rgba(0,0,0,.45)}" +
+                ".mark{width:84px;height:84px;margin:0 auto 18px;display:grid;place-items:center;border-radius:50%;background:" + (ok ? "#b8ec2f" : "#ffd52e") + ";border:5px solid #141414}" +
+                "h1{margin:0 0 10px;font:900 26px/1.15 \"Segoe UI Black\",\"Segoe UI\",system-ui,sans-serif}p{margin:0;color:#f3efff}.brand{margin-top:22px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:12px;color:#fff3d1}" +
+                "</style></head><body><main class=\"card\"><div class=\"mark\"><svg width=\"68\" height=\"68\" viewBox=\"0 0 68 68\" aria-hidden=\"true\">" + mark + "</svg></div><h1>" + title + "</h1><p>" + text + "</p><div class=\"brand\">Showbase</div></main></body></html>";
+        }
+
         async Task<string> ReadCallback(TcpListener listener, int port, string state)
         {
             var deadline = Task.Delay(TimeSpan.FromMinutes(4));
@@ -1759,8 +1801,11 @@ namespace Showbase
                     }
 
                     string code = request.EndsWith("\r\n\r\n", StringComparison.Ordinal) ? Callback(request, port, state) : null;
-                    string message = code == null ? "Invalid callback." : "Return to Showbase Host to finish signing in.";
-                    byte[] response = Encoding.ASCII.GetBytes("HTTP/1.1 " + (code == null ? "400 Bad Request" : "200 OK") + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: " + message.Length + "\r\n\r\n" + message);
+                    byte[] page = Encoding.UTF8.GetBytes(CallbackPage(code != null));
+                    byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + (code == null ? "400 Bad Request" : "200 OK") + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " + page.Length + "\r\n\r\n");
+                    byte[] response = new byte[head.Length + page.Length];
+                    Buffer.BlockCopy(head, 0, response, 0, head.Length);
+                    Buffer.BlockCopy(page, 0, response, head.Length, page.Length);
                     try
                     {
                         await stream.WriteAsync(response, 0, response.Length);
@@ -2018,23 +2063,6 @@ namespace Showbase
                         Open(new Uri(web, "/#profile").AbsoluteUri);
                     }));
                 Line(acquired ? "В библиотеке аккаунта: " + Value("gameTitle") : "Библиотека аккаунта пока пуста", 11, 32, Muted);
-                if (twitchLinked)
-                {
-                    var toggle = new DarkCheckBox
-                    {
-                        Text = "Показывать канал в эфирах Showbase",
-                        Width = Span,
-                        Height = D(40),
-                        Checked = discovery
-                    };
-                    toggle.CheckedChanged += async delegate
-                    {
-                        toggle.Enabled = false;
-                        await SetDiscovery(toggle.Checked);
-                    };
-                    body.Controls.Add(toggle);
-                }
-
                 Row(Button("Открыть магазин", 174, delegate
                 {
                     Jump("store");
@@ -2081,12 +2109,33 @@ namespace Showbase
             avatar = FieldValue(twitch, "avatar");
             if (!Regex.IsMatch(avatar, @"\Ahttps://static-cdn\.jtvnw\.net/[\w./-]{1,400}\z"))
                 avatar = "";
+            // The chosen profile picture: the Twitch one or a preset emoji.
+            var picture = FieldValue(user, "picture");
+            if (Regex.IsMatch(picture, @"\Ahttps://static-cdn\.jtvnw\.net/[\w./-]{1,400}\z") || PresetAvatar(picture))
+                avatar = picture;
+            profileStyle = new Dictionary<string, object>();
+            var style = user == null || !user.ContainsKey("style") ? null : user["style"] as Dictionary<string, object>;
+            foreach (var key in new[] { "background", "avatar", "accent" })
+            {
+                var value = FieldValue(style, key);
+                if (Regex.IsMatch(value, @"\A[a-z]{2,12}\z"))
+                    profileStyle[key] = value;
+            }
+            var bio = FieldValue(style, "bio");
+            if (bio.Length <= 140)
+                profileStyle["bio"] = bio;
             entitlements.Clear();
             var titles = s["library"] as System.Collections.IEnumerable;
             if (titles != null)
                 foreach (var id in titles)
                     entitlements.Add(Convert.ToString(id));
             PersistSession();
+        }
+
+        // A preset avatar is a short emoji: no Latin letters, digits or control characters.
+        static bool PresetAvatar(string value)
+        {
+            return value.Length > 0 && value.Length <= 8 && !Regex.IsMatch(value, @"[\x00-\x7f]");
         }
 
         async Task<HttpResponseMessage> Post(string path, object value)
@@ -2315,7 +2364,7 @@ namespace Showbase
         {
             if (closing)
                 return;
-            if (Flag("running") && e.CloseReason == CloseReason.UserClosing && MessageBox.Show(this, "Остановить сервер и выйти? Прогресс сохранён на компьютере.", "Завершить Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            if (Flag("running") && e.CloseReason == CloseReason.UserClosing && MessageBox.Show(this, "Остановить лобби и выйти? Игроки отключатся.", "Завершить Showbase", MessageBoxButtons.YesNo) != DialogResult.Yes)
             {
                 e.Cancel = true;
                 return;

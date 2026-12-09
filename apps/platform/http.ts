@@ -292,12 +292,12 @@ export function createPlatform(options: Options) {
 							result = await store.logout(ctx);
 							break;
 						case "/api/profile":
-							result = await store.rename(
+							result = await store.editProfile(
 								validate(
 									editProfile,
 									data,
-									"Укажите имя длиной от 1 до 40 символов.",
-								).name,
+									"Проверьте профиль: имя от 1 до 40 символов, «о себе» до 140, оформление из списка.",
+								),
 								ctx,
 							);
 							break;
@@ -348,10 +348,10 @@ export function createPlatform(options: Options) {
 									squadAction,
 									data,
 									action === "create"
-										? "Назовите сквад: от 1 до 32 символов без служебных знаков."
+										? "Назовите клан: от 1 до 32 символов без служебных знаков."
 										: action === "lobby"
 											? "Укажите код комнаты из восьми символов или null."
-											: "Проверьте параметры сквада.",
+											: "Проверьте параметры клана.",
 								),
 								ctx,
 							);

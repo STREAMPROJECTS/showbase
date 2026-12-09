@@ -366,6 +366,7 @@
           max-width:90%; max-height:90%;
         }
 
+        .mark-panel .mark-hint { margin: 4px 0 0; color: var(--muted, rgba(255,255,255,.65)); font-size: 14px; }
         /* Выбор стиля — плитки */
         .mark-style-picker {
           display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
@@ -641,11 +642,6 @@
         </div>
       </div>
 
-      <!-- Стиль закрашивания (перенесён из настроек) -->
-      <div style="padding:16px; background:var(--soft); border-radius:12px; margin-top:12px;">
-        <div class="settings-label" style="font-size:15px;color:var(--ink);margin-bottom:8px;">Отметка на билете</div>
-        <div class="mark-style-picker" id="markStylePicker"></div>
-      </div>
       <button type="button" class="btn-secondary" id="twitchLogout" style="display:none" onclick="logoutTwitch()"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#log-out"></use></svg>Выйти из Twitch-профиля</button>
     </div>
   </div>
@@ -660,7 +656,6 @@
 
     <div class="profile-card">
       <button type="button" class="settings-item" id="soundToggle" role="switch" aria-checked="true" onclick="toggleSetting('sound')"><span class="setting-name"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#volume-2"></use></svg>Звуковые эффекты</span><span class="switch-track"><span class="toggle-thumb"></span></span></button>
-      <button type="button" class="settings-item" id="jubileeToggle" role="switch" aria-checked="true" onclick="toggleSetting('jubilee')"><span class="setting-name"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#music-2"></use></svg>Звук на каждое пятое число</span><span class="switch-track"><span class="toggle-thumb"></span></span></button>
       <button type="button" class="settings-item" id="vibrationToggle" hidden role="switch" aria-checked="true" onclick="toggleSetting('vibration')"><span class="setting-name"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#vibrate"></use></svg>Вибрация</span><span class="switch-track"><span class="toggle-thumb"></span></span></button>
       <button type="button" class="settings-item" id="animationsToggle" role="switch" aria-checked="true" onclick="toggleSetting('animations')"><span class="setting-name"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#sparkles"></use></svg>Анимации</span><span class="switch-track"><span class="toggle-thumb"></span></span></button>
 
@@ -770,6 +765,12 @@
         </div>
         <button type="button" class="btn-primary" id="returnToCardBtn" hidden onclick="returnToCard()"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#ticket"></use></svg>Вернуться к карточке</button>
         <div id="playerWaiting" role="status">Ждём начала игры…</div>
+        <!-- While the lobby waits, players pick how their marks look on the ticket. -->
+        <section class="pre-panel mark-panel">
+          <div class="pre-panel-head"><h2>Чем закрашивать</h2></div>
+          <p class="mark-hint">Выберите отметку или загрузите свою картинку — её увидите только вы.</p>
+          <div class="mark-style-picker" id="markStylePicker"></div>
+        </section>
         <section class="pre-panel roster">
           <div class="pre-panel-head"><h2>Игроки</h2><span id="lobbyPlayerCount"></span></div>
           <div id="playersContainer"></div>
@@ -944,7 +945,7 @@
     var drawnNumbers = new Set();
     var drawnOrder = []; // порядок выпадения
     var gameScreenShown = false;
-    const DEFAULT_SETTINGS = { sound: true, jubilee: true, vibration: true, animations: true };
+    const DEFAULT_SETTINGS = { sound: true, vibration: true, animations: true };
     let settings = { ...DEFAULT_SETTINGS };
 
     function toBoolSetting(value, fallback) {
@@ -961,7 +962,6 @@
       const source = (raw && typeof raw === 'object') ? raw : {};
       return {
         sound: toBoolSetting(source.sound, DEFAULT_SETTINGS.sound),
-        jubilee: toBoolSetting(source.jubilee, DEFAULT_SETTINGS.jubilee),
         vibration: toBoolSetting(source.vibration, DEFAULT_SETTINGS.vibration),
         animations: toBoolSetting(source.animations, DEFAULT_SETTINGS.animations),
       };
@@ -971,7 +971,7 @@
 
     function applySettingsUI() {
       document.getElementById('vibrationToggle').hidden = !supportsVibration;
-      ['sound', 'jubilee', 'vibration', 'animations'].forEach((setting) => {
+      ['sound', 'vibration', 'animations'].forEach((setting) => {
         const el = document.getElementById(setting + 'Toggle');
         if (el) { el.classList.toggle('active', !!settings[setting]); el.setAttribute('aria-checked', String(settings[setting])); }
       });
@@ -1942,7 +1942,8 @@
         };
         showScreen.lobbyTimer = setTimeout(refresh, 5000);
       }
-      if (screenId === 'profileScreen') { loadProfile(); initMarkPicker(); }
+      if (screenId === 'profileScreen') loadProfile();
+      if (screenId === 'lobbyWaitScreen') initMarkPicker();
     }
 
     // ====== ПРОФИЛЬ ======
@@ -2302,8 +2303,8 @@
       sessionStorage.removeItem('gameScreenShown');
     }
 
-    window.leaveLobby = () => {
-      if (!confirm('Выйти из лобби? Если игра уже началась, карточка и отметки сохранятся для возвращения по ссылке.')) return;
+    window.leaveLobby = async () => {
+      if (!(await window.sbConfirm('Выйти из лобби? Если раунд уже идёт, вернуться можно по той же ссылке — карточка будет на месте.', 'Выйти'))) return;
       if (currentLobbyId) sendWS({ type: 'leave_lobby' });
       clearGameSession();
       showScreen('mainMenu');
@@ -2316,7 +2317,7 @@
     }
 
     window.closeLobby = async () => {
-      if (!confirm('Закрыть лобби и выгнать всех?')) return;
+      if (!(await window.sbConfirm('Закрыть лобби? Все игроки выйдут из игры.', 'Закрыть'))) return;
       const response = await sendWS({ type: 'close_lobby' });
       if (response?.type !== 'left_lobby') { showToast('❌ ' + (response?.message || 'Не удалось закрыть лобби')); return; }
       clearGameSession();
@@ -2464,7 +2465,7 @@
       document.getElementById('startLobbyGameBtn').hidden = currentLobby.status === 'playing' || (!currentLobby.status && gameScreenShown);
       setLobbyInviteAddress(currentLobby.code);
       document.getElementById('waitRoomName').textContent = currentLobby.name || 'Комната ожидания';
-      document.getElementById('currentLobbyCode').textContent = currentLobby.code;
+      document.getElementById('currentLobbyCode').textContent = window.sbRoomCode || currentLobby.code;
       document.getElementById('lobbyPlayerCount').textContent =
         `${currentLobby.players.length} / ${currentLobby.maxPlayers}`;
 
@@ -2754,14 +2755,14 @@
     // Загружаем кастомные стили пользователя
     function loadCustomStyles() {
       try {
-        const saved = sessionStorage.getItem('customMarkStyles');
+        const saved = localStorage.getItem('customMarkStyles');
         const parsed = saved ? JSON.parse(saved) : [];
         return Array.isArray(parsed) ? parsed.filter(s => s && typeof s.id === 'string' && typeof s.img === 'string').slice(0, 5) : [];
       } catch(_) { return []; }
     }
 
     function saveCustomStyles(arr) {
-      sessionStorage.setItem('customMarkStyles', JSON.stringify(arr));
+      localStorage.setItem('customMarkStyles', JSON.stringify(arr));
     }
 
     function initMarkPicker() {
@@ -2796,7 +2797,7 @@
 
         btn.onclick = () => {
           currentMarkStyle = style.id;
-          sessionStorage.setItem('markStyle', style.id);
+          localStorage.setItem('markStyle', style.id);
           picker.querySelectorAll('.mark-style-btn').forEach(b => { b.classList.remove('active'); });
           btn.classList.add('active');
           if (cardNumbers.length) renderCard();
@@ -2818,7 +2819,7 @@
             saveCustomStyles(customs);
             if (currentMarkStyle === style.id) {
               currentMarkStyle = 'heart';
-              sessionStorage.setItem('markStyle', 'heart');
+              localStorage.setItem('markStyle', 'heart');
             }
             initMarkPicker();
             if (cardNumbers.length) renderCard();
@@ -2911,7 +2912,7 @@
       customs.push({ id, label: _markCropFileName, emoji: null, img: dataUrl, isPhoto: true, isCustom: true });
       saveCustomStyles(customs);
       currentMarkStyle = id;
-      sessionStorage.setItem('markStyle', id);
+      localStorage.setItem('markStyle', id);
       initMarkPicker();
       if (cardNumbers.length) renderCard();
       showToast('✅ Стиль загружен');
@@ -3107,7 +3108,7 @@
       button.innerHTML = '<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#trash-2"></use></svg>';
       button.setAttribute('aria-label', 'Удалить сообщение от ' + (message.nickname || 'игрока'));
       button.onclick = async () => {
-        if (!confirm('Удалить это сообщение у всех участников?')) return;
+        if (!(await window.sbConfirm('Удалить это сообщение у всех участников?', 'Удалить'))) return;
         const result = await sendAPI({ action: 'delete_chat_message', lobbyId: currentLobbyId, userId, messageId: message.id });
         if (result?.type !== 'chat_deleted') showToast(result?.message || 'Не удалось удалить сообщение');
       };
@@ -3210,7 +3211,7 @@
       if (isSuperAdmin) document.getElementById('adminMenuBtn').style.display = 'flex';
       initOverlayVariantPicker();
       // Загружаем стиль закрашивания
-      const savedMark = sessionStorage.getItem('markStyle');
+      const savedMark = localStorage.getItem('markStyle');
       if (savedMark) {
         const allStyles = [...MARK_STYLES, ...loadCustomStyles()];
         if (allStyles.find(s => s.id === savedMark)) currentMarkStyle = savedMark;

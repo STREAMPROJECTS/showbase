@@ -134,7 +134,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		await cold.goto(origin + "/#home", { waitUntil: "commit" });
 		await cold.locator(".discovery").getByText("Доступно", { exact: true }).first().waitFor();
 		assert.ok(await cold.locator("#navigation a").count() > 0);
-		assert.equal(await cold.locator(".game-ticket img").count(), 2);
+		assert.equal(await cold.locator(".game-ticket img").count(), 3);
 		const input = cold.getByLabel("Код лобби", { exact: true });
 		await input.fill("A1B2");
 		await input.evaluate(el => el.setSelectionRange(2, 2));
@@ -181,9 +181,9 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
 	await page("catalog", "Каталог игр");
 	await p.getByRole("button", { name: "Скоро", exact: true }).click();
-	assert.equal(await p.locator(".game-card").count(), 1);
+	assert.equal(await p.locator(".game-card").count(), 2);
 	assert.equal(await p.locator(".editions").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
-	await p.locator(".game-card").click();
+	await p.locator(".game-card", { hasText: "Поле чудес" }).click();
 	await p.getByRole("heading", { name: "Поле чудес", exact: true }).waitFor();
 	assert.equal(await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await page("catalog", "Каталог игр");
@@ -216,9 +216,18 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await ctx.addCookies([accountCookie]);
 	await p.reload();
 	await page("profile", "Профиль");
-	await p.getByLabel("Отображаемое имя").fill("Ведущий");
-	await p.getByRole("button", { name: "Сохранить имя" }).click();
-	await p.getByText("Имя сохранено.").waitFor();
+	await p.getByLabel("Ник").fill("Ведущий");
+	await p.getByLabel("О себе").fill("Тяну бочонки с 2026 года");
+	// Presets preview in the header before saving, then persist with the account.
+	await p.locator('.pick:has(input[name="avatar"][value="owl"])').click();
+	await p.locator('.pick:has(input[name="background"][value="forest"])').click();
+	await p.locator('.pick:has(input[name="accent"][value="sky"])').click();
+	assert.equal(await p.locator(".profile-head").getAttribute("data-bg"), "forest");
+	assert.equal(await p.locator(".profile-head .avatar .emoji").textContent(), "🦉");
+	await p.getByRole("button", { name: "Сохранить профиль" }).click();
+	await p.getByText("Профиль сохранён. Красота!").waitFor();
+	await p.locator(".profile-head .bio", { hasText: "Тяну бочонки с 2026 года" }).waitFor();
+	assert.equal(await p.locator(".profile-head").getAttribute("data-accent"), "sky");
 	await shot(p, "web-profile", { mask: [p.locator(".profile-head p")] });
 	// UI fixture. Backend ownership and real enrollment limits run against Postgres.
 	const registrations = [
@@ -481,16 +490,9 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.goto(`${origin}/#profile`);
 	await p.reload();
 	await p.getByText("Twitch подключён").waitFor();
-	const toggle = p.getByRole("checkbox", { name: "Показывать мой эфир" });
-	assert.equal(await toggle.isChecked(), false);
-	await toggle.check();
-	await p.route("**/api/discovery", (r) => {
-		assert.deepEqual(r.request().postDataJSON(), { enabled: true });
-		return r.fulfill({ json: { enabled: true } });
-	});
-	await p.getByRole("button", { name: "Сохранить приватность" }).click();
-	await p.getByText("Настройки приватности сохранены.").waitFor();
-	assert.equal(await toggle.isChecked(), true);
+	// The stream is listed automatically while the organizer's lobby is open: no switch to forget.
+	assert.equal(await p.getByRole("checkbox", { name: "Показывать мой эфир" }).count(), 0);
+	await p.getByText("пока в Showbase открыто ваше лобби").waitFor();
 	await p.emulateMedia({ reducedMotion: "reduce" });
 	await page("home", "Игровая площадка");
 	await p.reload();

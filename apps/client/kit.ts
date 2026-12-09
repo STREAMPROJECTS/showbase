@@ -66,6 +66,7 @@ export interface Model {
 		id: string;
 		name: string;
 		avatar: string;
+		style?: { bio?: string; background?: string; avatar?: string; accent?: string };
 		twitch: boolean;
 		discovery: boolean;
 		library: string[];
@@ -74,7 +75,7 @@ export interface Model {
 		cloud: boolean;
 	};
 	streams: { loading: boolean; status: string; items: Stream[] };
-	update: { busy: boolean; status: string; pending: string };
+	update: { busy: boolean; status: string; pending: string; installing?: boolean };
 	autostart: { available: boolean; enabled: boolean };
 }
 
@@ -87,13 +88,58 @@ export const attr = (name: string, on: boolean) => (on ? ` ${name}` : "");
 const stickers: Record<string, string> = {
 	lotomal: "identity/stickers/lotomal.webp",
 	"wheel-show": "identity/stickers/wheel.svg",
+	"quiz-board": "identity/stickers/quiz.svg",
 };
-const tones: Record<string, string> = { lotomal: "violet", "wheel-show": "yellow", "showbase.test-game": "sky" };
 export const sticker = (id: string) => stickers[id] ?? "identity/stickers/counter.svg";
-export const tone = (id: string) => tones[id] ?? "sky";
+// Every game sits on the same backdrop, so the shelf reads as one even row.
+export const tone = (_id: string) => "violet";
 
 export const statusLabel = (game: Listing) =>
 	game.status === "available" ? "Доступно" : game.status === "development" ? (game.id === "lotomal" ? "Локально в Host" : "В разработке") : "Скоро";
+
+// Profile look presets; apps/platform/contracts.ts keeps the same lists (tests/profile-style.test.ts).
+export const profileAvatars: Record<string, string> = {
+	fox: "🦊",
+	frog: "🐸",
+	cat: "🐱",
+	panda: "🐼",
+	octopus: "🐙",
+	unicorn: "🦄",
+	penguin: "🐧",
+	tiger: "🐯",
+	owl: "🦉",
+	duck: "🦆",
+	bear: "🐻",
+	alien: "👾",
+	robot: "🤖",
+	ghost: "👻",
+	dice: "🎲",
+	pizza: "🍕",
+	cactus: "🌵",
+	rocket: "🚀",
+	crown: "👑",
+};
+export const profileBackgrounds: [string, string][] = [
+	["violet", "Фиолетовый"],
+	["sunset", "Закат"],
+	["ocean", "Океан"],
+	["forest", "Лес"],
+	["night", "Ночь"],
+	["candy", "Конфета"],
+	["gold", "Золото"],
+	["paper", "Бумага"],
+];
+export const profileAccents: [string, string][] = [
+	["lime", "Лайм"],
+	["yellow", "Жёлтый"],
+	["pink", "Розовый"],
+	["sky", "Голубой"],
+	["orange", "Оранжевый"],
+	["mint", "Мятный"],
+];
+// A preset avatar is a short emoji: no ASCII at all.
+export const presetAvatar = (value: string | null | undefined) =>
+	Boolean(value) && String(value).length <= 8 && [...String(value)].every((ch) => ch.charCodeAt(0) > 127);
 
 const avatarTones = ["violet", "orange", "sky", "pink", "lime", "yellow", "mint"];
 export function avatar(name: string, url: string | null | undefined, id: string, size = "") {
@@ -102,7 +148,9 @@ export function avatar(name: string, url: string | null | undefined, id: string,
 	const image =
 		url && /^https:\/\/static-cdn\.jtvnw\.net\//.test(url)
 			? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy">`
-			: "";
+			: presetAvatar(url)
+				? `<span class="emoji">${esc(url)}</span>`
+				: "";
 	return `<span class="avatar${size ? ` ${size}` : ""}" data-tone="${avatarTones[index]}" aria-hidden="true">${image || letter}</span>`;
 }
 

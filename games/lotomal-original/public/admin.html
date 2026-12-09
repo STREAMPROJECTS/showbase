@@ -159,6 +159,29 @@
             box-shadow: 0 0 15px rgba(255, 215, 0, 0.5);
         }
 
+        .grid-number:disabled,
+        .btn-clear:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .status-note {
+            margin: 0 0 16px;
+            padding: 14px 18px;
+            border-radius: 14px;
+            background: rgba(255, 215, 0, 0.1);
+            border: 1px solid rgba(255, 215, 0, 0.35);
+            color: #ffe58a;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        .status-note[hidden] {
+            display: none;
+        }
+
         .grid-number.drawn {
             background: linear-gradient(145deg, #FFD700 0%, #DAA520 100%);
             color: #000;
@@ -381,6 +404,8 @@
             <button type="button" class="btn btn-clear" onclick="clearAll()">Очистить всё</button>
         </div>
 
+        <p class="status-note" id="statusNote" role="status">Игра ещё не началась. Бочонки можно тянуть после того, как ведущий нажмёт «Начать игру».</p>
+
         <div class="panel">
             <div class="section-title">Выпавшие бочонки</div>
             <div class="drawn-list" id="drawnList"></div>
@@ -542,6 +567,7 @@
                 case 'player_left': removePlayer(msg.userId); break;
                 case 'game_started': applyAdminState(msg); break;
                 case 'game_finished':
+                    setStatus('finished');
                     showWinner(msg.winnerName);
                     break;
                 case 'lobby_closed':
@@ -550,7 +576,23 @@
             }
         }
 
+        // Before the round starts the panel only shows the grid: drawing waits for «Начать игру».
+        let lobbyStatus = 'waiting';
+        function setStatus(status) {
+            if (status) lobbyStatus = status;
+            const playing = lobbyStatus === 'playing';
+            document.body.dataset.status = lobbyStatus;
+            for (const control of document.querySelectorAll('.grid-number, .btn-add, .btn-clear, #numberInput')) control.disabled = !playing;
+            const note = document.getElementById('statusNote');
+            if (note) {
+                note.hidden = playing;
+                note.textContent = lobbyStatus === 'finished'
+                    ? 'Раунд окончен. Следующий начнётся, когда ведущий нажмёт «Начать игру».'
+                    : 'Игра ещё не началась. Бочонки можно тянуть после того, как ведущий нажмёт «Начать игру».';
+            }
+        }
         function applyAdminState(state) {
+            setStatus(state.lobby?.status);
             if (state.revision !== undefined) adminRevision = state.revision;
             setDrawn(state.drawn || state.drawnNumbers || []);
             playersState.clear();
@@ -642,7 +684,7 @@
 
         async function removeNumber(num) {
             if (!lobbyId || !userId) return;
-            if (!confirm(`Удалить бочонок ${num}?`)) return;
+            if (!(await window.sbConfirm(`Убрать бочонок ${num}? Отметки игроков на нём тоже снимутся.`, 'Убрать'))) return;
             if (adminMutating) return;
             adminMutating = true;
             try {
@@ -658,7 +700,7 @@
 
         window.clearAll = async () => {
             if (!lobbyId || !userId) return;
-            if (!confirm('Удалить все выпавшие бочонки?')) return;
+            if (!(await window.sbConfirm('Убрать все выпавшие бочонки? Отметки игроков снимутся, раунд продолжится с чистого листа.', 'Убрать все'))) return;
             if (adminMutating) return;
             adminMutating = true;
             try {
@@ -803,6 +845,7 @@
             } catch (_) {}
             await resolveLobbyBinding();
             initGrid();
+            setStatus();
             if (!lobbyId) {
                 showServerError('Не указан lobbyId. Откройте админку из игры.');
                 return;
