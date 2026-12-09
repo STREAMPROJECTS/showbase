@@ -41,7 +41,7 @@ export const catalog = gameSchema.array().parse([
 		status: "development",
 		free: false,
 		category: "Лото",
-		version: "0.1.1",
+		version: "0.1.2",
 		cover: "/art/lotomal.webp",
 		developer: "Showbase",
 		players: "Игроки и зрители",

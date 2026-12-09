@@ -192,7 +192,7 @@ export function download(url: string) {
 				html(url) +
 				'">' +
 				icon("download") +
-				' Скачать для Windows</a><p class="notice">Alpha для Windows x64. Установщик без подписи Authenticode. Сверьте SHA-256 на странице выпуска.</p>'
+				' Скачать для Windows</a>'
 			: '<p class="notice">Установщик ещё не опубликован на этом стенде.</p>') +
 		'</div></section><div class="section-title"><h2>Как провести игру</h2></div><ol class="steps"><li><b>Установите Host</b><p>Откройте установщик на компьютере организатора.</p></li><li><b>Выберите игру</b><p>Откройте магазин Host и нажмите «Установить» у доступного модуля.</p></li><li><b>Создайте лобби</b><p>Отправьте участникам ссылку. Они играют в браузере.</p></li></ol>'
 	);
