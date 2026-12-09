@@ -313,6 +313,8 @@ namespace Showbase
         Dictionary<string, object>[] streams = new Dictionary<string, object>[0];
         const string PublicSite = ReleaseInfo.Site;
         static readonly bool LotomalLab = ReleaseInfo.Scope == "lotomal-lab";
+        // The closed Lotomal field build keeps its protected relay; the supervisor enforces it.
+        static readonly bool LotomalField = ReleaseInfo.Scope.StartsWith("lotomal-field-", StringComparison.Ordinal);
         bool cloudAccount;
         static bool LocalAuthFixture
         {
@@ -1184,28 +1186,15 @@ namespace Showbase
                 body.Controls.Add(publicPilot);
                 Line("Для первой публичной комнаты войдите в аккаунт Showbase, создайте лобби и нажмите «Разрешить устройство».", 10, 44, Muted);
                 Line("Подключение игроков", 15, 38, Ink, true);
-                var select = new DarkComboBox(Font)
-                {
-                    AccessibleName = "Подключение игроков",
-                    Width = D(330),
-                    Margin = new Padding(0, 2, 0, 8),
-                    Enabled = !Flag("running") && !busy
-                };
-                select.Items.AddRange(new string[] { "Через сервер Showbase", "Напрямую без резерва", "Напрямую с резервом через сервер" });
-                select.SelectedIndex = Value("mode") == "prefer-direct" ? 2 : Value("mode") == "direct-only" ? 1 : 0;
-                select.SelectionChangeCommitted += delegate
-                {
-                    int n = select.SelectedIndex;
-                    if (n > 0 && MessageBox.Show(this, "Прямое соединение раскрывает сетевые адреса Host участникам. Разрешить для комнат этого компьютера?", "Согласие организатора", MessageBoxButtons.YesNo) != DialogResult.Yes)
+                // One way to play: players connect straight to this computer. The organizer agrees once that
+                // players can learn the address of this internet connection (ADR 0030).
+                Line(LotomalField ? "Через сервер Showbase: закрытый пилот скрывает адрес Host." : "Напрямую к этому компьютеру. Сайт Showbase только знакомит игроков с Host, игра идёт между ними и этим компьютером.", 10, 54, Muted);
+                if (!LotomalField && !Flag("modeChosen"))
+                    Row(Button("Разрешить прямое подключение", 260, delegate
                     {
-                        Render();
-                        return;
-                    }
-
-                    Send(new { cmd = "mode", value = new[] { "protected", "direct-only", "prefer-direct" }[n] });
-                };
-                body.Controls.Add(select);
-                Line("Защищённый режим скрывает адрес Host. Прямое подключение требует согласия организатора.", 10, 54, Muted);
+                        if (MessageBox.Show(this, "Игроки подключаются напрямую к этому компьютеру и могут узнать IP-адрес вашего интернета. Разрешить?", "Согласие организатора", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                            Send(new { cmd = "mode", value = "direct-only" });
+                    }));
                 var guests = new DarkCheckBox
                 {
                     Text = "Разрешить вход по коду в новые комнаты",
@@ -1503,7 +1492,7 @@ namespace Showbase
             if (http != null)
                 http.Dispose();
             originGeneration++;
-            accountId = displayName = avatar = "";
+            accountId = displayName = avatar = twitchPicture = "";
             profileStyle = new Dictionary<string, object>();
             entitlements.Clear();
             discovery = twitchLinked = restoreStarted = presenceLive = discoveryAsked = false;
@@ -2109,18 +2098,22 @@ namespace Showbase
             avatar = FieldValue(twitch, "avatar");
             if (!Regex.IsMatch(avatar, @"\Ahttps://static-cdn\.jtvnw\.net/[\w./-]{1,400}\z"))
                 avatar = "";
-            // The chosen profile picture: the Twitch one or a preset emoji.
+            twitchPicture = avatar;
+            // The chosen profile picture: the Twitch one, a preset emoji or a picture uploaded to the site.
             var picture = FieldValue(user, "picture");
-            if (Regex.IsMatch(picture, @"\Ahttps://static-cdn\.jtvnw\.net/[\w./-]{1,400}\z") || PresetAvatar(picture))
+            if (Regex.IsMatch(picture, @"\Ahttps://static-cdn\.jtvnw\.net/[\w./-]{1,400}\z") || PresetAvatar(picture) || UploadedAvatar(picture))
                 avatar = picture;
             profileStyle = new Dictionary<string, object>();
             var style = user == null || !user.ContainsKey("style") ? null : user["style"] as Dictionary<string, object>;
-            foreach (var key in new[] { "background", "avatar", "accent" })
+            foreach (var key in new[] { "background", "avatar", "accent", "frame", "title" })
             {
                 var value = FieldValue(style, key);
-                if (Regex.IsMatch(value, @"\A[a-z]{2,12}\z"))
+                if (Regex.IsMatch(value, key == "title" ? @"\A[a-z-]{0,20}\z" : @"\A[a-z]{2,12}\z"))
                     profileStyle[key] = value;
             }
+            int version;
+            if (Int32.TryParse(FieldValue(style, "avatarVersion"), out version) && version >= 0)
+                profileStyle["avatarVersion"] = version;
             var bio = FieldValue(style, "bio");
             if (bio.Length <= 140)
                 profileStyle["bio"] = bio;
@@ -2130,6 +2123,13 @@ namespace Showbase
                 foreach (var id in titles)
                     entitlements.Add(Convert.ToString(id));
             PersistSession();
+        }
+
+        // A picture uploaded to this build's site, at its versioned address.
+        static bool UploadedAvatar(string value)
+        {
+            return value.StartsWith(PublicSite + "/api/avatar?u=", StringComparison.Ordinal) &&
+                Regex.IsMatch(value.Substring(PublicSite.Length), @"\A/api/avatar\?u=[0-9a-f-]{36}&v=[1-9][0-9]{0,8}\z");
         }
 
         // A preset avatar is a short emoji: no Latin letters, digits or control characters.

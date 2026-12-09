@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
 	acquisition,
 	type Context,
+	avatarUpload,
 	editProfile,
 	friendAction,
 	PlatformError,
@@ -13,6 +14,7 @@ import {
 	roundResults,
 	squadAction,
 } from "./contracts.js";
+import { checkAvatar } from "./avatar.js";
 import { TwitchRoutes } from "./twitch-routes.js";
 import { LocalPlatform } from "./local.js";
 import { SupabasePlatform } from "./supabase.js";
@@ -24,9 +26,11 @@ type Options = {
 	localSdkFixture?: boolean;
 	supabase?: { url: string; publishableKey: string };
 };
-const maxBody = 8192;
+const defaultBody = 8192;
+// An uploaded avatar: up to 64 KB as base64 inside JSON.
+const avatarBody = 96 * 1024;
 const noBody = z.strictObject({});
-async function body(req: IncomingMessage) {
+async function body(req: IncomingMessage, maxBody = defaultBody) {
 	if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")
 		throw new PlatformError(415, "Требуется JSON.");
 	const expected = Number(req.headers["content-length"] || 0);
@@ -91,8 +95,8 @@ export function createPlatform(options: Options) {
 			? join(process.env.LOCALAPPDATA, "Showbase", "Alpha", "public-lobby.json")
 			: undefined);
 	const store: PlatformStore = options.supabase
-		? new SupabasePlatform(options.supabase)
-		: new LocalPlatform(options.dataDir ?? ".showbase/platform", localFile, options.localSdkFixture);
+		? new SupabasePlatform({ ...options.supabase, origin: endpoint.origin })
+		: new LocalPlatform(options.dataDir ?? ".showbase/platform", localFile, options.localSdkFixture, endpoint.origin);
 	const twitch = new TwitchRoutes(
 		endpoint.origin,
 		store instanceof SupabasePlatform ? store : undefined,
@@ -191,6 +195,25 @@ export function createPlatform(options: Options) {
 				)
 					return true;
 				let result: unknown;
+				// Uploaded avatars are public pictures: friends and game rooms show them by the account id.
+				if (req.method === "GET" && path === "/api/avatar") {
+					limit(`avatar:${peer}`, 600);
+					const user = z.uuid().safeParse(new URL(req.url ?? "", endpoint.origin).searchParams.get("u"));
+					const image = user.success ? await store.avatar(user.data) : null;
+					if (!image) throw new PlatformError(404, "Картинки нет.");
+					res.removeHeader("Vary");
+					res
+						.writeHead(200, {
+							"Content-Type": image.type,
+							"Content-Length": image.bytes.length,
+							// Every upload gets a new ?v= address, so one address never changes.
+							"Cache-Control": "public, max-age=31536000, immutable",
+							"Content-Security-Policy": "default-src 'none'; sandbox",
+							"Cross-Origin-Resource-Policy": "cross-origin",
+						})
+						.end(image.bytes);
+					return true;
+				}
 				if (req.method === "GET") {
 					switch (path) {
 						case "/api/devices":
@@ -237,8 +260,14 @@ export function createPlatform(options: Options) {
 					if (path === "/api/play-ticket") limit(`play-ticket:${peer}`, 30);
 					// A round of up to 1000 players arrives as 13 batches; retries stay within budget.
 					if (path === "/api/results") limit(`results:${peer}`, 90);
-					const data = await body(req);
+					if (path === "/api/avatar") limit(`avatar-upload:${peer}`, 10);
+					const data = await body(req, path === "/api/avatar" ? avatarBody : defaultBody);
 					switch (path) {
+						case "/api/avatar": {
+							const upload = validate(avatarUpload, data, "Аватар — картинка WebP, JPEG или PNG до 64 КБ.");
+							result = await store.setAvatar(checkAvatar(upload.type, upload.data), ctx);
+							break;
+						}
 						case "/api/devices": {
 							if (!(store instanceof SupabasePlatform))
 								throw new PlatformError(

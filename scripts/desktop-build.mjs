@@ -103,6 +103,14 @@ const copy = (from, to) => {
 // The client screens are local files; the WebView2 host maps this folder to a private origin.
 const clientFolder = join(payload, "client");
 for (const file of ["index.html", "client.css"]) copy(join("apps/client", file), join(clientFolder, file));
+// Uploaded profile pictures come from this build's site.
+{
+	const page = join(clientFolder, "index.html");
+	const html = readFileSync(page, "utf8");
+	const marker = "img-src 'self' https://static-cdn.jtvnw.net;";
+	if (!html.includes(marker) || !/^https:\/\/[a-z0-9.-]+$|^http:\/\/127\.0\.0\.1:\d+$/.test(deployment.site)) throw Error("Client image policy or site origin is unexpected");
+	writeFileSync(page, html.replace(marker, `img-src 'self' https://static-cdn.jtvnw.net ${deployment.site};`));
+}
 for (const file of readdirSync("dist/apps/client").filter((name) => name.endsWith(".js")))
 	copy(join("dist/apps/client", file), join(clientFolder, file));
 for (const part of ["fonts", "fonts.css", "icons.svg", "pattern.svg", "chevron.svg", "stickers", "licenses", "DESIGN_TOKENS.css"])
@@ -147,6 +155,9 @@ const { assets } = await import("../dist/apps/web/assets.js");
 for (const [file] of assets.values())
 	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
 copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.js"));
+// «Своя кнопка» page scripts stay with the Host, like the test game's view: the module folder holds only its rules.
+for (const name of readdirSync("dist/games/quiz/public").filter((file) => file.endsWith(".js")))
+	copy(join("dist/games/quiz/public", name), join(runtime, "dist/apps/web/quiz", name));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
@@ -221,6 +232,9 @@ if (lab) {
 // Files of the 0.1 Showbase port are listed so that an installed copy is replaced on update.
 const lotomalFiles = ["showbase.mjs", "state.mjs", "rules/game.js", "rules/hub.js", "rules/rows.js", "rules/util.js", "rules/package.json"];
 modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", source:"games/lotomal-original", files:lotomalFiles, legacyFiles:["index.js","card.js","ui.js"]});
+// «Своя кнопка» (quiz-board): the compiled rules, pack reader and room app; its pages ship with the Host.
+const quizFiles = readdirSync("games/quiz").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")).sort();
+modules.push({id:"quiz-board", directory:"quiz", art:"quiz.jpg", files:quizFiles});
 for (const m of modules) {
 	const listing = [...catalog, diagnosticModule].find(
 		(row) => row.id === m.id && (row.status === "available" || m.id === "lotomal"),

@@ -34,6 +34,7 @@ jobs:
       - run: ./scripts/lotomal-original-installed.ps1
       - run: node --test tests/lotomal.e2e.mjs
       - run: node scripts/lotomal-installed.mjs
+      - run: node scripts/quiz-installed.mjs
       - run: node scripts/desktop-repair-test.mjs
       - name: Verify the installed native callback and DPAPI persistence
         shell: powershell

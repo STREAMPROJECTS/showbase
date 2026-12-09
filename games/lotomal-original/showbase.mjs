@@ -24,11 +24,13 @@ const frameBytes = 15000;
 const channelLimit = 8;
 const ticketPattern = /^[0-9a-f-]{36}$/;
 const record = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-// A Showbase profile picture: the Twitch avatar or a preset emoji (short, no ASCII).
-const profilePicture = (x) =>
+// A Showbase profile picture: the Twitch avatar, a preset emoji (short, no ASCII) or a picture uploaded
+// to the Showbase site the room belongs to.
+const profilePicture = (x, site) =>
 	typeof x === "string" &&
 	((x.length <= 300 && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(x)) ||
-		(x.length > 0 && x.length <= 8 && [...x].every((ch) => ch.charCodeAt(0) > 127)))
+		(x.length > 0 && x.length <= 8 && [...x].every((ch) => ch.charCodeAt(0) > 127)) ||
+		(x.startsWith(`${site}/api/avatar?u=`) && /^\/api\/avatar\?u=[0-9a-f-]{36}&v=[1-9][0-9]{0,8}$/.test(x.slice(site.length))))
 		? x
 		: undefined;
 const text = (x, max) => typeof x === "string" && x.length <= max;
@@ -64,10 +66,12 @@ export function parts(body) {
  */
 export function openLotomal({ file, link, round = () => {}, host }) {
 	const state = originalState(file);
+	// Uploaded avatars live on the site that serves the player page.
+	const site = new URL(link("player")).origin;
 	// The organizer plays under the signed-in Twitch name, not a generic "Ведущий".
 	const hostName = typeof host?.name === "string" ? host.name.trim().slice(0, 40) : "";
 	if (hostName) {
-		const picture = profilePicture(host.avatar);
+		const picture = profilePicture(host.avatar, site);
 		state.profile(state.ids.owner, hostName, picture ?? state.store.getUser(state.ids.owner)?.avatar);
 	}
 	const peers = new Map();
@@ -266,7 +270,7 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 		const id = seat(peer);
 		if (!id || peer.role === "operator" || !text(value.ticket, 36) || !ticketPattern.test(value.ticket)) return;
 		const name = typeof value.name === "string" ? value.name.trim().slice(0, 40) : "";
-		const avatar = profilePicture(value.avatar);
+		const avatar = profilePicture(value.avatar, site);
 		accounts.set(peer.role, { ticket: value.ticket });
 		if (name) state.profile(id, name, avatar ?? state.store.getUser(id)?.avatar);
 	}

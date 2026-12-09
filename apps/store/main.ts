@@ -21,6 +21,7 @@ import {
 	profileFace,
 	profileForm,
 	profileHead,
+	unlockProfile,
 	profileStats,
 	statsFailed,
 	statsSection,
@@ -270,9 +271,9 @@ function results(term: string) {
 		: '<div class="empty"><h2>Игры не найдены</h2><p>Измените запрос или выберите другой фильтр.</p><button id="reset-filter" class="button secondary">Сбросить фильтры</button></div>';
 }
 // Games with their own pages: a room code leads straight there, without the generic room page.
-const gamePages: Record<string, string> = { lotomal: "/lotomal/" };
-// Lotomal is the only game with internet rooms, so a code on the public site leads to its page.
-// A second such game needs the room's game in the platform's room registry.
+const gamePages: Record<string, string> = { lotomal: "/lotomal/", "quiz-board": "/quiz/" };
+// A code on the public site opens the Lotomal page; the organizer's Host names its game when the page
+// connects, and a quiz room moves the page to /quiz/ (games/lotomal-original/showbase-session.js).
 const internetRoomGame = "lotomal";
 function player(code: string, port?: number, gameId?: string) {
 	const page = (gameId && gamePages[gameId]) || meta("alpha-player") || "/play.html";
@@ -432,6 +433,7 @@ async function loadStats(id: number) {
 		const stats = await request(statsData, "profile-stats");
 		if (id !== epoch || !target.isConnected) return;
 		target.innerHTML = profileStats(stats);
+		unlockProfile(main, stats);
 	} catch (error) {
 		if (id !== epoch || !target.isConnected) return;
 		// The server explains an expired session, a limit, an outage or a pending update.
@@ -833,6 +835,53 @@ main.addEventListener("change", (event) => {
 	head.dataset.accent = String(data.get("accent") ?? "lime");
 	const face = head.querySelector(".avatar");
 	if (face) face.innerHTML = profileFace(session.user, String(data.get("avatar") ?? "twitch"));
+	const frame = head.querySelector<HTMLElement>(".framed");
+	if (frame) frame.dataset.frame = String(data.get("frame") ?? "none");
+});
+// An uploaded avatar is shrunk on this page: a centred square, 256×256, WebP (or JPEG where WebP cannot
+// be written) under 64 KB. Re-encoding also drops whatever the file carried besides the picture.
+async function avatarImage(file: File) {
+	if (file.size > 15 * 1024 * 1024) throw Error("Картинка больше 15 МБ. Возьмите поменьше.");
+	const bitmap = await createImageBitmap(file).catch(() => {
+		throw Error("Это не похоже на картинку. Подойдут PNG, JPEG и WebP.");
+	});
+	const side = Math.min(bitmap.width, bitmap.height);
+	const canvas = document.createElement("canvas");
+	canvas.width = canvas.height = 256;
+	const context = canvas.getContext("2d");
+	if (!context) throw Error("Не удалось обработать картинку.");
+	context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+	bitmap.close();
+	for (const type of ["image/webp", "image/jpeg"])
+		for (const quality of [0.86, 0.72, 0.55, 0.4]) {
+			const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+			if (blob && blob.type === type && blob.size <= 65536) {
+				const bytes = new Uint8Array(await blob.arrayBuffer());
+				let binary = "";
+				for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+				return { type, data: btoa(binary) };
+			}
+		}
+	throw Error("Картинка не ужалась до 64 КБ. Попробуйте другую.");
+}
+main.addEventListener("change", (event) => {
+	const input = event.target;
+	if (!(input instanceof HTMLInputElement) || input.id !== "avatar-file") return;
+	const file = input.files?.[0];
+	input.value = "";
+	const form = input.closest("form");
+	if (!file || !form) return;
+	const message = form.querySelector<HTMLElement>(".field-message");
+	void (async () => {
+		try {
+			if (message) message.textContent = "Загружаем картинку…";
+			session = await request(sessionData, "avatar", await avatarImage(file));
+			render();
+			announce("Новая аватарка на месте. Хороша!");
+		} catch (error) {
+			if (message) message.textContent = error instanceof Error ? error.message : "Не удалось загрузить картинку.";
+		}
+	})();
 });
 // Allow a room code to be pasted as two groups without losing its final digit.
 main.addEventListener("input", event => {

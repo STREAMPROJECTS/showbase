@@ -66,8 +66,9 @@ export interface Model {
 		id: string;
 		name: string;
 		avatar: string;
-		style?: { bio?: string; background?: string; avatar?: string; accent?: string };
+		style?: { bio?: string; background?: string; avatar?: string; accent?: string; frame?: string; title?: string; avatarVersion?: number };
 		twitch: boolean;
+		twitchAvatar?: string;
 		discovery: boolean;
 		library: string[];
 		signingIn: boolean;
@@ -128,7 +129,36 @@ export const profileBackgrounds: [string, string][] = [
 	["candy", "Конфета"],
 	["gold", "Золото"],
 	["paper", "Бумага"],
+	["confetti", "Конфетти"],
+	["neon", "Неон"],
+	["stage", "Сцена"],
+	["lava", "Лава"],
+	["aurora", "Сияние"],
+	["arena", "Арена"],
 ];
+// Rewards: the achievement (in any game) that opens a background or a frame; contracts.ts keeps the same map.
+export const rewardBackgrounds: Record<string, string> = {
+	confetti: "first-game",
+	neon: "first-win",
+	stage: "host-first",
+	lava: "marathon",
+	aurora: "regular",
+	arena: "host-crowd",
+};
+export const profileFrames: [string, string][] = [
+	["none", "Без рамки"],
+	["double", "Двойная"],
+	["laurel", "Лавры"],
+	["stars", "Звёзды"],
+	["mic", "Микрофон"],
+	["flame", "Пламя"],
+];
+export const rewardFrames: Record<string, string> = {
+	laurel: "podium",
+	stars: "champion",
+	mic: "host-regular",
+	flame: "host-arena",
+};
 export const profileAccents: [string, string][] = [
 	["lime", "Лайм"],
 	["yellow", "Жёлтый"],
@@ -141,12 +171,15 @@ export const profileAccents: [string, string][] = [
 export const presetAvatar = (value: string | null | undefined) =>
 	Boolean(value) && String(value).length <= 8 && [...String(value)].every((ch) => ch.charCodeAt(0) > 127);
 
+// A picture uploaded to the Showbase site, at its versioned address (the page policy allows only this build's site).
+export const uploadedAvatar = (value: string | null | undefined) =>
+	/^https?:\/\/[a-z0-9.:-]+\/api\/avatar\?u=[0-9a-f-]{36}&v=[1-9][0-9]{0,8}$/.test(String(value ?? ""));
 const avatarTones = ["violet", "orange", "sky", "pink", "lime", "yellow", "mint"];
 export function avatar(name: string, url: string | null | undefined, id: string, size = "") {
 	const index = [...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % avatarTones.length;
 	const letter = esc([...name.trim()][0]?.toUpperCase() ?? "?");
 	const image =
-		url && /^https:\/\/static-cdn\.jtvnw\.net\//.test(url)
+		url && (/^https:\/\/static-cdn\.jtvnw\.net\//.test(url) || uploadedAvatar(url))
 			? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy">`
 			: presetAvatar(url)
 				? `<span class="emoji">${esc(url)}</span>`

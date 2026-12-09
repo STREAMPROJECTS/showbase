@@ -51,7 +51,15 @@ const config = existsSync(prefs)
 if (fieldPilot) Object.assign(config, {
 	data: join(profile, "data"), selected: "lotomal", guests: false, listed: false, mode: "protected", publicPilot: true,
 });
+// Players connect straight to the organizer's computer (ADR 0030). The other transports stay for the closed
+// field pilot and the network checks. Consent given for the old direct modes carries over; the protected mode asks once.
+if (!fieldPilot && config.mode !== "direct-only") {
+	config.modeChosen = config.mode === "prefer-direct" && config.modeChosen === true;
+	config.mode = "direct-only";
+}
 const catalog = json(join(bundle, "packages", "manifest.json"));
+// Games with one player link for everyone: the room itself decides who plays.
+const gamesWithOneLink = new Set(["lotomal", "quiz-board"]);
 const diagnostic = !fieldPilot && process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1";
 // The diagnostic counter is for automated checks only; an old saved counter room no longer brings it into the library.
 const library = catalog.filter(row => row.id !== diagnosticModule.id || diagnostic);
@@ -268,7 +276,7 @@ function readState() {
 		localReady,
 		code: links ? new URL(links.player).searchParams.get("room") : null,
 		port,
-		guestOpen: active ? allowGuests : (game.id === "lotomal" && !fieldPilot) || config.guests !== false,
+		guestOpen: active ? allowGuests : (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false,
 		mode: config.mode,
 		modeChosen: config.modeChosen === true,
 		listed: config.listed,
@@ -336,20 +344,25 @@ function envFor(dir) {
 		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
 		// Direct rooms learn their public address from a free STUN server; game data never passes through it.
 		...(config.mode === "protected" ? {} : { SHOWBASE_STUN: directStun }),
-		...(game.id === "lotomal" ? { SHOWBASE_RTC_PEERS: "1000" } : {}),
+		...(gamesWithOneLink.has(game.id) ? { SHOWBASE_RTC_PEERS: "1000" } : {}),
+		// Question packs and other files a game keeps between the organizer's lobbies.
+		SHOWBASE_APP_LIBRARY: join(config.data, "library", game.id),
 		...(organizer.name ? { SHOWBASE_HOST_NAME: organizer.name } : {}),
 		...(organizer.avatar ? { SHOWBASE_HOST_AVATAR: organizer.avatar } : {}),
 	};
 }
 // A preset profile avatar is a short emoji: no ASCII at all.
 const presetAvatar = (value) => value.length > 0 && value.length <= 8 && [...value].every((ch) => ch.charCodeAt(0) > 127);
+// A picture uploaded to this build's site, at its versioned address.
+const uploadedAvatar = (value) =>
+	value.startsWith(`${deployment.site}/api/avatar?u=`) && /^\/api\/avatar\?u=[0-9a-f-]{36}&v=[1-9][0-9]{0,8}$/.test(value.slice(deployment.site.length));
 // The signed-in organizer's name and picture, as the shell read them from the platform session.
 function hostProfile(value) {
 	const name = typeof value?.name === "string" ? value.name.trim() : "";
 	const avatar = typeof value?.avatar === "string" ? value.avatar : "";
 	return {
 		name: name.length >= 1 && name.length <= 40 && ![...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127) ? name : "",
-		avatar: (avatar.length <= 300 && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(avatar)) || presetAvatar(avatar) ? avatar : "",
+		avatar: (avatar.length <= 300 && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(avatar)) || presetAvatar(avatar) || uploadedAvatar(avatar) ? avatar : "",
 	};
 }
 function child(script, env, handler) {
@@ -465,7 +478,8 @@ async function start() {
 	crashes = [];
 	publicRoom = fieldPilot || (!game.externalPackage && config.publicPilot === true);
 	// Lotomal has one player link for everyone; the lobby itself can carry a password.
-	allowGuests = (game.id === "lotomal" && !fieldPilot) || config.guests !== false;
+	allowGuests = (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false;
+	if (publicRoom && !fieldPilot && !config.modeChosen) throw Error("Сначала разрешите прямое подключение игроков к этому компьютеру");
 	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(config.localGamePort ?? 4317);
 	try {
@@ -616,8 +630,8 @@ async function action(m) {
 			break;
 		case "mode":
 			mayChange();
-			if (!["direct-only", "prefer-direct", "protected"].includes(m.value))
-				throw Error("Некорректный транспорт");
+			if (m.value !== (fieldPilot ? "protected" : "direct-only"))
+				throw Error("Игроки подключаются напрямую к этому компьютеру");
 			config.mode = m.value;
 			config.modeChosen = true;
 			atomic(prefs, config);

@@ -181,7 +181,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
 	await page("catalog", "Каталог игр");
 	await p.getByRole("button", { name: "Скоро", exact: true }).click();
-	assert.equal(await p.locator(".game-card").count(), 2);
+	assert.equal(await p.locator(".game-card").count(), 1);
 	assert.equal(await p.locator(".editions").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await p.locator(".game-card", { hasText: "Поле чудес" }).click();
 	await p.getByRole("heading", { name: "Поле чудес", exact: true }).waitFor();
@@ -216,7 +216,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await ctx.addCookies([accountCookie]);
 	await p.reload();
 	await page("profile", "Профиль");
-	await p.getByLabel("Ник").fill("Ведущий");
+	await p.getByLabel("Ник", { exact: true }).fill("Ведущий");
 	await p.getByLabel("О себе").fill("Тяну бочонки с 2026 года");
 	// Presets preview in the header before saving, then persist with the account.
 	await p.locator('.pick:has(input[name="avatar"][value="owl"])').click();
@@ -224,11 +224,29 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.locator('.pick:has(input[name="accent"][value="sky"])').click();
 	assert.equal(await p.locator(".profile-head").getAttribute("data-bg"), "forest");
 	assert.equal(await p.locator(".profile-head .avatar .emoji").textContent(), "🦉");
+	// Rewards stay locked without achievements; the free double frame previews at once.
+	await p.locator("#profile-stats", { hasNotText: "Загружаем статистику" }).waitFor();
+	assert.equal(await p.locator('.pick:has(input[name="background"][value="neon"]) input').isDisabled(), true);
+	assert.equal(await p.locator('.pick:has(input[name="frame"][value="stars"]) input').isDisabled(), true);
+	assert.deepEqual(await p.locator('select[name="title"] option').allTextContents(), ["Без титула"]);
+	await p.locator('.pick:has(input[name="frame"][value="double"])').click();
+	assert.equal(await p.locator(".profile-head .framed").getAttribute("data-frame"), "double");
 	await p.getByRole("button", { name: "Сохранить профиль" }).click();
 	await p.getByText("Профиль сохранён. Красота!").waitFor();
 	await p.locator(".profile-head .bio", { hasText: "Тяну бочонки с 2026 года" }).waitFor();
 	assert.equal(await p.locator(".profile-head").getAttribute("data-accent"), "sky");
 	await shot(p, "web-profile", { mask: [p.locator(".profile-head p")] });
+	// Any picture: the page crops and shrinks it, the platform stores it and serves it under a versioned address.
+	const picture = await p.screenshot({ clip: { x: 0, y: 0, width: 320, height: 200 } });
+	await p.locator("#avatar-file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: picture });
+	await p.getByText("Новая аватарка на месте. Хороша!").waitFor();
+	const uploaded = await p.locator(".profile-head .avatar img").getAttribute("src");
+	assert.match(uploaded ?? "", /\/api\/avatar\?u=[0-9a-f-]{36}&v=1$/);
+	const served = await p.request.get(uploaded ?? "");
+	assert.equal(served.status(), 200);
+	assert.match(served.headers()["content-type"], /^image\/(webp|jpeg)$/);
+	assert.ok((await served.body()).length <= 65536);
+	assert.equal(await p.locator('.pick:has(input[name="avatar"][value="custom"]) input').isChecked(), true);
 	// UI fixture. Backend ownership and real enrollment limits run against Postgres.
 	const registrations = [
 		{ device: "a".repeat(64), code: "DAAD0001", active: true },

@@ -507,16 +507,6 @@ h3.pixel-title { font-size:22px }
 /* ---------- Settings ---------- */
 .settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:18px; align-items:start }
 .settings-grid .wide { grid-column:1 / -1 }
-.mode-list { display:grid; gap:10px }
-.mode-card { display:flex; align-items:flex-start; gap:14px; padding:14px 16px; border-radius:18px; background:var(--surface-2); border:1.5px solid var(--line-soft); text-align:left }
-.mode-card:hover:not(:disabled) { border-color:var(--line) }
-.mode-card[aria-checked=true], .mode-card:has(input:checked) { border-color:var(--lime); background:rgba(184,236,47,.07) }
-label.mode-card { cursor:pointer }
-.mode-card input { margin:3px 0 0; accent-color:var(--lime); flex:none }
-.mode-card b { display:block; font-weight:800 }
-.mode-card small { color:var(--muted); font-size:13px }
-.radio { width:22px; height:22px; margin-top:1px; flex:none; border-radius:50%; border:2px solid var(--line) }
-.mode-card[aria-checked=true] .radio { border:7px solid var(--lime) }
 .setting-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:12px 0; border-top:1.5px solid var(--line-soft) }
 .page-card > h2 + .setting-row { border-top:0; padding-top:0 }
 .setting-row b { display:block; font-weight:760 }
@@ -562,10 +552,6 @@ label.mode-card { cursor:pointer }
 .modal-card { display:grid; gap:14px; padding:26px; border-radius:26px; background:#fff; border:3px solid var(--ink); box-shadow:10px 10px 0 var(--lime) }
 .modal-card h2 { font:900 26px/1.1 var(--display); font-stretch:110% }
 .modal-card p { color:var(--ink-soft); font-size:15px; font-weight:560 }
-.modal-card .mode-card { background:#f3f3ee; border-color:#dcdcd2; color:var(--ink) }
-.modal-card .mode-card small { color:var(--ink-soft) }
-.modal-card .mode-card:has(input:checked) { border-color:var(--ink); background:#eefbcf }
-.modal-card .mode-card input { accent-color:var(--ink) }
 .modal-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:6px }
 .modal .pill:not(.lime):not(.danger) { color:var(--ink); border-color:rgba(11,11,12,.3) }
 .field { display:grid; gap:8px; font-weight:740; font-size:13px; color:var(--ink-soft) }
@@ -637,3 +623,49 @@ label.mode-card { cursor:pointer }
 .pick .avatar { width:36px; height:36px; font-size:15px }
 .swatch { display:block; width:28px; height:28px; border-radius:50%; background:var(--tone); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.25) }
 .swatch.accent { background:var(--accent) }
+
+/* Profile rewards (ADR 0030): backgrounds opened by achievements carry their own pattern. */
+[data-bg=confetti] { --tone:#2b2160; --tone-ink:#fff; --art:radial-gradient(circle at 14% 28%,#ffd52e 0 5px,transparent 6px),radial-gradient(circle at 68% 18%,#ff5c93 0 4px,transparent 5px),radial-gradient(circle at 38% 76%,#6be3ff 0 5px,transparent 6px),radial-gradient(circle at 86% 68%,#b8ec2f 0 4px,transparent 5px); --art-size:120px 96px }
+[data-bg=neon] { --tone:#120f24; --tone-ink:#fff; --art:linear-gradient(115deg,transparent 0 46%,rgba(255,92,147,.55) 47% 48%,transparent 49%),linear-gradient(65deg,transparent 0 60%,rgba(107,227,255,.5) 61% 62%,transparent 63%); --art-size:100% 100% }
+[data-bg=stage] { --tone:#5a0f1e; --tone-ink:#fff; --art:radial-gradient(ellipse at 50% -10%,rgba(255,236,170,.55),transparent 55%),repeating-linear-gradient(90deg,rgba(0,0,0,.18) 0 14px,transparent 14px 28px); --art-size:100% 100% }
+[data-bg=lava] { --tone:#e0401b; --tone-ink:#fff; --art:radial-gradient(circle at 20% 120%,#ffd52e 0 30%,transparent 31%),radial-gradient(circle at 85% -20%,#7a1206 0 35%,transparent 36%); --art-size:100% 100% }
+[data-bg=aurora] { --tone:#0c1f33; --tone-ink:#fff; --art:radial-gradient(ellipse at 20% 0%,rgba(90,240,170,.5),transparent 50%),radial-gradient(ellipse at 80% 10%,rgba(170,110,255,.5),transparent 50%); --art-size:100% 100% }
+[data-bg=arena] { --tone:#13306e; --tone-ink:#fff; --art:conic-gradient(from 200deg at 50% 0%,transparent 0 10deg,rgba(255,255,255,.18) 12deg 16deg,transparent 18deg 30deg,rgba(255,255,255,.14) 32deg 35deg,transparent 37deg); --art-size:100% 100% }
+.profile-hero[data-bg],.swatch[data-bg] { background-image:var(--art,radial-gradient(rgba(11,11,12,.16) 1.4px,transparent 1.6px)); background-size:var(--art-size,14px 14px) }
+.swatch[data-bg] { background-size:var(--art-size,6px 6px); background-position:center }
+
+/* Avatar frames: a ring style plus an emoji badge for the reward frames. */
+.framed { position:relative; display:inline-grid; place-items:center }
+.framed[data-frame=double] .avatar.xl { box-shadow:0 0 0 4px var(--ink),0 0 0 7px var(--accent,var(--lime)),0 0 0 10px var(--ink),0 0 0 13px var(--accent,var(--lime)) }
+.framed[data-frame=laurel] .avatar.xl { box-shadow:0 0 0 5px var(--ink),0 0 0 9px #3fa34d,0 0 0 12px #ffd52e }
+.framed[data-frame=stars] .avatar.xl { box-shadow:0 0 0 5px var(--ink),0 0 0 9px #ffd52e,0 0 22px 10px rgba(255,213,46,.35) }
+.framed[data-frame=mic] .avatar.xl { box-shadow:0 0 0 5px var(--ink),0 0 0 9px var(--accent,var(--lime)),0 0 0 12px var(--ink) }
+.framed[data-frame=flame] .avatar.xl { box-shadow:0 0 0 5px var(--ink),0 0 0 9px #ff7a3d,0 0 26px 12px rgba(255,92,30,.45) }
+.framed::after { position:absolute; font:400 30px/1 "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif; pointer-events:none }
+.framed[data-frame=laurel]::after { content:"🌿"; left:-14px; bottom:-6px; transform:scaleX(-1) }
+.framed[data-frame=stars]::after { content:"⭐"; right:-12px; top:-10px }
+.framed[data-frame=mic]::after { content:"🎤"; right:-10px; bottom:-8px }
+.framed[data-frame=flame]::after { content:"🔥"; left:50%; top:-26px; transform:translateX(-50%) }
+.frame-swatch { position:relative; display:block; width:26px; height:26px; border-radius:50%; background:var(--surface); box-shadow:0 0 0 3px var(--muted) }
+.frame-swatch[data-frame=none] { box-shadow:inset 0 0 0 2px var(--line) }
+.frame-swatch[data-frame=double] { box-shadow:0 0 0 2px var(--muted),0 0 0 4px var(--surface-2),0 0 0 6px var(--muted) }
+.frame-swatch[data-frame=laurel] { box-shadow:0 0 0 3px #3fa34d }
+.frame-swatch[data-frame=stars] { box-shadow:0 0 0 3px #ffd52e }
+.frame-swatch[data-frame=mic] { box-shadow:0 0 0 3px var(--lime) }
+.frame-swatch[data-frame=flame] { box-shadow:0 0 0 3px #ff7a3d }
+.frame-swatch::after { position:absolute; right:-8px; bottom:-8px; font:400 14px/1 "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif }
+.frame-swatch[data-frame=laurel]::after { content:"🌿" }
+.frame-swatch[data-frame=stars]::after { content:"⭐" }
+.frame-swatch[data-frame=mic]::after { content:"🎤" }
+.frame-swatch[data-frame=flame]::after { content:"🔥" }
+.pick.locked { cursor:not-allowed }
+.pick.locked > span { opacity:.45; filter:grayscale(.7) }
+.pick.locked:hover > span { transform:none }
+.title-badge { display:inline-flex; align-items:center; gap:6px; margin:-4px 0 12px; padding:5px 12px; border-radius:var(--pill); background:var(--ink); color:var(--yellow); font-weight:820; font-size:13px }
+.title-badge > svg { width:14px; height:14px }
+.pick .lock { position:absolute; right:-5px; bottom:-5px; display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--ink); color:var(--yellow); opacity:1 }
+.pick .lock svg { width:11px; height:11px }
+label.pill.upload { cursor:pointer }
+.field select { height:48px; padding:0 14px; border-radius:14px; border:2px solid rgba(11,11,12,.2); background:#fff; color:var(--ink); font:inherit; font-size:16px; outline:0 }
+.field.dark select { background:var(--surface-2); border-color:var(--line-soft); color:#fff }
+.field.dark select:focus { border-color:#fff }

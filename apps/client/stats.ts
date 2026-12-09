@@ -147,3 +147,14 @@ function gameCard(g: GameStats) {
 	</section>`;
 }
 
+// Achievements earned in any game, by id with their titles: they unlock profile rewards and titles.
+// Every game has the same list, so the first game that knows a title names it.
+export function achievementTitles() {
+	const all = new Map<string, { title: string; earned: boolean }>();
+	for (const game of stats.data?.games ?? [])
+		for (const a of game.achievements) {
+			const known = all.get(a.id);
+			all.set(a.id, { title: known?.title || a.title, earned: Boolean(known?.earned) || a.earned });
+		}
+	return all;
+}

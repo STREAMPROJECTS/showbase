@@ -40,6 +40,9 @@ const loaders = new Map([
 export type LoadedGame = {
 	module: GameModule<unknown, unknown>;
 	openApp?: (options: RoomAppOptions) => RoomApp;
+	// A room app's own pages by role, and the file name of its room database.
+	pages?: Readonly<Record<string, string>>;
+	store?: string;
 };
 
 // The original Lotomal keeps its own store; the runtime only admits seats for it.
@@ -69,7 +72,28 @@ export async function loadGame(id = "showbase.test-game"): Promise<LoadedGame> {
 			manifest: GameModule<unknown, unknown>["manifest"];
 			openLotomal: (options: RoomAppOptions) => RoomApp;
 		};
-		return { module: shell(app.manifest), openApp: app.openLotomal };
+		return {
+			module: shell(app.manifest),
+			openApp: app.openLotomal,
+			pages: { player: "/lotomal/", owner: "/lotomal/", admin: "/lotomal/admin.html", overlay: "/lotomal/overlay.html", spectator: "/lotomal/" },
+			store: "lotomal.sqlite",
+		};
+	}
+	// «Своя кнопка»: the installed module directory and the compiled source share one path under dist/.
+	if (id === "quiz-board") {
+		const app = (await import(new URL("../../games/quiz/showbase.js", import.meta.url).href)) as {
+			manifest: GameModule<unknown, unknown>["manifest"];
+			openQuiz: (options: RoomAppOptions & { data: string }) => RoomApp;
+		};
+		const { quizPages } = (await import(new URL("../../games/quiz/files.js", import.meta.url).href)) as {
+			quizPages: Readonly<Record<string, string>>;
+		};
+		return {
+			module: shell(app.manifest),
+			openApp: (options) => app.openQuiz({ ...options, data: options.data ?? "" }),
+			pages: quizPages,
+			store: "quiz.sqlite",
+		};
 	}
 	const load = loaders.get(id);
 	if (!load) throw Error("Unsupported first-party module");

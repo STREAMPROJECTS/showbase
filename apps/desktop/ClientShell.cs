@@ -33,13 +33,15 @@ namespace Showbase
             "link", "kick", "room-password", "original-lotomal"
         };
         static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
-        static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile" };
+        static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar" };
         WebView2 shell;
         bool shellReady;
         CoreWebView2Environment shellEnvironment;
         bool shellDeveloper;
         readonly Dictionary<string, RoomWindow> roomWindows = new Dictionary<string, RoomWindow>();
         string avatar = "";
+        // The Twitch picture itself, shown as one of the avatar choices even when another one is chosen.
+        string twitchPicture = "";
         Dictionary<string, object> profileStyle = new Dictionary<string, object>();
         Updates.Manifest pendingUpdate;
         readonly List<Control> classicControls = new List<Control>();
@@ -537,7 +539,7 @@ namespace Showbase
                 catch
                 {
                 }
-                if (path == "/api/profile" && response.IsSuccessStatusCode)
+                if ((path == "/api/profile" || path == "/api/avatar") && response.IsSuccessStatusCode)
                     await RefreshSession();
                 return new Dictionary<string, object> { { "status", (int)response.StatusCode }, { "body", parsed } };
             }
@@ -1033,6 +1035,7 @@ namespace Showbase
                         { "id", accountId },
                         { "name", displayName },
                         { "avatar", avatar },
+                        { "twitchAvatar", twitchPicture },
                         { "style", profileStyle },
                         { "twitch", twitchLinked },
                         { "discovery", discovery },

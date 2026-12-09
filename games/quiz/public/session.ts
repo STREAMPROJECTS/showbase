@@ -1,0 +1,717 @@
+// «Своя кнопка» pages ↔ the organizer's Host, inside one Showbase room connection: a direct channel
+// to the organizer's computer (or the local screen there), with the site only introducing them.
+import type { AppFrame } from "../model.js";
+
+// The installation fills these in; request parameters never do.
+const relay = "__SHOWBASE_RELAY__" as string;
+const local = "__SHOWBASE_LOCAL__" as unknown as boolean;
+
+export type Role = "player" | "spectator" | "owner" | "admin" | "overlay";
+export interface Ack {
+	ok: boolean;
+	code?: string;
+	token?: string;
+}
+export type Status =
+	| { state: "connecting" | "online" }
+	| { state: "offline" | "failed"; text: string }
+	| { state: "signin" };
+
+const roleNames: Record<Role, string> = {
+	player: "Игрок",
+	spectator: "Зритель",
+	owner: "Ведущий",
+	admin: "Ведущий",
+	overlay: "Сцена OBS",
+};
+
+const params = new URLSearchParams(location.search);
+const room = (params.get("room") ?? "").toUpperCase();
+const askedRole = params.get("role") ?? "player";
+const role: Role = Object.hasOwn(roleNames, askedRole)
+	? (askedRole as Role)
+	: "player";
+const inviteKey = `showbase/invite/${room}/${role}`;
+const fragment = location.hash.slice(1);
+if (/^[a-f0-9]{64}$/.test(fragment)) {
+	sessionStorage.setItem(inviteKey, fragment);
+	history.replaceState(null, "", location.pathname + location.search);
+}
+const key = `showbase/${room}/${role}`;
+const hex = () =>
+	Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+		n.toString(16).padStart(2, "0"),
+	).join("");
+interface Saved {
+	proof: string;
+	joined: boolean;
+	name?: string;
+	invite?: string | undefined;
+}
+let saved: Saved;
+try {
+	saved = JSON.parse(sessionStorage.getItem(key) ?? "null") as Saved;
+} catch {
+	saved = { proof: "", joined: false };
+}
+if (
+	!saved ||
+	typeof saved.proof !== "string" ||
+	!/^[a-f0-9]{64}$/.test(saved.proof)
+)
+	saved = { proof: hex(), joined: false };
+const save = () => sessionStorage.setItem(key, JSON.stringify(saved));
+
+const isLocal = local === true;
+const frameListeners: ((frame: AppFrame) => void)[] = [];
+const statusListeners: ((status: Status) => void)[] = [];
+let lastStatus: Status = { state: "connecting" };
+function status(next: Status) {
+	lastStatus = next;
+	for (const listener of statusListeners) listener(next);
+}
+
+// ---- the account of a player on the site ----
+interface Account {
+	ticket: string;
+	name: string;
+	avatar?: string;
+}
+let account: Account | undefined;
+let signedOut = false;
+const accountReady = (async () => {
+	if (isLocal || role !== "player") return;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		try {
+			const response = await fetch("/api/play-ticket", {
+				method: "POST",
+				credentials: "same-origin",
+				referrerPolicy: "same-origin",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ room }),
+			});
+			if (response.ok) {
+				account = (await response.json()) as Account;
+				return;
+			}
+			signedOut = response.status === 401;
+			if (response.status !== 429) return;
+		} catch {
+			return;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+	}
+})();
+
+// ---- sending: the relay closes a browser that sends more than 20 frames a second ----
+let ws: WebSocket | undefined;
+let rtc: DirectChannel | undefined;
+let fallback = false;
+let online = false;
+let stopped = false;
+let attempt = 0;
+let probe: { id: string; at: number } | undefined;
+let clockOffset = 0;
+const queue: string[] = [];
+let tokens = 12;
+let refill: ReturnType<typeof setInterval> | undefined;
+const pending = new Map<string, (ack: Ack) => void>();
+const assembling = new Map<string, string[]>();
+const mediaWaiters = new Map<
+	string,
+	{
+		resolve: (m: NonNullable<AppFrame["media"]>) => void;
+		reject: (e: Error) => void;
+	}
+>();
+
+function flush() {
+	while (queue.length && rtc?.open()) rtc.send(queue.shift() as string);
+	if (rtc && rtc.path !== "relay") return;
+	while (queue.length && tokens >= 1 && ws?.readyState === WebSocket.OPEN) {
+		tokens--;
+		ws.send(queue.shift() as string);
+	}
+	if (!refill && (queue.length || tokens < 12))
+		refill = setInterval(() => {
+			tokens = Math.min(12, tokens + 1.2);
+			flush();
+			if (!queue.length && tokens >= 12) {
+				clearInterval(refill);
+				refill = undefined;
+			}
+		}, 100);
+}
+function post(text: string) {
+	queue.push(text);
+	flush();
+}
+function command(payload: Record<string, unknown>) {
+	post(
+		JSON.stringify({
+			v: 1,
+			type: "command",
+			room,
+			id: crypto.randomUUID(),
+			kind: "app",
+			payload,
+			expectedRevision: 0,
+		}),
+	);
+}
+
+// ---- receiving ----
+function onApp(frame: AppFrame) {
+	if (typeof frame.now === "number") clockOffset = frame.now - Date.now();
+	if (typeof frame.ack === "string") {
+		const done = pending.get(frame.ack);
+		if (done) {
+			pending.delete(frame.ack);
+			done({
+				ok: frame.ok === true,
+				...(frame.code ? { code: frame.code } : {}),
+				...(frame.token ? { token: frame.token } : {}),
+			});
+		}
+		return;
+	}
+	if (frame.media) {
+		const m = frame.media;
+		const waiter =
+			mediaWaiters.get(`${m.id}:${m.offset ?? "x"}`) ??
+			(m.error ? findWaiter(m.id) : undefined);
+		if (waiter) waiter.resolve(m);
+		return;
+	}
+	for (const listener of frameListeners) listener(frame);
+}
+function findWaiter(id: string) {
+	for (const [k, w] of mediaWaiters) if (k.startsWith(`${id}:`)) return w;
+	return undefined;
+}
+function receive(text: string) {
+	let m: Record<string, unknown>;
+	try {
+		m = JSON.parse(text) as Record<string, unknown>;
+	} catch {
+		return;
+	}
+	if (!m || m.v !== 1) return;
+	switch (m.type) {
+		case "grant":
+			ws?.send(JSON.stringify({ v: 1, type: "grant", token: m.token }));
+			return;
+		case "pong":
+			if (probe && m.id === probe.id) probe = undefined;
+			return;
+		case "snapshot":
+			// A code typed on the site may belong to another game of this organizer.
+			if (typeof m.game === "string" && m.game !== "quiz-board") {
+				stopped = true;
+				const target = new URL("/lotomal/", location.origin);
+				target.searchParams.set("room", room);
+				if (role !== "player") target.searchParams.set("role", role);
+				location.replace(target.href);
+				return;
+			}
+			if (!online) joined();
+			return;
+		case "delta":
+			if (!online) joined();
+			return;
+		case "app":
+			return onApp(m as unknown as AppFrame);
+		case "app-part": {
+			const id = String(m.id);
+			const n = Number(m.n);
+			const i = Number(m.i);
+			if (
+				!Number.isInteger(n) ||
+				n < 1 ||
+				n > 4000 ||
+				!Number.isInteger(i) ||
+				i < 0 ||
+				i >= n
+			)
+				return;
+			const list = assembling.get(id) ?? [];
+			list[i] = String(m.s);
+			assembling.set(id, list);
+			if (list.filter((x) => typeof x === "string").length === n) {
+				assembling.delete(id);
+				try {
+					const body = JSON.parse(list.join("")) as Record<string, unknown>;
+					if (body?.type === "app") onApp(body as unknown as AppFrame);
+				} catch {}
+			}
+			return;
+		}
+		case "reject":
+			if (m.id || m.code === "RTC_RECONNECT") return;
+			if (m.code === "RTC_FALLBACK") {
+				fallback = true;
+				return;
+			}
+			return fail(String(m.code));
+	}
+}
+async function joined() {
+	online = true;
+	attempt = 0;
+	saved.joined = true;
+	saved.invite = undefined;
+	sessionStorage.removeItem(inviteKey);
+	save();
+	status({ state: "online" });
+	await accountReady;
+	if (account?.ticket)
+		command({
+			op: "identify",
+			ticket: account.ticket,
+			name: account.name,
+			avatar: account.avatar,
+		});
+	command({ op: "hello" });
+}
+const messages: Record<string, string> = {
+	FORBIDDEN:
+		"Ссылка устарела или уже использована. Попросите ведущего прислать новую.",
+	UNAUTHENTICATED: "Ссылка устарела. Попросите ведущего прислать новую.",
+	ROOM_NOT_FOUND: "Такого лобби нет. Проверьте ссылку.",
+	ROOM_FULL: "Лобби заполнено.",
+	ROOM_LIMIT: "Лобби заполнено.",
+	REPLACED: "Игра открыта в другой вкладке.",
+	RATE_LIMITED: "Слишком много нажатий подряд. Подключаемся снова…",
+	HOST_OFFLINE: "Ведущий сейчас не в сети. Ждём, когда лобби снова появится…",
+	DIRECT_UNAVAILABLE:
+		"Не удалось подключиться к компьютеру ведущего. Обновите страницу или попробуйте другую сеть.",
+};
+function fail(code: string) {
+	const retry = code === "HOST_OFFLINE" || code === "RATE_LIMITED";
+	if (!retry) stopped = true;
+	status({
+		state: retry ? "offline" : "failed",
+		text: messages[code] ?? "Не удалось подключиться к лобби.",
+	});
+	rtc?.close();
+	ws?.close();
+}
+
+// ---- a direct channel to the organizer's computer ----
+class DirectChannel {
+	ended = false;
+	released = false;
+	path: "relay" | "connecting" | "direct" | "turn" = "relay";
+	pc: RTCPeerConnection | undefined;
+	dc: RTCDataChannel | undefined;
+	constructor(
+		readonly socket: WebSocket,
+		readonly onText: (text: string) => void,
+		readonly lost: () => void,
+	) {}
+	open() {
+		return (
+			this.dc?.readyState === "open" &&
+			(this.path === "direct" || this.path === "turn")
+		);
+	}
+	async answer(sdp: string, stun: unknown, rendezvous: unknown, turn: unknown) {
+		try {
+			if (
+				this.pc ||
+				(rendezvous !== undefined &&
+					(typeof rendezvous !== "string" ||
+						!/^[a-f0-9]{64}$/.test(rendezvous))) ||
+				sdp.length > 12000 ||
+				(stun !== undefined &&
+					(typeof stun !== "string" || !/^stun:[a-z0-9.-]+:\d+$/i.test(stun)))
+			)
+				throw Error();
+			const servers: RTCIceServer[] =
+				typeof stun === "string" ? [{ urls: stun }] : [];
+			let relayOnly = false;
+			if (turn !== undefined) {
+				const t = turn as Record<string, unknown>;
+				if (
+					!t ||
+					typeof t !== "object" ||
+					typeof t.urls !== "string" ||
+					!/^turn:[a-z0-9.-]+:[0-9]{1,5}\?transport=udp$/i.test(t.urls) ||
+					typeof t.username !== "string" ||
+					t.username.length > 128 ||
+					typeof t.credential !== "string" ||
+					t.credential.length > 128 ||
+					typeof t.only !== "boolean"
+				)
+					throw Error();
+				servers.push({
+					urls: t.urls,
+					username: t.username,
+					credential: t.credential,
+				});
+				relayOnly = t.only;
+			}
+			const pc = new RTCPeerConnection({
+				iceServers: servers,
+				iceTransportPolicy: relayOnly ? "relay" : "all",
+			});
+			this.pc = pc;
+			pc.ondatachannel = (event) => {
+				const dc = event.channel;
+				if (
+					this.dc ||
+					dc.label !== "showbase-v1" ||
+					!dc.ordered ||
+					dc.maxPacketLifeTime !== null ||
+					dc.maxRetransmits !== null
+				)
+					return this.fail();
+				this.dc = dc;
+				dc.onmessage = (m) => {
+					if (typeof m.data !== "string" || m.data.length > 16384)
+						return this.fail();
+					this.onText(m.data);
+				};
+				dc.onclose = () => this.fail();
+				dc.onerror = () => this.fail();
+			};
+			pc.onconnectionstatechange = () => {
+				if (
+					pc.connectionState === "failed" ||
+					pc.connectionState === "disconnected"
+				)
+					this.fail();
+			};
+			await pc.setRemoteDescription({ type: "offer", sdp });
+			await pc.setLocalDescription(await pc.createAnswer());
+			const submit = () => {
+				if (this.ended || pc.iceGatheringState !== "complete") return;
+				pc.onicegatheringstatechange = null;
+				const body = JSON.stringify({
+					v: 1,
+					type: "signal",
+					answer: pc.localDescription?.sdp,
+				});
+				if (!rendezvous) return this.socket.send(body);
+				const url = new URL("/api/rendezvous/answer", this.socket.url);
+				url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+				fetch(url, {
+					method: "POST",
+					redirect: "error",
+					credentials: "omit",
+					referrerPolicy: "no-referrer",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: `Bearer ${String(rendezvous)}`,
+					},
+					body,
+					signal: AbortSignal.timeout(5000),
+				}).catch(() => {});
+			};
+			pc.onicegatheringstatechange = submit;
+			submit();
+		} catch {
+			this.fail();
+		}
+	}
+	send(text: string) {
+		if (this.dc?.readyState !== "open") return false;
+		if (this.dc.bufferedAmount > 262144) {
+			this.fail();
+			return true;
+		}
+		try {
+			this.dc.send(text);
+		} catch {
+			this.fail();
+		}
+		return true;
+	}
+	fail() {
+		if (this.ended) return;
+		this.close();
+		if (this.released) this.lost();
+		else if (this.socket.readyState === WebSocket.OPEN)
+			this.socket.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+	}
+	close() {
+		this.ended = true;
+		this.pc?.close();
+	}
+}
+
+// ---- the room connection ----
+function connect() {
+	if (stopped) return;
+	if (!/^[A-F0-9]{8}$/.test(room)) {
+		stopped = true;
+		return status({
+			state: "failed",
+			text: "В ссылке нет кода лобби. Откройте ссылку от ведущего.",
+		});
+	}
+	status({ state: "connecting" });
+	const target = new URL("/room", relay);
+	if (target.hostname.endsWith(".workers.dev"))
+		target.searchParams.set("room", room);
+	const socket = new WebSocket(target);
+	ws = socket;
+	let finished = false;
+	let releaseOffered = false;
+	let fallbackAllowed = false;
+	const channel =
+		isLocal || typeof RTCPeerConnection !== "function"
+			? undefined
+			: new DirectChannel(
+					socket,
+					(text) => frame(text, true),
+					() => {
+						if (!stopped && fallbackAllowed) fallback = true;
+						end();
+					},
+				);
+	rtc = channel;
+	const disconnect = () => (channel?.released ? end() : socket.close());
+	const timeout = setTimeout(() => {
+		if (!online) disconnect();
+	}, 16000);
+	const pinger = setInterval(() => {
+		if (!online) return;
+		if (probe && performance.now() - probe.at > 12000) return disconnect();
+		if (probe) return;
+		probe = { id: crypto.randomUUID(), at: performance.now() };
+		post(JSON.stringify({ v: 1, type: "ping", id: probe.id }));
+	}, 5000);
+	socket.onopen = () => {
+		if (!saved.joined)
+			saved.invite = sessionStorage.getItem(inviteKey) ?? undefined;
+		socket.send(
+			JSON.stringify({
+				v: 1,
+				type: "join",
+				room,
+				role,
+				name: (saved.name || roleNames[role]).slice(0, 40),
+				proof: saved.proof,
+				resume: saved.joined,
+				delta: true,
+				...(channel ? { rtc: true } : {}),
+				...(channel && fallback ? { fallback: true } : {}),
+				...(saved.invite ? { invite: saved.invite } : {}),
+			}),
+		);
+	};
+	socket.onmessage = (event) => frame(String(event.data), false);
+	socket.onclose = () => {
+		if (!channel?.released) end();
+	};
+	function frame(text: string, direct: boolean) {
+		if (finished) return;
+		let wire: Record<string, unknown>;
+		try {
+			wire = JSON.parse(text) as Record<string, unknown>;
+		} catch {
+			return;
+		}
+		if (!wire || wire.v !== 1) return;
+		if (
+			channel &&
+			!direct &&
+			wire.type === "rtc-offer" &&
+			typeof wire.sdp === "string"
+		) {
+			channel.path = "connecting";
+			void channel.answer(wire.sdp, wire.stun, wire.rendezvous, wire.turn);
+			return;
+		}
+		if (
+			channel &&
+			direct &&
+			wire.type === "path" &&
+			(wire.path === "direct" || wire.path === "turn")
+		) {
+			channel.path = wire.path;
+			releaseOffered = wire.path === "direct" && wire.releaseSignaling === true;
+			fallbackAllowed = wire.fallbackAllowed === true;
+			flush();
+			return;
+		}
+		if (
+			channel &&
+			direct &&
+			releaseOffered &&
+			online &&
+			wire.type === "signaling-released"
+		) {
+			channel.released = true;
+			socket.close(1000);
+			return;
+		}
+		const first = !online;
+		receive(text);
+		if (first && online) {
+			fallback = false;
+			if (direct && releaseOffered)
+				channel?.send(JSON.stringify({ v: 1, type: "release-signaling" }));
+		}
+	}
+	function end() {
+		if (finished) return;
+		finished = true;
+		channel?.close();
+		clearTimeout(timeout);
+		clearInterval(pinger);
+		if (ws !== socket) return;
+		online = false;
+		probe = undefined;
+		queue.length = 0;
+		for (const done of pending.values()) done({ ok: false, code: "OFFLINE" });
+		pending.clear();
+		for (const waiter of mediaWaiters.values()) waiter.reject(Error("offline"));
+		mediaWaiters.clear();
+		if (stopped) return;
+		if (saved.joined)
+			status({
+				state: "offline",
+				text: "Связь с ведущим прервалась. Подключаемся снова…",
+			});
+		setTimeout(
+			connect,
+			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300,
+		);
+	}
+}
+
+// ---- media: local pages read files from the organizer's computer, others get them in chunks ----
+const mediaCache = new Map<string, Promise<string>>();
+function chunk(id: string, offset: number) {
+	return new Promise<NonNullable<AppFrame["media"]>>((resolve, reject) => {
+		const k = `${id}:${offset}`;
+		const timer = setTimeout(() => {
+			mediaWaiters.delete(k);
+			reject(Error("timeout"));
+		}, 20000);
+		mediaWaiters.set(k, {
+			resolve: (m) => {
+				clearTimeout(timer);
+				mediaWaiters.delete(k);
+				resolve(m);
+			},
+			reject: (e) => {
+				clearTimeout(timer);
+				mediaWaiters.delete(k);
+				reject(e);
+			},
+		});
+		command({ op: "media", id, offset });
+	});
+}
+async function download(id: string, mime: string) {
+	const pieces: Uint8Array[] = [];
+	let offset = 0;
+	let total = Number.POSITIVE_INFINITY;
+	let type = mime;
+	while (offset < total) {
+		const m = await chunk(id, offset);
+		if (m.error || typeof m.data !== "string" || typeof m.total !== "number")
+			throw Error(m.error ?? "media");
+		const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+		if (!bytes.length && m.total > offset) throw Error("media");
+		pieces.push(bytes);
+		offset += bytes.length;
+		total = m.total;
+		type = m.mime ?? type;
+	}
+	return URL.createObjectURL(new Blob(pieces as BlobPart[], { type }));
+}
+
+// ---- the account gate ----
+function gate() {
+	const layer = document.createElement("div");
+	layer.className = "gate";
+	const card = document.createElement("section");
+	card.setAttribute("role", "dialog");
+	card.setAttribute("aria-modal", "true");
+	const mark = document.createElement("img");
+	mark.src = "/quiz/mark.svg";
+	mark.alt = "";
+	const title = document.createElement("h2");
+	title.textContent = "Своя кнопка";
+	const text = document.createElement("p");
+	text.textContent =
+		"Играем по Twitch: войдите, и ведущий увидит ваш ник и аватар, а победы попадут в профиль Showbase.";
+	const link = document.createElement("a");
+	link.className = "twitch";
+	link.href = `/api/twitch/start?returnTo=${encodeURIComponent(location.pathname + location.search)}`;
+	link.textContent = "Войти через Twitch";
+	card.append(mark, title, text, link);
+	layer.append(card);
+	document.body.append(layer);
+	link.focus();
+}
+
+export interface Session {
+	room: string;
+	role: Role;
+	local: boolean;
+	onFrame(listener: (frame: AppFrame) => void): void;
+	onStatus(listener: (status: Status) => void): void;
+	send(op: string, data?: Record<string, unknown>): Promise<Ack>;
+	media(id: string, mime: string): Promise<string>;
+	now(): number;
+}
+
+let started = false;
+export function openSession(): Session {
+	if (!started) {
+		started = true;
+		void accountReady.then(async () => {
+			if (account?.name && !saved.joined)
+				saved.name = account.name.slice(0, 40);
+			if (role === "player" && !isLocal && !account && signedOut) {
+				status({ state: "signin" });
+				if (document.readyState === "loading")
+					document.addEventListener("DOMContentLoaded", gate, { once: true });
+				else gate();
+				return;
+			}
+			connect();
+		});
+	}
+	return {
+		room,
+		role,
+		local: isLocal,
+		onFrame: (listener) => frameListeners.push(listener),
+		onStatus: (listener) => {
+			statusListeners.push(listener);
+			listener(lastStatus);
+		},
+		send(op, data = {}) {
+			if (!online) return Promise.resolve({ ok: false, code: "OFFLINE" });
+			const cid = crypto.randomUUID();
+			return new Promise<Ack>((resolve) => {
+				const timer = setTimeout(() => {
+					pending.delete(cid);
+					resolve({ ok: false, code: "TIMEOUT" });
+				}, 15000);
+				pending.set(cid, (ack) => {
+					clearTimeout(timer);
+					resolve(ack);
+				});
+				command({ ...data, op, cid });
+			});
+		},
+		media(id, mime) {
+			if (isLocal) return Promise.resolve(`/app/media/${id}`);
+			let promise = mediaCache.get(id);
+			if (!promise) {
+				promise = download(id, mime);
+				mediaCache.set(id, promise);
+				promise.catch(() => mediaCache.delete(id));
+			}
+			return promise;
+		},
+		now: () => Date.now() + clockOffset,
+	};
+}

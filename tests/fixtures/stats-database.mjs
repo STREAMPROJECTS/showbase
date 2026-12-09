@@ -166,6 +166,26 @@ export async function statsDatabaseScenario({
 		hostView.games[0].achievements.filter((x) => x.earned).map((x) => x.id),
 		["host-first"],
 	);
+	// Rewards: earned achievements open backgrounds, frames and titles; profile-style.sql checks it in the
+	// database (applied again here, after stats-games.sql, as on the production order).
+	sql(await readFile(new URL("../../apps/platform/profile-style.sql", import.meta.url), "utf8"));
+	let rewarded;
+	for (let i = 0; !rewarded; i++) {
+		try {
+			rewarded = await adapter.editProfile({ background: "neon", frame: "laurel", title: "first-win" }, anna.ctx);
+		} catch (error) {
+			if (error.status !== 503 || i > 50) throw error;
+			await delay(200);
+		}
+	}
+	assert.deepEqual(
+		[rewarded.user.style.background, rewarded.user.style.frame, rewarded.user.style.title],
+		["neon", "laurel", "first-win"],
+	);
+	for (const changes of [{ frame: "stars" }, { background: "arena" }, { title: "champion" }])
+		await assert.rejects(() => adapter.editProfile(changes, anna.ctx), (e) => e.status === 403 && /достижением/.test(e.message));
+	await assert.rejects(() => adapter.editProfile({ background: "stage" }, boris.ctx), (e) => e.status === 403);
+	assert.equal((await adapter.editProfile({ background: "stage" }, host.ctx)).user.style.background, "stage");
 
 	// Achievement times are fixed when first earned.
 	sql(

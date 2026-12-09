@@ -13,16 +13,16 @@
 		host: { version: "0.5.0", build: "fixture · design review", preview: false, lab: false, site: "https://showbase-swart.vercel.app" },
 		runtime: {
 			installed: scene !== "fresh", running, online: running, localReady: running, publicPilot: running, platformReady: true,
-			guestOpen: true, listed: false, hasRoomPassword: false, mode: "protected", code: running ? "7F3A91C2" : null,
+			guestOpen: true, listed: false, hasRoomPassword: false, mode: "direct-only", modeChosen: scene !== "fresh", code: running ? "7F3A91C2" : null,
 			data: "C:\\Users\\Organizer\\AppData\\Local\\Showbase\\Alpha\\ShowbaseData", catalog,
-			games: [{ id: "lotomal", title: "Lotomal" }, { id: "showbase.test-game", title: "Счётчик" }],
+			games: [{ id: "lotomal", title: "Lotomal" }, { id: "quiz-board", title: "Своя кнопка" }, { id: "showbase.test-game", title: "Счётчик" }],
 			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.2.0",
 			participants: running ? [{ id: "p1", name: "Арина", role: "player" }, { id: "p2", name: "Max_Play", role: "player" }, { id: "p3", name: "Тимур", role: "player" }, { id: "p4", name: "nightowl", role: "spectator" }] : [],
 			pairingId: "",
 		},
 		acknowledged: true, busy: false, stopped: false, notice: "",
 		events: ["12:01:04    Открыт Showbase Host", "12:03:40    Лобби запущено", "12:03:42    Связь с relay установлена"],
-		account: { id: signedIn ? "me" : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true, style: { bio: "", background: "violet", avatar: "twitch", accent: "lime" } },
+		account: { id: signedIn ? "me" : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true, twitchAvatar: "", style: { bio: "", background: "violet", avatar: "twitch", accent: "lime", frame: "none", title: "", avatarVersion: 0 } },
 		streams: { loading: false, status: "ok", items: [] },
 		update: { busy: false, status: "", pending: "" },
 		autostart: { available: true, enabled: false },
@@ -86,6 +86,7 @@
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);
 			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; push(); }
+			if (op === "broker" && args.cmd === "mode") { model.runtime.modeChosen = true; push(); }
 			reply(id, null);
 		},
 	} };

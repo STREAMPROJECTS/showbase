@@ -8,9 +8,11 @@ import {
 	type SQLOutputValue,
 } from "node:sqlite";
 import { z } from "zod";
-import { achievements, profileView } from "./achievements.js";
+import { achievements, lookLockedMessage, profileView } from "./achievements.js";
 import { catalog, diagnosticModule } from "./catalog.js";
 import {
+	avatarUrl,
+	type avatarTypes,
 	type Context,
 	defaultStyle,
 	type FriendAction,
@@ -19,6 +21,7 @@ import {
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
+	lockedLook,
 	type ProfileEdit,
 	picture,
 	type RoundResults,
@@ -60,6 +63,7 @@ export class LocalPlatform implements PlatformStore {
 		dir: string,
 		private readonly lobbyFile?: string,
 		private readonly sdkFixture = false,
+		private readonly origin = "",
 	) {
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		this.db = new DatabaseSync(join(dir, "platform.sqlite"));
@@ -89,7 +93,16 @@ export class LocalPlatform implements PlatformStore {
     CREATE TABLE IF NOT EXISTS achievements(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,id TEXT NOT NULL,earned_at INTEGER NOT NULL,PRIMARY KEY(user_id,id));
     CREATE TABLE IF NOT EXISTS profile_style(user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,bio TEXT NOT NULL DEFAULT '',background TEXT NOT NULL DEFAULT 'violet',avatar TEXT NOT NULL DEFAULT 'twitch',accent TEXT NOT NULL DEFAULT 'lime');
     CREATE TABLE IF NOT EXISTS game_achievements(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,id TEXT NOT NULL,earned_at INTEGER NOT NULL,PRIMARY KEY(user_id,game_id,id));
-    CREATE TABLE IF NOT EXISTS host_stats(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,rounds INTEGER NOT NULL,best_crowd INTEGER NOT NULL,last_hosted INTEGER NOT NULL,PRIMARY KEY(user_id,game_id));`);
+    CREATE TABLE IF NOT EXISTS host_stats(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,rounds INTEGER NOT NULL,best_crowd INTEGER NOT NULL,last_hosted INTEGER NOT NULL,PRIMARY KEY(user_id,game_id));
+    CREATE TABLE IF NOT EXISTS profile_avatar(user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,type TEXT NOT NULL,data BLOB NOT NULL);`);
+		// Columns added after the first profile look (ADR 0030).
+		const columns = new Set(this.db.prepare("SELECT name FROM pragma_table_info('profile_style')").all().map((r) => String(r.name)));
+		for (const [name, definition] of [
+			["frame", "TEXT NOT NULL DEFAULT 'none'"],
+			["title", "TEXT NOT NULL DEFAULT ''"],
+			["avatar_version", "INTEGER NOT NULL DEFAULT 0"],
+		] as const)
+			if (!columns.has(name)) this.db.exec(`ALTER TABLE profile_style ADD COLUMN ${name} ${definition}`);
 	}
 	async games() {
 		return catalog;
@@ -144,7 +157,7 @@ export class LocalPlatform implements PlatformStore {
 		if (!row) return loggedOut();
 		const style = storedStyle.parse(
 			this.db
-				.prepare("SELECT bio,background,avatar,accent FROM profile_style WHERE user_id=?")
+				.prepare("SELECT bio,background,avatar,accent,frame,title,avatar_version FROM profile_style WHERE user_id=?")
 				.get(String(row.id)) ?? {},
 		);
 		const user: User = {
@@ -152,7 +165,7 @@ export class LocalPlatform implements PlatformStore {
 			email: String(row.email),
 			name: String(row.name),
 			style,
-			picture: picture(style, null),
+			picture: picture(style, null, this.uploaded(String(row.id))),
 		};
 		return {
 			user,
@@ -174,29 +187,72 @@ export class LocalPlatform implements PlatformStore {
 		if (!user) throw new PlatformError(401, "Войдите в аккаунт.");
 		return user;
 	}
+	// The uploaded picture's address for an account, by the stored version.
+	private uploaded(user: string) {
+		return (version: number) => avatarUrl(this.origin, user, version);
+	}
 	async editProfile(changes: ProfileEdit, ctx: Context) {
 		const user = await this.requireUser(ctx);
+		const base = user.style ?? defaultStyle;
+		// Only a changed look is checked: rewards stay once chosen.
+		const changed: ProfileEdit = Object.fromEntries(
+			Object.entries(changes).filter(([key, value]) => base[key as keyof typeof base] !== value),
+		);
+		const earned = new Set(
+			this.db.prepare("SELECT DISTINCT id FROM game_achievements WHERE user_id=?").all(user.id).map((r) => String(r.id)),
+		);
+		const needed = lockedLook(changed, earned);
+		if (needed) throw new PlatformError(403, lookLockedMessage(needed));
+		if (changed.avatar === "custom" && !base.avatarVersion)
+			throw new PlatformError(409, "Сначала загрузите свою картинку.");
 		this.transaction(() => {
 			if (changes.name !== undefined)
 				this.run("UPDATE accounts SET name=? WHERE id=?", changes.name, user.id);
-			const base = user.style ?? defaultStyle;
 			const style = {
 				bio: changes.bio ?? base.bio,
 				background: changes.background ?? base.background,
 				avatar: changes.avatar ?? base.avatar,
 				accent: changes.accent ?? base.accent,
+				frame: changes.frame ?? base.frame,
+				title: changes.title ?? base.title,
+				avatarVersion: base.avatarVersion,
 			};
 			this.run(
-				`INSERT INTO profile_style(user_id,bio,background,avatar,accent) VALUES(?,?,?,?,?)
-				ON CONFLICT(user_id) DO UPDATE SET bio=excluded.bio,background=excluded.background,avatar=excluded.avatar,accent=excluded.accent`,
+				`INSERT INTO profile_style(user_id,bio,background,avatar,accent,frame,title,avatar_version) VALUES(?,?,?,?,?,?,?,?)
+				ON CONFLICT(user_id) DO UPDATE SET bio=excluded.bio,background=excluded.background,avatar=excluded.avatar,
+				accent=excluded.accent,frame=excluded.frame,title=excluded.title`,
 				user.id,
 				style.bio,
 				style.background,
 				style.avatar,
 				style.accent,
+				style.frame,
+				style.title,
+				style.avatarVersion,
 			);
 		});
 		return this.session(ctx);
+	}
+	async setAvatar(image: { type: (typeof avatarTypes)[number]; bytes: Buffer }, ctx: Context) {
+		const user = await this.requireUser(ctx);
+		this.transaction(() => {
+			this.run(
+				"INSERT INTO profile_avatar(user_id,type,data) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET type=excluded.type,data=excluded.data",
+				user.id,
+				image.type,
+				image.bytes,
+			);
+			this.run(
+				`INSERT INTO profile_style(user_id,avatar,avatar_version) VALUES(?,'custom',1)
+				ON CONFLICT(user_id) DO UPDATE SET avatar='custom',avatar_version=avatar_version+1`,
+				user.id,
+			);
+		});
+		return this.session(ctx);
+	}
+	async avatar(user: string) {
+		const row = this.db.prepare("SELECT type,data FROM profile_avatar WHERE user_id=?").get(user);
+		return row && row.data instanceof Uint8Array ? { type: String(row.type), bytes: Buffer.from(row.data) } : null;
 	}
 	async acquire(id: string, ctx: Context) {
 		const user = await this.requireUser(ctx);
@@ -807,7 +863,7 @@ export class LocalPlatform implements PlatformStore {
 		};
 		// Friends see the chosen preset avatar; the local platform has no Twitch pictures.
 		const face = (id: string) =>
-			picture(storedStyle.parse(this.get("SELECT avatar FROM profile_style WHERE user_id=?", id) ?? {}), null);
+			picture(storedStyle.parse(this.get("SELECT avatar,avatar_version FROM profile_style WHERE user_id=?", id) ?? {}), null, this.uploaded(id));
 		const person = (row: Record<string, SQLOutputValue>) => ({
 			id: String(row.id),
 			name: String(row.name),

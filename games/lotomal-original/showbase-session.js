@@ -167,6 +167,17 @@
 				if (probe && m.id === probe.id) probe = undefined;
 				return;
 			case "snapshot":
+				// A code typed on the site may belong to the organizer's quiz: its own pages take over.
+				if (m.game === "quiz-board") {
+					stopped = true;
+					const target = new URL("/quiz/" + (page === "overlay" ? "overlay.html" : page === "admin" || role === "owner" ? "host.html" : ""), location.origin);
+					target.searchParams.set("room", room);
+					if (role !== "player") target.searchParams.set("role", role);
+					location.replace(target.href);
+					return;
+				}
+				if (!online) joined();
+				return;
 			case "delta":
 				if (!online) joined();
 				return;

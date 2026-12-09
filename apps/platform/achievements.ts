@@ -74,6 +74,11 @@ export const achievements = [
 	},
 ] as const;
 export type AchievementId = (typeof achievements)[number]["id"];
+// contracts.ts lists the same ids for profile titles and rewards; a test keeps the lists equal.
+export function lookLockedMessage(id: string) {
+	const title = achievements.find((a) => a.id === id)?.title ?? id;
+	return `Это оформление откроется с достижением «${title}».`;
+}
 
 export function totals(rows: readonly StatsTotals[]): StatsTotals {
 	let bestRank: number | null = null;

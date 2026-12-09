@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Ведущий · Своя кнопка</title>
+<link rel="icon" href="/quiz/mark.svg">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/quiz/quiz.css">
+</head>
+<body data-page="host">
+<header class="top">
+	<img src="/quiz/mark.svg" alt="" width="40" height="40">
+	<div class="title"><b>Своя кнопка · ведущий</b><span id="pack"></span></div>
+	<div id="room" class="room"></div>
+	<div id="top-actions" class="top-actions"></div>
+</header>
+<main class="host">
+	<section id="setup" class="setup"></section>
+	<section id="center" class="center" aria-live="polite"><p class="quiet loading">Подключаемся к игре…</p></section>
+	<aside id="side" class="side" aria-label="Игроки"></aside>
+	<div id="rules"></div>
+</main>
+<noscript><p class="notice">Для игры нужен JavaScript.</p></noscript>
+<script type="module" src="/quiz/host.js"></script>
+</body>
+</html>

@@ -40,10 +40,11 @@ export function navigationLinks(path: string) {
   return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}><i class="nav-fill" aria-hidden="true"></i>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
  }).join("");
 }
-// Lotomal ships inside Showbase Host: older catalogs list it as "development", newer as "available".
-// Public availability stays server-owned.
-const bundled = (g: Game) => g.id === "lotomal" && g.status !== "soon";
-const localLotomal = (g: Game) => bundled(g) && g.status === "development";
+// Lotomal and «Своя кнопка» ship inside Showbase Host: older catalogs list Lotomal as "development",
+// newer as "available". Public availability stays server-owned.
+const bundledGames = new Set(["lotomal", "quiz-board"]);
+const bundled = (g: Game) => bundledGames.has(g.id) && g.status !== "soon";
+const localLotomal = (g: Game) => g.id === "lotomal" && bundled(g) && g.status === "development";
 const hostDownload = (className: string) =>
 	`<a class="${className}" href="#download">Скачать Showbase Host</a>`;
 export const badge = (g: Game) =>
@@ -140,6 +141,15 @@ export function home(games: Game[]) {
 	<section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
 }
 const guides: Record<string, {intro: string; steps: string[]}> = {
+	"quiz-board": {
+		intro: "Табло тем и цен, как в «Своей игре». Ведущий открывает вопрос — кто первым нажал кнопку, тот и отвечает.",
+		steps: [
+			"Откройте приглашение ведущего и войдите через Twitch.",
+			"Сядьте за стол, если ведущий играет «Классику», — или просто отвечайте в режиме «Весь чат».",
+			"Жмите кнопку, когда ведущий дочитает вопрос: поспешите — получите паузу. Верный ответ приносит цену вопроса, неверный её отнимает.",
+			"В финале каждый делает ставку из своих очков и пишет ответ на последний вопрос.",
+		],
+	},
 	lotomal: {
 		intro: "Лото с настоящими бочонками и карточками на телефонах. Ваша цель — первым закрыть все 15 чисел на карточке.",
 		steps: ["Откройте приглашение ведущего и получите свою карточку.", "Ведущий достаёт бочонок из мешка и называет число. Если оно есть на карточке, отметьте его.", "Отметьте все 15 чисел на одной карточке, чтобы выиграть раунд."],
@@ -159,7 +169,7 @@ export function gamePage(g: Game, session: Session, back = "#catalog") {
 		else if (!bundled(g)) action = "<p>Покупка пока недоступна.</p>";
 	}
 	if (!action && bundled(g)) {
-		action = '<p>Чтобы провести игру, скачайте Showbase Host: Lotomal уже внутри. Игроки входят по одной ссылке в браузере.</p>' + hostDownload("button primary");
+		action = `<p>Чтобы провести игру, скачайте Showbase Host: ${html(g.title)} уже внутри. Игроки входят по одной ссылке в браузере.</p>` + hostDownload("button primary");
 	}
 	return `<a class="crumb" href="${html(back)}">${icon("back")} ${back === "/" ? "На главную" : back === "#library" ? "В библиотеку" : "В каталог"}</a>
 		<section class="game-spread" data-tone="${tone(g)}"><div class="game-banner"><img width="480" height="360" src="${sticker(g)}" alt=""></div>
@@ -279,7 +289,36 @@ export const profileBackgrounds: [string, string][] = [
 	["candy", "Конфета"],
 	["gold", "Золото"],
 	["paper", "Бумага"],
+	["confetti", "Конфетти"],
+	["neon", "Неон"],
+	["stage", "Сцена"],
+	["lava", "Лава"],
+	["aurora", "Сияние"],
+	["arena", "Арена"],
 ];
+// Rewards: the achievement (in any game) that opens a background or a frame; contracts.ts keeps the same map.
+export const rewardBackgrounds: Record<string, string> = {
+	confetti: "first-game",
+	neon: "first-win",
+	stage: "host-first",
+	lava: "marathon",
+	aurora: "regular",
+	arena: "host-crowd",
+};
+export const profileFrames: [string, string][] = [
+	["none", "Без рамки"],
+	["double", "Двойная"],
+	["laurel", "Лавры"],
+	["stars", "Звёзды"],
+	["mic", "Микрофон"],
+	["flame", "Пламя"],
+];
+export const rewardFrames: Record<string, string> = {
+	laurel: "podium",
+	stars: "champion",
+	mic: "host-regular",
+	flame: "host-arena",
+};
 export const profileAccents: [string, string][] = [
 	["lime", "Лайм"],
 	["yellow", "Жёлтый"],
@@ -291,9 +330,12 @@ export const profileAccents: [string, string][] = [
 type ProfileUser = NonNullable<Session["user"]>;
 const twitchPicture = (url: string | null | undefined) =>
 	url && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(url) ? url : "";
-// The avatar face: the Twitch picture, a preset emoji or the first letter of the name.
+// A picture uploaded to this site, at its versioned address.
+const uploadedPicture = (url: string | null | undefined) =>
+	url?.startsWith(`${location.origin}/api/avatar?u=`) && /\/api\/avatar\?u=[0-9a-f-]{36}&v=[1-9][0-9]{0,8}$/.test(url) ? url : "";
+// The avatar face: the Twitch picture, the uploaded one, a preset emoji or the first letter of the name.
 export function profileFace(user: ProfileUser, avatar: string = user.style?.avatar ?? "twitch") {
-	const image = avatar === "twitch" ? twitchPicture(user.twitch?.avatar) : "";
+	const image = avatar === "twitch" ? twitchPicture(user.twitch?.avatar) : avatar === "custom" ? uploadedPicture(user.picture) : "";
 	if (image) return `<img src="${html(image)}" alt="" referrerpolicy="no-referrer">`;
 	const emoji = profileAvatars[avatar];
 	if (emoji) return `<span class="emoji">${emoji}</span>`;
@@ -301,26 +343,70 @@ export function profileFace(user: ProfileUser, avatar: string = user.style?.avat
 }
 export function profileHead(user: ProfileUser) {
 	const style = user.style;
-	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span><div><h2>${html(user.name)}</h2>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p></div></div>`;
+	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="framed" data-frame="${html(style?.frame ?? "none")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span></span><div><h2>${html(user.name)}</h2><p class="title-badge" data-title="${html(style?.title ?? "")}" hidden></p>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p></div></div>`;
 }
-// Presets only, like Steam's profile themes: nothing a player shows to others needs moderation.
+// Presets, rewards for achievements and one uploaded picture, like Steam's profile. Reward picks start
+// locked; unlockProfile() opens the earned ones once the statistics arrive.
 export function profileForm(user: ProfileUser) {
 	const style = user.style;
-	const current = { avatar: style?.avatar ?? "twitch", background: style?.background ?? "violet", accent: style?.accent ?? "lime" };
-	const pick = (field: keyof typeof current, value: string, label: string, face: string) =>
-		`<label class="pick" title="${html(label)}"><input type="radio" name="${field}" value="${html(value)}"${current[field] === value ? " checked" : ""}><span>${face}</span><b class="sr-only">${html(label)}</b></label>`;
+	const current = {
+		avatar: style?.avatar ?? "twitch",
+		background: style?.background ?? "violet",
+		accent: style?.accent ?? "lime",
+		frame: style?.frame ?? "none",
+	};
+	const pick = (field: keyof typeof current, value: string, label: string, face: string, need?: string) => {
+		const locked = need && current[field] !== value;
+		return `<label class="pick${locked ? " locked" : ""}" title="${html(label)}"${locked ? ` data-need="${html(need)}"` : ""}><input type="radio" name="${field}" value="${html(value)}"${current[field] === value ? " checked" : ""}${locked ? " disabled" : ""}><span>${face}${locked ? '<i class="lock" aria-hidden="true">🔒</i>' : ""}</span><b class="sr-only">${html(label)}${locked ? ". Откроется с достижением" : ""}</b></label>`;
+	};
+	const uploaded = Boolean(style?.avatarVersion);
 	const avatars = [
 		...(user.twitchLinked ? [pick("avatar", "twitch", "Аватар Twitch", `<span class="avatar">${profileFace(user, "twitch")}</span>`)] : []),
+		...(uploaded ? [pick("avatar", "custom", "Своя картинка", `<span class="avatar">${profileFace(user, "custom")}</span>`)] : []),
 		...Object.entries(profileAvatars).map(([id, emoji]) => pick("avatar", id, emoji, `<span class="emoji">${emoji}</span>`)),
 	].join("");
 	return `<form id="profile-form" class="fields profile-form">
 		<label>Ник<input name="name" required maxlength="40" autocomplete="off" value="${html(user.name)}"></label>
 		<label>О себе<input name="bio" maxlength="140" autocomplete="off" placeholder="Например: закрываю карточку быстрее, чем ведущий тянет бочонок" value="${html(style?.bio ?? "")}"></label>
+		<label>Титул под ником<select name="title" data-current="${html(style?.title ?? "")}"><option value="">Без титула</option></select></label>
 		<fieldset class="picks"><legend>Аватар</legend>${avatars}</fieldset>
-		<fieldset class="picks"><legend>Фон</legend>${profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`)).join("")}</fieldset>
+		<label class="button secondary upload">${uploaded ? "Загрузить другую картинку" : "Загрузить свою картинку"}<input type="file" accept="image/png,image/jpeg,image/webp" id="avatar-file" hidden></label>
+		<p class="hint">Картинку уменьшим до 256×256 и покажем друзьям и в игровых комнатах. Без пошлости: ведущий может выгнать за неё из комнаты.</p>
+		<fieldset class="picks"><legend>Фон</legend>${profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`, rewardBackgrounds[id])).join("")}</fieldset>
+		<fieldset class="picks"><legend>Рамка аватара</legend>${profileFrames.map(([id, label]) => pick("frame", id, label, `<i class="frame-swatch" data-frame="${id}"></i>`, rewardFrames[id])).join("")}</fieldset>
 		<fieldset class="picks"><legend>Цвет рамки</legend>${profileAccents.map(([id, label]) => pick("accent", id, label, `<i class="swatch accent" data-accent="${id}"></i>`)).join("")}</fieldset>
+		<p class="hint">🔒 — награда за достижение в любой игре Showbase.</p>
 		<button class="button secondary">Сохранить профиль</button><p class="field-message" role="status"></p>
 	</form>`;
+}
+// Opens the rewards earned in any game and fills the title list once the statistics are known.
+export function unlockProfile(root: ParentNode, stats: ProfileStats) {
+	const earned = new Map<string, string>();
+	for (const game of stats.games) for (const a of game.achievements) if (a.earned && !earned.has(a.id)) earned.set(a.id, a.title);
+	const titles = new Map<string, string>();
+	for (const game of stats.games) for (const a of game.achievements) if (!titles.has(a.id)) titles.set(a.id, a.title);
+	for (const label of root.querySelectorAll<HTMLElement>(".pick[data-need]")) {
+		const need = label.dataset.need ?? "";
+		const name = titles.get(need);
+		if (earned.has(need)) {
+			label.classList.remove("locked");
+			label.querySelector("input")?.removeAttribute("disabled");
+			label.querySelector(".lock")?.remove();
+			label.removeAttribute("data-need");
+		} else if (name) label.title = `${label.title}. Откроется с достижением «${name}»`;
+	}
+	const select = root.querySelector<HTMLSelectElement>('select[name="title"]');
+	if (select)
+		for (const [id, title] of earned) {
+			const option = new Option(title, id, false, select.dataset.current === id);
+			select.append(option);
+		}
+	const badge = root.querySelector<HTMLElement>(".title-badge");
+	if (badge) {
+		const title = titles.get(badge.dataset.title ?? "");
+		badge.textContent = title ? `🏆 ${title}` : "";
+		badge.hidden = !title;
+	}
 }
 
 export function profileStats(stats: ProfileStats) {

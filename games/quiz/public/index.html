@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Своя кнопка · Showbase</title>
+<link rel="icon" href="/quiz/mark.svg">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/quiz/quiz.css">
+</head>
+<body data-page="play">
+<header class="top">
+	<img src="/quiz/mark.svg" alt="" width="40" height="40">
+	<div class="title"><b>Своя кнопка</b><span id="pack"></span></div>
+	<div id="me" class="me"></div>
+</header>
+<main class="play">
+	<section id="stage" class="stage" aria-live="polite"><p class="quiet loading">Подключаемся к ведущему…</p></section>
+	<section id="dock" class="dock"></section>
+	<section id="scores" class="side" aria-label="Счёт"></section>
+	<div id="rules"></div>
+</main>
+<noscript><p class="notice">Для игры нужен JavaScript.</p></noscript>
+<script type="module" src="/quiz/play.js"></script>
+</body>
+</html>

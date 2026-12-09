@@ -82,6 +82,13 @@ export async function socialDatabaseScenario({
 		(await adapter.social(sonya.ctx)).incoming.map((r) => r.avatar),
 		["🤖"],
 	);
+	// An uploaded picture reaches friends as its address on the site.
+	const square = Buffer.from("89504e470d0a1a0a0000000d4948445200000020000000200802000000fc18eda3", "hex");
+	await adapter.setAvatar({ type: "image/png", bytes: square }, timur.ctx);
+	assert.deepEqual(
+		(await adapter.social(sonya.ctx)).incoming.map((r) => r.avatar),
+		[`/api/avatar?u=${timur.id}&v=1`],
+	);
 	await adapter.editProfile({ avatar: "twitch" }, timur.ctx);
 	for (let i = 0; i < 2; i++)
 		assert.deepEqual(

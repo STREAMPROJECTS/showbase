@@ -285,9 +285,27 @@ ${sql("select pid,usename,state,wait_event_type,wait_event,left(query,120) from 
 	assert.equal((await adapter.editProfile({ name: "Анна" }, a)).user.name, "Анна");
 	// The profile's look: presets only, stored per account, the picture follows the avatar choice.
 	const styled = await adapter.editProfile({ avatar: "fox", background: "ocean", bio: "Люблю лото" }, a);
-	assert.deepEqual(styled.user.style, { bio: "Люблю лото", background: "ocean", avatar: "fox", accent: "lime" });
+	assert.deepEqual(styled.user.style, {
+		bio: "Люблю лото", background: "ocean", avatar: "fox", accent: "lime", frame: "none", title: "", avatarVersion: 0,
+	});
 	assert.equal(styled.user.picture, "🦊");
 	await assert.rejects(() => adapter.editProfile({ avatar: "dragon" }, a));
+	// An uploaded picture: stored per account, a new version per upload, readable by anyone by the account id.
+	await assert.rejects(() => adapter.editProfile({ avatar: "custom" }, a), (e) => e.status === 409);
+	const picture = Buffer.from("89504e470d0a1a0a0000000d4948445200000020000000200802000000fc18eda3", "hex");
+	const uploaded = await adapter.setAvatar({ type: "image/png", bytes: picture }, a);
+	assert.equal(uploaded.user.style.avatar, "custom");
+	assert.equal(uploaded.user.picture, `/api/avatar?u=${uploaded.user.id}&v=1`);
+	assert.equal((await adapter.setAvatar({ type: "image/png", bytes: picture }, a)).user.style.avatarVersion, 2);
+	assert.deepEqual(await adapter.avatar(uploaded.user.id), { type: "image/png", bytes: picture });
+	assert.equal(await adapter.avatar(randomUUID()), null);
+	// Only the server raises the version, and a row of another account cannot be written.
+	await assert.rejects(() => adapter.editProfile({ avatar_version: 9 }, a));
+	assert.equal(
+		sql(`select count(*) from public.sb_avatars`).trim(),
+		"1",
+	);
+	await adapter.editProfile({ avatar: "fox" }, a);
 	const bob = await fixtureAccount(
 		{ ...account, email: "bob@example.test", name: "Борис" },
 		b, true,

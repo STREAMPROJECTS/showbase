@@ -35,6 +35,17 @@ const lotomal = (name: string) =>
 		[`games/lotomal-original/public/${name}`, lotomalTypes[name.split(".").pop() ?? ""] ?? "application/octet-stream"],
 	] as const;
 export const lotomalSession = "/lotomal/local-session.js";
+// «Своя кнопка»: pages, style and mark from the source, page scripts compiled from games/quiz/public.
+// The desktop runtime keeps the scripts under dist/apps/web/quiz, outside the installable module folder.
+// The same list is games/quiz/files.ts (tests/room-pages.test.ts compares them).
+const quizScript = (name: string) => {
+	const packaged = `dist/apps/web/quiz/${name}.js`;
+	return [`/quiz/${name}.js`, [existsSync(packaged) ? packaged : `dist/games/quiz/public/${name}.js`, "text/javascript"]] as const;
+};
+const quizSource = (url: string, name: string, mime: string) => [url, [`games/quiz/public/${name}`, mime]] as const;
+// Room app pages reach the Host through these scripts; the server fills in the transport endpoint.
+export const quizSession = "/quiz/session.js";
+export const sessionShims = new Set([lotomalSession, quizSession]);
 // Only these public files are accessible over HTTP.
 export const assets = new Map<string, readonly [string, string]>([
 	["/", ["apps/web/index.html", "text/html; charset=utf-8"]],
@@ -59,4 +70,11 @@ export const assets = new Map<string, readonly [string, string]>([
 	...lotomalFiles.map(lotomal),
 	["/lotomal/index.html", ["games/lotomal-original/public/index.html", "text/html; charset=utf-8"]],
 	[lotomalSession, ["games/lotomal-original/showbase-session.js", "text/javascript"]],
+	quizSource("/quiz/", "index.html", "text/html; charset=utf-8"),
+	quizSource("/quiz/index.html", "index.html", "text/html; charset=utf-8"),
+	quizSource("/quiz/host.html", "host.html", "text/html; charset=utf-8"),
+	quizSource("/quiz/overlay.html", "overlay.html", "text/html; charset=utf-8"),
+	quizSource("/quiz/quiz.css", "quiz.css", "text/css"),
+	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),
+	...["session", "ui", "play", "host", "overlay"].map(quizScript),
 ]);

@@ -69,6 +69,12 @@ export interface RoomApp {
 	receive(peer: string, payload: unknown): void;
 	disconnect(peer: string): void;
 	close(): void;
+	/** Local screen only: the largest upload a one-time token the app gave its owner page allows, without using it. */
+	uploadAllowed?(token: string): number | undefined;
+	/** Local screen only: the request body is in `file`; the app uses the token and takes the file over. */
+	upload?(token: string, file: string, bytes: number): Promise<{ status: number; body: Record<string, unknown> }>;
+	/** Local screen only: a stored media file by its sha256, for the owner and OBS pages on this computer. */
+	media?(id: string): { file: string; mime: string; bytes: number } | undefined;
 }
 export interface RoomAppOptions {
 	file: string;
@@ -76,4 +82,8 @@ export interface RoomAppOptions {
 	round(event: Record<string, unknown>): void;
 	/** The organizer's display name and https picture from the signed-in account, when there is one. */
 	host?: { name: string; avatar?: string };
+	/** A directory of this room only, for the app's own files. */
+	data?: string;
+	/** A directory the app keeps across the organizer's rooms, e.g. imported question packs. */
+	library?: string;
 }

@@ -4,10 +4,16 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { crc32, deflateSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import { achievements } from "../apps/platform/achievements.js";
+import { checkAvatar } from "../apps/platform/avatar.js";
 import {
+	achievementIds,
 	defaultStyle,
+	profileFrames as platformFrames,
+	rewardBackgrounds as platformRewardBackgrounds,
+	rewardFrames as platformRewardFrames,
 	profileAccents as platformAccents,
 	profileAvatars as platformAvatars,
 	profileBackgrounds as platformBackgrounds,
@@ -24,13 +30,20 @@ import {
 	profileAccents as siteAccents,
 	profileAvatars as siteAvatars,
 	profileBackgrounds as siteBackgrounds,
+	profileFrames as siteFrames,
 	profileStats,
+	rewardBackgrounds as siteRewardBackgrounds,
+	rewardFrames as siteRewardFrames,
 } from "../apps/store/view.js";
 import {
 	profileAccents as clientAccents,
 	profileAvatars as clientAvatars,
 	profileBackgrounds as clientBackgrounds,
+	profileFrames as clientFrames,
 	presetAvatar,
+	rewardBackgrounds as clientRewardBackgrounds,
+	rewardFrames as clientRewardFrames,
+	uploadedAvatar,
 } from "../apps/client/kit.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -719,7 +732,7 @@ test("profile look: presets are saved per account, checked and carried into play
 	expect(saved.status).toBe(200);
 	const user = saved.body.user as User;
 	expect(user.name).toBe("Анна Лото");
-	expect(user.style).toEqual({ bio: "Закрываю карточку быстрее всех", avatar: "fox", background: "ocean", accent: "pink" });
+	expect(user.style).toEqual({ ...defaultStyle, bio: "Закрываю карточку быстрее всех", avatar: "fox", background: "ocean", accent: "pink" });
 	expect(user.picture).toBe("🦊");
 	// Partial edits keep the rest; the ticket carries the chosen picture into the game.
 	const renamed = await app.call("profile", { cookie: anna.cookie, data: { name: "Аня" } });
@@ -744,8 +757,14 @@ test("profile look: presets are saved per account, checked and carried into play
 });
 
 test("profile presets are the same on the platform, the client and the site", () => {
-	const { twitch, ...presets } = platformAvatars;
+	const { twitch, custom, ...presets } = platformAvatars;
 	expect(twitch).toBe("");
+	expect(custom).toBe("");
+	for (const list of [clientFrames, siteFrames]) expect(list.map(([id]) => id)).toEqual([...platformFrames]);
+	for (const map of [clientRewardBackgrounds, siteRewardBackgrounds]) expect(map).toEqual(platformRewardBackgrounds);
+	for (const map of [clientRewardFrames, siteRewardFrames]) expect(map).toEqual(platformRewardFrames);
+	// Rewards and titles name real achievements.
+	expect([...achievementIds]).toEqual(achievements.map((a) => a.id));
 	expect(clientAvatars).toEqual(presets);
 	expect(siteAvatars).toEqual(presets);
 	for (const list of [clientBackgrounds, siteBackgrounds]) expect(list.map(([id]) => id)).toEqual([...platformBackgrounds]);
@@ -753,4 +772,103 @@ test("profile presets are the same on the platform, the client and the site", ()
 	// The Host, the shell and Lotomal accept a preset picture as a short emoji without ASCII.
 	for (const emoji of Object.values(presets)) expect(presetAvatar(emoji)).toBe(true);
 	expect(presetAvatar("fox")).toBe(false);
+});
+
+// A tiny real PNG: an RGB square of the given side, optionally with an animation chunk.
+function png(side: number, animated = false) {
+	const chunk = (type: string, data: Buffer) => {
+		const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+		const out = Buffer.alloc(body.length + 8);
+		out.writeUInt32BE(data.length, 0);
+		body.copy(out, 4);
+		out.writeUInt32BE(crc32(body), body.length + 4);
+		return out;
+	};
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(side, 0);
+	header.writeUInt32BE(side, 4);
+	header.set([8, 2, 0, 0, 0], 8);
+	const rows = Buffer.alloc((side * 3 + 1) * side, 0x7f);
+	for (let y = 0; y < side; y++) rows[y * (side * 3 + 1)] = 0;
+	return Buffer.concat([
+		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+		chunk("IHDR", header),
+		...(animated ? [chunk("acTL", Buffer.alloc(8))] : []),
+		chunk("IDAT", deflateSync(rows)),
+		chunk("IEND", Buffer.alloc(0)),
+	]);
+}
+
+test("profile rewards open with achievements in any game and stay once chosen", async () => {
+	const app = await launch();
+	const anna = app.account("Анна");
+	const look = (data: Record<string, string>) => app.call("profile", { cookie: anna.cookie, data });
+	const neon = await look({ background: "neon" });
+	expect(neon.status).toBe(403);
+	expect(String(neon.body.error)).toContain("Новичкам везёт");
+	for (const data of [{ frame: "stars" }, { title: "first-win" }, { title: "unknown" }])
+		expect((await look(data)).status).toBe(data.title === "unknown" ? 400 : 403);
+	expect((await look({ frame: "double" })).status).toBe(200);
+	// An achievement in any game opens the reward everywhere.
+	app.sql("INSERT INTO game_achievements(user_id,game_id,id,earned_at) VALUES(?,?,?,?)", anna.id, "quiz-board", "first-win", Date.now());
+	const opened = await look({ background: "neon", title: "first-win" });
+	expect(opened.status).toBe(200);
+	expect((opened.body.user as User).style).toMatchObject({ background: "neon", title: "first-win", frame: "double" });
+	// A chosen reward stays when other fields change.
+	app.sql("DELETE FROM game_achievements WHERE user_id=?", anna.id);
+	expect((await look({ bio: "Без шансов для соперников" })).status).toBe(200);
+	expect((await look({ background: "neon", accent: "pink" })).status).toBe(200);
+});
+
+test("uploaded avatars: checked pictures, versioned public addresses and tickets", async () => {
+	const app = await launch();
+	const anna = app.account("Анна");
+	const upload = (type: string, bytes: Buffer, cookie = anna.cookie) =>
+		app.call("avatar", { cookie, data: { type, data: bytes.toString("base64") } });
+	expect((await app.call("profile", { cookie: anna.cookie, data: { avatar: "custom" } })).status).toBe(409);
+	const first = await upload("image/png", png(32));
+	expect(first.status).toBe(200);
+	const user = first.body.user as User;
+	expect(user.style).toMatchObject({ avatar: "custom", avatarVersion: 1 });
+	expect(user.picture).toBe(`${app.origin}/api/avatar?u=${anna.id}&v=1`);
+	expect(uploadedAvatar(user.picture)).toBe(true);
+	const image = await fetch(String(user.picture));
+	expect(image.status).toBe(200);
+	expect(image.headers.get("content-type")).toBe("image/png");
+	expect(image.headers.get("cache-control")).toContain("immutable");
+	expect(Buffer.from(await image.arrayBuffer()).equals(png(32))).toBe(true);
+	expect((await anna.ticket("ABCDEF12")).body).toMatchObject({ avatar: `${app.origin}/api/avatar?u=${anna.id}&v=1` });
+	// A new upload is a new address; a preset can be chosen and the picture chosen again.
+	const second = await upload("image/png", png(64));
+	expect((second.body.user as User).picture).toBe(`${app.origin}/api/avatar?u=${anna.id}&v=2`);
+	expect(((await app.call("profile", { cookie: anna.cookie, data: { avatar: "owl" } })).body.user as User).picture).toBe("🦉");
+	expect(((await app.call("profile", { cookie: anna.cookie, data: { avatar: "custom" } })).body.user as User).style?.avatarVersion).toBe(2);
+	for (const [type, bytes] of [
+		["image/png", png(32, true)],
+		["image/png", png(8)],
+		["image/png", png(1100)],
+		["image/webp", png(32)],
+		["image/gif", Buffer.from("GIF89a")],
+		["image/png", Buffer.alloc(70000, 1)],
+	] as const)
+		expect((await upload(type, bytes)).status).toBe(400);
+	expect((await upload("image/png", png(32), "")).status).toBe(401);
+	expect((await fetch(`${app.origin}/api/avatar?u=${randomUUID()}&v=1`)).status).toBe(404);
+	expect((await fetch(`${app.origin}/api/avatar?u=../etc&v=1`)).status).toBe(404);
+});
+
+test("avatar check reads WebP and JPEG headers and refuses animation", () => {
+	const webp = (chunk: string, body: Buffer) => Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBP", "latin1"), Buffer.from(chunk, "latin1"), body]);
+	const vp8x = (flags: number) => {
+		const body = Buffer.alloc(18);
+		body[4] = flags;
+		body.writeUIntLE(255, 8, 3);
+		body.writeUIntLE(255, 11, 3);
+		return webp("VP8X", body);
+	};
+	expect(checkAvatar("image/webp", vp8x(0).toString("base64")).bytes.length).toBeGreaterThan(0);
+	expect(() => checkAvatar("image/webp", vp8x(0x02).toString("base64"))).toThrow();
+	const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x00, 0x00, 0x80, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	expect(checkAvatar("image/jpeg", jpeg.toString("base64")).type).toBe("image/jpeg");
+	expect(() => checkAvatar("image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"))).toThrow();
 });

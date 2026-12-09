@@ -16,7 +16,7 @@ export async function writeSite(out, relay) {
 						"<title>",
 						`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src ${relay} ${relay.replace(/^ws/, "http")}; base-uri 'none'; form-action 'none'"><title>`,
 					)
-				: url.startsWith("/lotomal/") && mime.startsWith("text/html")
+				: (url.startsWith("/lotomal/") || url.startsWith("/quiz/")) && mime.startsWith("text/html")
 					? // Static hosting sends no page policy of its own; the original pages carry it inline.
 						publicAsset(url, body, relay).toString("utf8").replace(
 							"<head>",

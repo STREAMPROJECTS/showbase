@@ -295,7 +295,7 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 				},
 				discoveryEnabled: false,
 				// No profile look saved yet: the defaults and the Twitch picture.
-				style: { bio: "", background: "violet", avatar: "twitch", accent: "lime" },
+				style: { bio: "", background: "violet", avatar: "twitch", accent: "lime", frame: "none", title: "", avatarVersion: 0 },
 				picture: "https://static-cdn.jtvnw.net/avatar.jpg",
 			},
 			library: ["owned"],

@@ -50,11 +50,9 @@ const room = new Room(
 let listed = allowGuestCodes && process.env.SHOWBASE_PUBLIC_LISTING === "yes";
 let syncListing: (() => void) | undefined;
 const listing = () => (listed ? { gameId: room.game.manifest.id } : null);
-// The original Lotomal pages live under /lotomal/ on the site and on the local screen.
-const app = loaded.openApp !== undefined;
-const pages: Record<string, string> = app
-	? { player: "/lotomal/", owner: "/lotomal/", admin: "/lotomal/admin.html", overlay: "/lotomal/overlay.html", spectator: "/lotomal/" }
-	: {};
+// A room app's pages (the original Lotomal under /lotomal/, «Своя кнопка» under /quiz/) live on the site
+// and on the local screen; other games use the generic room page.
+const pages: Record<string, string> = { ...loaded.pages };
 const playerPath =
 	pages.player ?? (new URL(origin).protocol === "https:" ? "/play.html" : "/");
 const player = `${origin}${playerPath}?room=${room.code}`;
@@ -68,8 +66,13 @@ const localPort = Number(
 );
 if (!Number.isInteger(localPort) || localPort < 0 || localPort > 65535)
 	throw Error("Invalid local port");
+// Files a room app keeps across the organizer's rooms, e.g. question packs; the supervisor names the folder.
+const library = process.env.SHOWBASE_APP_LIBRARY;
+if (library !== undefined && !/^[A-Za-z]:[\\/]|^\//.test(library)) throw Error("Invalid app library");
 const roomApp: RoomApp | undefined = loaded.openApp?.({
-	file: join(data, "lotomal.sqlite"),
+	file: join(data, loaded.store ?? "app.sqlite"),
+	data: join(data, "app"),
+	...(library ? { library } : {}),
 	link: (kind): string =>
 		kind === "player"
 			? player
@@ -84,7 +87,7 @@ const roomApp: RoomApp | undefined = loaded.openApp?.({
 		console.log(JSON.stringify({ event: "round_finished", room: room.code, ...event })),
 });
 const participants: Participants<unknown, unknown> = new Participants(room, roomApp);
-const local: string = await localScreen(participants, localPort, room.code);
+const local: string = await localScreen(participants, localPort, room.code, roomApp, data, origin);
 writeFileSync(`${portFile}.tmp`, new URL(local).port);
 renameSync(`${portFile}.tmp`, portFile);
 let attempt = 0;

@@ -6,10 +6,12 @@ export const displayName = z
 	.min(1)
 	.max(40)
 	.regex(/^[^\p{Cc}]+$/u);
-// The profile's look, as in Steam: avatar, background, accent colour and a short bio.
-// Presets only, no uploads: nothing a player shows to others needs moderation.
+// The profile's look, as in Steam: avatar, background, frame, accent colour, a title and a short bio.
+// An uploaded picture is the only free-form part; everything else is a preset. Achievements in any game
+// unlock extra backgrounds, frames and titles (ADR 0030).
 export const profileAvatars = {
 	twitch: "",
+	custom: "",
 	fox: "🦊",
 	frog: "🐸",
 	cat: "🐱",
@@ -31,16 +33,69 @@ export const profileAvatars = {
 	crown: "👑",
 } as const;
 export type ProfileAvatar = keyof typeof profileAvatars;
-export const profileBackgrounds = ["violet", "sunset", "ocean", "forest", "night", "candy", "gold", "paper"] as const;
+export const achievementIds = [
+	"first-game",
+	"first-win",
+	"podium",
+	"regular",
+	"champion",
+	"marathon",
+	"host-first",
+	"host-regular",
+	"host-crowd",
+	"host-arena",
+] as const;
+export type AchievementKey = (typeof achievementIds)[number];
+// Rewards: the achievement that opens each extra background and frame.
+export const rewardBackgrounds = {
+	confetti: "first-game",
+	neon: "first-win",
+	stage: "host-first",
+	lava: "marathon",
+	aurora: "regular",
+	arena: "host-crowd",
+} as const satisfies Record<string, AchievementKey>;
+export const profileBackgrounds = [
+	"violet",
+	"sunset",
+	"ocean",
+	"forest",
+	"night",
+	"candy",
+	"gold",
+	"paper",
+	...(Object.keys(rewardBackgrounds) as (keyof typeof rewardBackgrounds)[]),
+] as const;
+export const rewardFrames = {
+	laurel: "podium",
+	stars: "champion",
+	mic: "host-regular",
+	flame: "host-arena",
+} as const satisfies Record<string, AchievementKey>;
+export const profileFrames = ["none", "double", ...(Object.keys(rewardFrames) as (keyof typeof rewardFrames)[])] as const;
 export const profileAccents = ["lime", "yellow", "pink", "sky", "orange", "mint"] as const;
 export interface ProfileStyle {
 	bio: string;
 	background: (typeof profileBackgrounds)[number];
 	avatar: ProfileAvatar;
 	accent: (typeof profileAccents)[number];
+	frame: (typeof profileFrames)[number];
+	// An earned achievement shown under the name, or none.
+	title: AchievementKey | "";
+	// Grows with every uploaded picture; 0 means none was uploaded.
+	avatarVersion: number;
 }
-export const defaultStyle: ProfileStyle = { bio: "", background: "violet", avatar: "twitch", accent: "lime" };
+export const defaultStyle: ProfileStyle = {
+	bio: "",
+	background: "violet",
+	avatar: "twitch",
+	accent: "lime",
+	frame: "none",
+	title: "",
+	avatarVersion: 0,
+};
 const avatarIds = Object.keys(profileAvatars) as [ProfileAvatar, ...ProfileAvatar[]];
+const titleIds = ["", ...achievementIds] as const;
 export const profileBio = z.string().trim().max(140).regex(/^[^\p{Cc}]*$/u);
 export const editProfile = z
 	.strictObject({
@@ -49,19 +104,56 @@ export const editProfile = z
 		background: z.enum(profileBackgrounds).optional(),
 		avatar: z.enum(avatarIds).optional(),
 		accent: z.enum(profileAccents).optional(),
+		frame: z.enum(profileFrames).optional(),
+		title: z.enum(titleIds).optional(),
 	})
 	.refine((v) => Object.keys(v).length > 0);
 export type ProfileEdit = z.infer<typeof editProfile>;
 // Stored values from before a migration, or from an older client, fall back to the defaults.
-export const storedStyle = z.object({
-	bio: profileBio.catch(""),
-	background: z.enum(profileBackgrounds).catch("violet"),
-	avatar: z.enum(avatarIds).catch("twitch"),
-	accent: z.enum(profileAccents).catch("lime"),
+export const storedStyle = z
+	.object({
+		bio: profileBio.catch(""),
+		background: z.enum(profileBackgrounds).catch("violet"),
+		avatar: z.enum(avatarIds).catch("twitch"),
+		accent: z.enum(profileAccents).catch("lime"),
+		frame: z.enum(profileFrames).catch("none"),
+		title: z.enum(titleIds).catch(""),
+		avatar_version: z.number().int().nonnegative().catch(0),
+	})
+	.transform(({ avatar_version, ...style }): ProfileStyle => ({
+		...style,
+		// A chosen picture that was never uploaded shows the Twitch one.
+		avatar: style.avatar === "custom" && !avatar_version ? "twitch" : style.avatar,
+		avatarVersion: avatar_version,
+	}));
+// The uploaded picture's public address on the site; the version makes every upload a new URL.
+export const avatarUrl = (origin: string, user: string, version: number) =>
+	`${origin}/api/avatar?u=${user}&v=${version}`;
+// What others see as the avatar: the Twitch picture, the uploaded one or the chosen preset.
+export const picture = (style: ProfileStyle, twitch: string | null | undefined, uploaded?: (version: number) => string) =>
+	style.avatar === "twitch"
+		? twitch || null
+		: style.avatar === "custom"
+			? (uploaded?.(style.avatarVersion) ?? twitch) || null
+			: profileAvatars[style.avatar];
+// The achievement a chosen look still needs, if any. Only changed values are checked: a look stays once chosen.
+export function lockedLook(changes: ProfileEdit, earned: ReadonlySet<string>): AchievementKey | undefined {
+	const needs = [
+		changes.background && changes.background in rewardBackgrounds
+			? rewardBackgrounds[changes.background as keyof typeof rewardBackgrounds]
+			: undefined,
+		changes.frame && changes.frame in rewardFrames ? rewardFrames[changes.frame as keyof typeof rewardFrames] : undefined,
+		changes.title || undefined,
+	];
+	return needs.find((id): id is AchievementKey => id !== undefined && !earned.has(id));
+}
+// An uploaded avatar: a small still picture, re-encoded by the page before upload.
+export const avatarTypes = ["image/webp", "image/jpeg", "image/png"] as const;
+export const avatarMaxBytes = 65536;
+export const avatarUpload = z.strictObject({
+	type: z.enum(avatarTypes),
+	data: z.base64().max(Math.ceil(avatarMaxBytes / 3) * 4),
 });
-// What others see as the avatar: the Twitch picture or the chosen preset.
-export const picture = (style: ProfileStyle, twitch: string | null | undefined) =>
-	style.avatar === "twitch" ? twitch || null : profileAvatars[style.avatar];
 export const acquisition = z.strictObject({
 	gameId: z.string().regex(/^[a-z0-9.-]{1,80}$/),
 });
@@ -336,6 +428,10 @@ export interface PlatformStore {
 	session(ctx: Context): Promise<Session>;
 	logout(ctx: Context): Promise<Session>;
 	editProfile(changes: ProfileEdit, ctx: Context): Promise<Session>;
+	// Stores a checked picture (see avatar.ts) and makes it the profile's avatar.
+	setAvatar(image: { type: (typeof avatarTypes)[number]; bytes: Buffer }, ctx: Context): Promise<Session>;
+	// Anyone may load an uploaded picture by the account id: it is shown to friends and in game rooms.
+	avatar(user: string): Promise<{ type: string; bytes: Buffer } | null>;
 	acquire(gameId: string, ctx: Context): Promise<Session>;
 	social(ctx: Context): Promise<SocialSnapshot>;
 	friends(args: FriendAction, ctx: Context): Promise<SocialSnapshot>;

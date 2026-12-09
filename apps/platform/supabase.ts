@@ -1,8 +1,10 @@
 import { z } from "zod";
-import { profileView } from "./achievements.js";
+import { lookLockedMessage, profileView } from "./achievements.js";
 import { gameSchema, storefrontGames } from "./catalog.js";
 import { twitchImage } from "./twitch-streams.js";
 import {
+	avatarUrl,
+	type avatarTypes,
 	type Context,
 	type FriendAction,
 	isSocialFailure,
@@ -76,7 +78,8 @@ const socialPerson = {
 		.string()
 		.max(1000)
 		.nullable()
-		.transform((raw) => (raw ? (presetPictures.has(raw) ? raw : twitchImage(raw)) : "") || null),
+		// "custom:<version>" names an uploaded picture; withPictures() turns it into its address.
+		.transform((raw) => (raw ? (presetPictures.has(raw) || /^custom:[1-9][0-9]{0,8}$/.test(raw) ? raw : twitchImage(raw)) : "") || null),
 };
 const epochMs = z.number().int().nonnegative();
 const presence = z.enum(["online", "offline"]);
@@ -175,7 +178,7 @@ function statsFailure(status: number, body: unknown) {
 		return statsError(failure.data.message);
 	return undefined;
 }
-type ProviderOptions = { url: string; publishableKey: string };
+type ProviderOptions = { url: string; publishableKey: string; origin?: string };
 export class SupabasePlatform implements PlatformStore {
 	private readonly base: URL;
 	constructor(
@@ -357,7 +360,7 @@ export class SupabasePlatform implements PlatformStore {
 				id: user.id,
 				name: row.name,
 				style,
-				picture: picture(style, identity?.avatar),
+				picture: picture(style, identity?.avatar, this.uploaded(user.id)),
 				...(!identity && user.email ? { email: user.email } : {}),
 				twitchLinked: !!identity,
 				...(identity ? { twitch: identity } : {}),
@@ -566,13 +569,44 @@ export class SupabasePlatform implements PlatformStore {
 			changes,
 			ctx.tokens.access,
 			undefined,
-			// Until the owner applies profile-style.sql, PostgREST does not know the new columns.
-			(status) =>
-				styled && status === 400
+			(status, body) => {
+				// profile-style.sql checks rewards: «locked:<achievement>» or a picture that was never uploaded.
+				const message = z.object({ message: z.string() }).safeParse(body);
+				const locked = message.success && /^locked:([a-z-]{1,40})$/.exec(message.data.message);
+				if (status === 403 && locked) return new PlatformError(403, lookLockedMessage(locked[1] ?? ""));
+				if (status === 403 && message.success && message.data.message === "no picture")
+					return new PlatformError(409, "Сначала загрузите свою картинку.");
+				// Until the owner applies profile-style.sql, PostgREST does not know the new columns.
+				return styled && status === 400
 					? new PlatformError(503, "Оформление профиля появится после обновления сервера.")
+					: undefined;
+			},
+		);
+		return this.session(ctx);
+	}
+	async setAvatar(image: { type: (typeof avatarTypes)[number]; bytes: Buffer }, ctx: Context) {
+		const user = await this.requireUser(ctx);
+		await this.call(
+			"/rest/v1/sb_avatars?on_conflict=user_id",
+			"POST",
+			{ user_id: user.id, type: image.type, data: image.bytes.toString("base64"), updated_at: new Date().toISOString() },
+			ctx.tokens.access,
+			"resolution=merge-duplicates,return=minimal",
+			(status) =>
+				status === 404 || status === 400
+					? new PlatformError(503, "Свои аватарки появятся после обновления сервера.")
 					: undefined,
 		);
 		return this.session(ctx);
+	}
+	async avatar(user: string) {
+		const rows = z
+			.array(z.object({ type: z.string().max(20), data: z.base64() }))
+			.parse(await this.call("/rest/v1/rpc/sb_avatar", "POST", { p_user: user }, undefined, undefined, (status) =>
+				status === 404 ? new PlatformError(404, "Картинки нет.") : undefined,
+			));
+		const [row] = rows;
+		return row ? { type: row.type, bytes: Buffer.from(row.data, "base64") } : null;
 	}
 	async acquire(id: string, ctx: Context) {
 		const user = await this.requireUser(ctx);
@@ -612,12 +646,28 @@ export class SupabasePlatform implements PlatformStore {
 				? socialError(failure.data.error)
 				: new PlatformError(503, "Центральная платформа временно недоступна.");
 		return {
-			...socialView.parse(value),
+			...this.withPictures(socialView.parse(value)),
 			limits: {
 				friends: socialLimits.friends,
 				squadMembers: socialLimits.squadMembers,
 			},
 		};
+	}
+	// Replaces every "custom:<version>" avatar of a person with the uploaded picture's address.
+	private withPictures<T>(value: T): T {
+		const walk = (node: unknown): unknown => {
+			if (Array.isArray(node)) return node.map(walk);
+			if (!node || typeof node !== "object") return node;
+			const entries = Object.entries(node).map(([key, item]) => [key, walk(item)] as const);
+			const copy = Object.fromEntries(entries) as Record<string, unknown>;
+			const custom = typeof copy.avatar === "string" && /^custom:([1-9][0-9]*)$/.exec(copy.avatar);
+			if (custom && typeof copy.id === "string") copy.avatar = this.uploaded(copy.id)(Number(custom[1]));
+			return copy;
+		};
+		return walk(value) as T;
+	}
+	private uploaded(user: string) {
+		return (version: number) => avatarUrl(this.options.origin ?? "", user, version);
 	}
 	social(ctx: Context) {
 		return this.socialRpc("sb_social", {}, ctx);
@@ -684,7 +734,7 @@ export class SupabasePlatform implements PlatformStore {
 		return {
 			ticket: z.uuid().parse(ticket),
 			name: row.name,
-			avatar: picture(storedStyle.parse(row), twitchProfile(user, row.name)?.avatar),
+			avatar: picture(storedStyle.parse(row), twitchProfile(user, row.name)?.avatar, this.uploaded(user.id)),
 		};
 	}
 	async recordResults(args: RoundResults, ctx: Context) {

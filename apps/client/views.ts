@@ -1,6 +1,6 @@
-import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, presetAvatar, profileAccents, profileAvatars, profileBackgrounds, size, statusLabel, sticker, tone } from "./kit.js";
+import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, profileAccents, profileAvatars, profileBackgrounds, profileFrames, rewardBackgrounds, rewardFrames, size, statusLabel, sticker, tone, uploadedAvatar } from "./kit.js";
 import { friendsPage, isLeader, onlineCount, pendingCount, social, squadPage } from "./social.js";
-import { statsSection } from "./stats.js";
+import { achievementTitles, statsSection } from "./stats.js";
 
 // Screen state that is not owned by the Host: navigation, filters and drafts.
 export const ui = {
@@ -12,7 +12,7 @@ export const ui = {
 	joinCode: "",
 	revealCode: false,
 	// Unsaved profile look: kept across re-renders until saved or cancelled.
-	profileDraft: null as null | { name: string; bio: string; avatar: string; background: string; accent: string },
+	profileDraft: null as null | { name: string; bio: string; avatar: string; background: string; accent: string; frame: string; title: string },
 	panel: window.innerWidth >= 1280,
 };
 export const directory = {
@@ -226,15 +226,8 @@ function startButton(m: Model) {
 		<button class="pill" type="button" data-act="start" data-where="local"${dis(!ready)}>Только на этом компьютере</button>`;
 }
 
-// The game always runs here; the note only says how players reach it.
-const onlineNote = (mode: string | undefined) =>
-	mode === "direct-only"
-		? "Игроки подключаются напрямую к этому компьютеру. Сайт Showbase только помогает им найти лобби."
-		: mode === "prefer-direct"
-			? "Игроки подключаются напрямую к этому компьютеру, а если не выйдет — через сервер Showbase."
-			: "Игроки подключаются через сервер Showbase, адрес этого компьютера от них скрыт.";
-const modeLabel = (mode: string | undefined) =>
-	mode === "direct-only" ? "Напрямую к этому компьютеру" : mode === "prefer-direct" ? "Напрямую, резерв через сервер" : "Через сервер Showbase";
+// The game always runs here; players connect straight to this computer.
+const onlineNote = "Игроки подключаются напрямую к этому компьютеру. Сайт Showbase только помогает им найти лобби.";
 
 function labPanel(m: Model) {
 	if (!m.host.lab || m.runtime.gameId !== "lotomal") return "";
@@ -326,7 +319,7 @@ function myLobby(m: Model) {
 			<p>${internetReady(m) ? "Комната запускается на этом компьютере. Игроки входят по ссылке из браузера, с любого интернета, без установки." : "Войдите через Twitch, чтобы игроки могли зайти по ссылке из любого интернета. Без входа комната работает только на этом компьютере."}</p>${actions}</div>
 		</section>
 		<section class="page-card"><header class="card-head"><h2>Параметры новых комнат</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Изменить</button></header>
-			<dl class="facts inline"><div><dt>Подключение</dt><dd>${esc(r.modeChosen ? modeLabel(r.mode) : "Спросим при создании")}</dd></div>
+			<dl class="facts inline"><div><dt>Подключение</dt><dd>${r.closedFieldPilot ? "Через сервер Showbase" : "Напрямую к этому компьютеру"}</dd></div>
 			<div><dt>Вход по коду</dt><dd>${r.guestOpen ? "Открыт" : "Только по приглашениям"}</dd></div>
 			<div><dt>Статистика игроков</dt><dd>${internetReady(m) ? "В профилях Showbase" : "Нужен вход"}</dd></div></dl>
 		</section>`;
@@ -351,7 +344,7 @@ function myLobby(m: Model) {
 			: "";
 	const pilot = r.publicPilot
 		? `<section class="page-card"><header class="card-head"><h2>Доступ из интернета</h2><span class="status-chip ${r.online ? "ok" : "wait"}"><i></i>${r.online ? "На связи" : "Подключаемся"}</span></header>
-			<p>${r.online ? onlineNote(r.mode) : m.account.id ? "Сообщаем сайту Showbase, где искать ваше лобби…" : "Войдите через Twitch, чтобы открыть лобби для интернета."}</p>
+			<p>${r.online ? (r.closedFieldPilot ? "Игроки подключаются через сервер Showbase." : onlineNote) : m.account.id ? "Сообщаем сайту Showbase, где искать ваше лобби…" : "Войдите через Twitch, чтобы открыть лобби для интернета."}</p>
 			${r.online || m.account.id ? "" : `<div class="button-row"><button class="pill twitch" type="button" data-act="login">${icon("twitch-logo")}Войти через Twitch</button></div>`}</section>`
 		: `<section class="page-card"><header class="card-head"><h2>Только этот компьютер</h2></header><p>Игроки из интернета не смогут зайти. Остановите лобби, войдите через Twitch и создайте новое.</p></section>`;
 	const password =
@@ -490,10 +483,10 @@ function profile(m: Model) {
 		</div></section>`;
 	const titles = a.library.map((id) => gameTitle(m, id));
 	const look = profileLook(m);
-	const shown = look.avatar === "twitch" ? (presetAvatar(a.avatar) ? "" : a.avatar) : (profileAvatars[look.avatar] ?? "");
+	const title = look.title ? achievementTitles().get(look.title)?.title : "";
 	return `<section class="profile-hero" data-bg="${esc(look.background)}" data-accent="${esc(look.accent)}">
-		${avatar(look.name || a.name, shown, a.id, "xl")}
-		<div><span class="eyebrow dark">Профиль</span><h1>${esc(look.name || a.name)}</h1>${look.bio ? `<p class="bio">${esc(look.bio)}</p>` : ""}
+		<span class="framed" data-frame="${esc(look.frame)}">${avatar(look.name || a.name, shownAvatar(m, look.avatar), a.id, "xl")}</span>
+		<div><span class="eyebrow dark">Профиль</span><h1>${esc(look.name || a.name)}</h1>${title ? `<p class="title-badge">${icon("trophy")}${esc(title)}</p>` : ""}${look.bio ? `<p class="bio">${esc(look.bio)}</p>` : ""}
 			<div class="chip-row">${a.twitch ? `<span class="meta-chip">${icon("twitch-logo")}Twitch подключён</span>` : ""}${social.data ? `<button class="meta-chip" type="button" data-act="social:copy-code">${icon("copy")}Код друга ${esc(social.data.me.friendCode.slice(0, 4))}-${esc(social.data.me.friendCode.slice(4))}</button>` : ""}</div>
 		</div>
 		<div class="button-row">${a.cloud ? `<button class="pill" type="button" data-act="site" data-path="/#profile">${icon("arrow-up-right")}Профиль на сайте</button>` : ""}<button class="pill" type="button" data-act="logout"${dis(a.signingOut)}>${a.signingOut ? "Выходим…" : "Выйти"}</button></div>
@@ -508,7 +501,7 @@ function profile(m: Model) {
 	</div>`;
 }
 
-type Look = { name: string; bio: string; avatar: string; background: string; accent: string };
+type Look = { name: string; bio: string; avatar: string; background: string; accent: string; frame: string; title: string };
 function profileLook(m: Model): Look {
 	const s = m.account.style ?? {};
 	return (
@@ -518,28 +511,57 @@ function profileLook(m: Model): Look {
 			avatar: s.avatar ?? "twitch",
 			background: s.background ?? "violet",
 			accent: s.accent ?? "lime",
+			frame: s.frame ?? "none",
+			title: s.title ?? "",
 		}
 	);
 }
-// Presets only, like Steam's profile themes: nothing a player shows needs moderation.
+// The picture for an avatar choice: Twitch, the uploaded one (the session's picture) or a preset.
+function shownAvatar(m: Model, choice: string) {
+	const a = m.account;
+	if (choice === "custom") return uploadedAvatar(a.avatar) ? a.avatar : "";
+	if (choice === "twitch") return a.twitchAvatar ?? "";
+	return profileAvatars[choice] ?? "";
+}
+// Presets, rewards for achievements and one uploaded picture, like Steam's profile.
 function profileEditor(m: Model, look: Look) {
 	const a = m.account;
-	const twitchPicture = presetAvatar(a.avatar) ? "" : a.avatar;
-	const pick = (field: string, value: string, label: string, face: string) =>
-		`<label class="pick" title="${esc(label)}"><input type="radio" name="${field}" value="${esc(value)}"${look[field as keyof Look] === value ? " checked" : ""}><span>${face}</span><b class="sr-only">${esc(label)}</b></label>`;
+	const earned = achievementTitles();
+	const has = (id: string | undefined) => !id || earned.get(id)?.earned === true;
+	const lockNote = (id: string) => `Откроется с достижением «${earned.get(id)?.title ?? "из игры"}»`;
+	const pick = (field: keyof Look, value: string, label: string, face: string, need?: string) => {
+		const open = has(need) || look[field] === value;
+		return `<label class="pick${open ? "" : " locked"}" title="${esc(open ? label : `${label}. ${lockNote(need ?? "")}`)}"><input type="radio" name="${field}" value="${esc(value)}"${look[field] === value ? " checked" : ""}${open ? "" : " disabled"}><span>${face}${open ? "" : `<i class="lock">${icon("lock")}</i>`}</span><b class="sr-only">${esc(label)}</b></label>`;
+	};
+	const uploaded = uploadedAvatar(a.avatar) || Boolean(a.style?.avatarVersion);
 	const avatars = [
-		...(a.twitch ? [pick("avatar", "twitch", "Аватар Twitch", avatar(a.name, twitchPicture, a.id))] : []),
+		...(a.twitch ? [pick("avatar", "twitch", "Аватар Twitch", avatar(a.name, a.twitchAvatar ?? "", a.id))] : []),
+		...(uploaded ? [pick("avatar", "custom", "Своя картинка", avatar(a.name, shownAvatar(m, "custom"), a.id))] : []),
 		...Object.entries(profileAvatars).map(([id, emoji]) => pick("avatar", id, emoji, `<span class="emoji">${emoji}</span>`)),
 	].join("");
-	const backgrounds = profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`)).join("");
+	const backgrounds = profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`, rewardBackgrounds[id])).join("");
+	const frames = profileFrames
+		.map(([id, label]) => pick("frame", id, label, `<i class="frame-swatch" data-frame="${id}"></i>`, rewardFrames[id]))
+		.join("");
 	const accents = profileAccents.map(([id, label]) => pick("accent", id, label, `<i class="swatch accent" data-accent="${id}"></i>`)).join("");
+	const titles = [...earned].filter(([, t]) => t.earned);
+	const titleField = titles.length
+		? `<label class="field dark"><span>Титул под ником</span><select name="title" data-key="profile-title"><option value="">Без титула</option>${titles
+				.map(([id, t]) => `<option value="${esc(id)}"${look.title === id ? " selected" : ""}>${esc(t.title)}</option>`)
+				.join("")}</select></label>`
+		: `<p class="quiet">Титулы под ником открываются достижениями: сыграйте первый раунд.</p><input type="hidden" name="title" value="${esc(look.title)}">`;
 	return `<form class="page-card profile-style" data-form="profile">
 		<header class="card-head"><h2>Оформление профиля</h2>${ui.profileDraft ? `<span class="status-chip wait">Не сохранено</span>` : ""}</header>
 		<label class="field dark"><span>Ник</span><input name="name" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(look.name)}" data-key="profile-name"></label>
 		<label class="field dark"><span>О себе</span><input name="bio" maxlength="140" autocomplete="off" placeholder="Например: закрываю карточку быстрее, чем ведущий тянет бочонок" value="${esc(look.bio)}" data-key="profile-bio"></label>
+		${titleField}
 		<fieldset class="picks avatars"><legend>Аватар</legend>${avatars}</fieldset>
+		<div class="button-row"><label class="pill upload">${icon("upload-simple")}${uploaded ? "Загрузить другую картинку" : "Загрузить свою картинку"}<input type="file" accept="image/png,image/jpeg,image/webp" data-act-file="avatar" hidden></label></div>
+		<p class="quiet">Картинку уменьшим до 256×256 и покажем друзьям и в игровых комнатах. Без пошлости: ведущий может выгнать за неё из комнаты.</p>
 		<fieldset class="picks"><legend>Фон</legend>${backgrounds}</fieldset>
+		<fieldset class="picks"><legend>Рамка аватара</legend>${frames}</fieldset>
 		<fieldset class="picks"><legend>Цвет рамки</legend>${accents}</fieldset>
+		<p class="quiet">${icon("lock")}Замочек — награда за достижение в любой игре Showbase.</p>
 		<div class="button-row"><button class="pill lime" type="submit">Сохранить</button>${ui.profileDraft ? `<button class="pill" type="button" data-act="profile-reset">Отменить</button>` : ""}</div>
 	</form>`;
 }
@@ -549,20 +571,14 @@ function profileEditor(m: Model, look: Look) {
 function settings(m: Model) {
 	const r = m.runtime;
 	const ready = idle(m) && !r.running;
-	const modes = [
-		["direct-only", "Напрямую к этому компьютеру", "Игра идёт между игроками и вашим компьютером, сервер Showbase только соединяет. Игроки могут узнать IP-адрес вашего интернета."],
-		["prefer-direct", "Напрямую, резерв через сервер", "Если игрок не смог подключиться напрямую, он играет через сервер Showbase."],
-		["protected", "Через сервер Showbase", "IP-адрес скрыт, вся игра идёт через сервер Showbase."],
-	]
-		.map(
-			([value, label, hint]) => `<button class="mode-card" type="button" role="radio" aria-checked="${(r.mode ?? "protected") === value}" data-act="mode" data-value="${value}"${dis(!ready)}>
-			<span class="radio"></span><span><b>${label}</b><small>${hint}</small></span></button>`,
-		)
-		.join("");
+	const consent = r.closedFieldPilot
+		? `<p class="quiet">Закрытый пилот: игроки подключаются через сервер Showbase, адрес этого компьютера скрыт.</p>`
+		: `<p class="quiet">Игроки подключаются напрямую к этому компьютеру, сайт Showbase только знакомит их с лобби. Игрок, который разбирается в сетях, может узнать IP-адрес вашего интернета.</p>
+			${r.modeChosen ? `<span class="meta-chip">${icon("check")}Согласие дано</span>` : `<div class="button-row"><button class="pill lime" type="button" data-act="mode"${dis(!ready)}>Разрешить прямое подключение</button></div>`}`;
 	return `<div class="page-head"><div><span class="eyebrow">Showbase Host ${esc(m.host.version)}</span><h1>Настройки</h1></div></div>
 	${r.running ? `<p class="notice">${icon("warning")}Пока лобби запущено, параметры комнат менять нельзя.</p>` : ""}
 	<div class="settings-grid">
-		<section class="page-card"><h2>Подключение игроков</h2><div class="mode-list" role="radiogroup" aria-label="Подключение игроков">${modes}</div></section>
+		<section class="page-card"><h2>Подключение игроков</h2>${consent}</section>
 		<section class="page-card"><h2>Комнаты</h2>
 			${switchControl("Вход по коду в новые комнаты", Boolean(r.guestOpen), "guests", !ready, "Без кода новому игроку нужна одноразовая ссылка на 5 минут.")}
 			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}

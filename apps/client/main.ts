@@ -92,28 +92,28 @@ function ask(options: { title: string; label: string; action: string; value?: st
 	return answer;
 }
 
-// An internet lobby asks once how players reach this computer. Direct keeps the game between the players
-// and the organizer; the Showbase server then only introduces them.
+// Players always connect straight to this computer (ADR 0030). Before the first internet lobby the organizer
+// agrees once that players can learn the address of this internet connection.
 async function transportReady(where: "public" | "local") {
-	if (where === "local" || model?.runtime.modeChosen) return true;
-	const value = await dialog<string | null>(
-		`<form class="modal-card"><h2>Как подключать игроков?</h2>
-		<div class="mode-list" role="radiogroup" aria-label="Подключение игроков">
-		<label class="mode-card"><input type="radio" name="mode" value="direct-only" checked><span><b>Напрямую к этому компьютеру</b><small>Игра идёт между игроками и вашим компьютером, сервер Showbase только соединяет. Игроки могут узнать IP-адрес вашего интернета.</small></span></label>
-		<label class="mode-card"><input type="radio" name="mode" value="protected"><span><b>Через сервер Showbase</b><small>IP-адрес скрыт, вся игра идёт через сервер Showbase.</small></span></label></div>
-		<p class="quiet">Выбор можно изменить в настройках.</p>
-		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill lime" type="submit">Создать лобби</button></div></form>`,
-		(form) => (form.elements.namedItem("mode") as RadioNodeList).value,
-		null,
-	);
-	if (!value) return false;
+	if (where === "local" || model?.runtime.modeChosen || model?.runtime.closedFieldPilot) return true;
+	if (!(await directConsent("Понятно, создать лобби"))) return false;
 	try {
-		await call("broker", { cmd: "mode", value, consent: value !== "protected" });
+		await call("broker", { cmd: "mode", value: "direct-only", consent: true });
 		return true;
 	} catch (error) {
 		toast(failure(error), "error");
 		return false;
 	}
+}
+function directConsent(action = "Понятно, разрешить") {
+	return dialog<boolean>(
+		`<form class="modal-card"><h2>Игра пойдёт с вашего компьютера</h2>
+		<p>Игроки подключаются напрямую к этому компьютеру, сайт Showbase только знакомит их с лобби. Так игра не зависит от чужих серверов, но игрок, который разбирается в сетях, может узнать IP-адрес вашего интернета.</p>
+		<p class="quiet">Согласие спросим один раз.</p>
+		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill lime" type="submit">${action}</button></div></form>`,
+		() => true,
+		false,
+	);
 }
 
 // ---------- Rendering ----------
@@ -297,15 +297,8 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		const value = await ask({ title: "Пароль для новых игроков", label: "Общий пароль (пустой — отключить)", action: "Сохранить", max: 60, password: true });
 		if (value !== null) await broker("room-password", { value });
 	},
-	mode: async (el) => {
-		const value = el.dataset.value ?? "protected";
-		if (value === model?.runtime.mode) return;
-		if (
-			value !== "protected" &&
-			!(await confirmAction({ title: "Согласие организатора", text: "Прямое соединение раскрывает сетевые адреса этого компьютера участникам комнаты. Разрешить для комнат этого компьютера?", action: "Разрешить" }))
-		)
-			return;
-		await broker("mode", { value, consent: value !== "protected" });
+	mode: async () => {
+		if (await directConsent()) await broker("mode", { value: "direct-only", consent: true });
 	},
 	"public-pilot": (el) => broker("public-pilot", { value: el.dataset.value === "true" }),
 	guests: (el) => broker("guests", { value: el.dataset.value === "true" }),
@@ -383,14 +376,70 @@ document.addEventListener("input", (event) => {
 function profileDraft(form: HTMLFormElement) {
 	const data = new FormData(form);
 	const value = (key: string) => String(data.get(key) ?? "");
-	return { name: value("name"), bio: value("bio"), avatar: value("avatar"), background: value("background"), accent: value("accent") };
+	return {
+		name: value("name"),
+		bio: value("bio"),
+		avatar: value("avatar"),
+		background: value("background"),
+		accent: value("accent"),
+		frame: value("frame"),
+		title: value("title"),
+	};
 }
+// An uploaded avatar is shrunk on this page: a centred square, 256×256, WebP under 64 KB.
+// Re-encoding also drops whatever the original file carried besides the picture.
+async function avatarImage(file: File) {
+	if (file.size > 15 * 1024 * 1024) throw Error("Картинка больше 15 МБ. Возьмите поменьше.");
+	const bitmap = await createImageBitmap(file).catch(() => {
+		throw Error("Это не похоже на картинку. Подойдут PNG, JPEG и WebP.");
+	});
+	const side = Math.min(bitmap.width, bitmap.height);
+	const canvas = document.createElement("canvas");
+	canvas.width = canvas.height = 256;
+	const context = canvas.getContext("2d");
+	if (!context) throw Error("Не удалось обработать картинку.");
+	context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+	bitmap.close();
+	for (const quality of [0.86, 0.72, 0.55, 0.4]) {
+		const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+		if (blob && blob.type === "image/webp" && blob.size <= 65536) {
+			const bytes = new Uint8Array(await blob.arrayBuffer());
+			let binary = "";
+			for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+			return { type: "image/webp", data: btoa(binary) };
+		}
+	}
+	throw Error("Картинка не ужалась до 64 КБ. Попробуйте другую.");
+}
+async function uploadAvatar(file: File) {
+	try {
+		const image = await avatarImage(file);
+		const result = await call<{ status: number; body: unknown }>("platform", { method: "POST", path: "/api/avatar", body: image });
+		if (result.status !== 200) {
+			const body = result.body as { error?: unknown } | null;
+			toast(typeof body?.error === "string" ? body.error : "Не удалось загрузить картинку.", "error");
+			return;
+		}
+		if (ui.profileDraft) ui.profileDraft.avatar = "custom";
+		toast("Новая аватарка на месте. Хороша!", "ok");
+		render();
+	} catch (error) {
+		toast(error instanceof Error ? error.message : failure(error), "error");
+	}
+}
+document.addEventListener("change", (event) => {
+	const input = event.target as HTMLInputElement;
+	if (input.dataset.actFile !== "avatar") return;
+	const file = input.files?.[0];
+	input.value = "";
+	if (file) void uploadAvatar(file);
+});
 document.addEventListener("input", (event) => {
 	const form = (event.target as HTMLElement).closest<HTMLFormElement>('form[data-form="profile"]');
 	if (!form) return;
 	const first = !ui.profileDraft;
 	ui.profileDraft = profileDraft(form);
-	if (first || (event.target as HTMLInputElement).type === "radio") render();
+	if (first || ["radio", "select-one"].includes((event.target as HTMLInputElement).type)) render();
 });
 
 async function saveProfile(form: HTMLFormElement) {
