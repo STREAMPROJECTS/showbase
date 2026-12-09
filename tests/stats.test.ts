@@ -348,17 +348,19 @@ test("an organizer's hourly cap refuses new rounds without counting them", async
 		anna = app.account("Анна");
 	const room = "CAFE0001";
 	const ticket = await anna.ticketId(room);
-	for (let i = 0; i < statsLimits.roundsPerHour; i++)
-		app.sql(
-			"INSERT INTO rounds(room_code,round,owner_id,game_id,seconds,players,created_at) VALUES(?,?,?,?,?,?,?)",
-			"BEEF0000",
-			`old-${i}`,
-			host.id,
-			"lotomal",
-			60,
-			1,
-			Date.now() - 60000,
-		);
+	// One statement seeds the whole hour: a connection per row was slow on a busy CI runner.
+	app.sql(
+		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i+1<?)
+		INSERT INTO rounds(room_code,round,owner_id,game_id,seconds,players,created_at)
+		SELECT ?,'old-'||i,?,?,?,?,? FROM n`,
+		statsLimits.roundsPerHour,
+		"BEEF0000",
+		host.id,
+		"lotomal",
+		60,
+		1,
+		Date.now() - 60000,
+	);
 	expect(await host.results(round(room, "next", [{ ticket }]))).toEqual({
 		status: 429,
 		body: { error: "Слишком много результатов за час. Повторите отправку позже." },

@@ -43,27 +43,29 @@ if($verified.sha256 -ne (Get-FileHash (Join-Path $new.FullName 'Showbase-Alpha-S
 $target=$asm.GetType('Showbase.Updates')
 $flags=[Reflection.BindingFlags]'Static, NonPublic'
 $launch=$target.GetMethod('LaunchVerified',$flags)
+# Reflection does not fill optional parameters; 0.5.0 added the installer arguments.
+$launchArgs={ param([string]$path,$m) if($launch.GetParameters().Count -eq 3){ ,@($path,$m,'') } else { ,@($path,$m) } }
 # Exercise the final launch gate independently of same-version rejection.
 $verified.version='99.0.0'
 $verified.expiresUtc='2001-01-01T00:00:00Z'
 $denied=$false
-try { $launch.Invoke($null,@('missing-test-installer',$verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
+try { $launch.Invoke($null,(& $launchArgs 'missing-test-installer' $verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
 if(!$denied){throw 'Expired manifest passed launch gate'}
 $verified.version=$Version
 $verified.expiresUtc=[DateTime]::UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
 $denied=$false
-try { $launch.Invoke($null,@('missing-test-installer',$verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
+try { $launch.Invoke($null,(& $launchArgs 'missing-test-installer' $verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
 if(!$denied){throw 'Same-version installer passed launch gate'}
 $verified.version=$previousVersion
 $denied=$false
-try { $launch.Invoke($null,@('missing-test-installer',$verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
+try { $launch.Invoke($null,(& $launchArgs 'missing-test-installer' $verified)) } catch { $denied=$_.Exception.InnerException -is [IO.InvalidDataException] }
 if(!$denied){throw 'Downgrade passed launch gate'}
 $verified.version='99.0.0'
 $changed=Join-Path $root 'changed-candidate.bin'
 [IO.File]::WriteAllBytes($changed,([byte[]](1,2,3)))
 $verified.bytes=3
 $denied=$false
-try { $launch.Invoke($null,@([string]$changed,$verified)) } catch { $causeTask=$_.Exception.GetBaseException(); $denied=$causeTask -is [Security.Cryptography.CryptographicException]; if(!$denied){throw $causeTask} }
+try { $launch.Invoke($null,(& $launchArgs $changed $verified)) } catch { $causeTask=$_.Exception.GetBaseException(); $denied=$causeTask -is [Security.Cryptography.CryptographicException]; if(!$denied){throw $causeTask} }
 if(!$denied){throw 'Modified installer passed launch gate'}
 $raw[4]=$raw[4] -bxor 1
 $denied=$false
