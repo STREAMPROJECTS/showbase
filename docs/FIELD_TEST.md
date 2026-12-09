@@ -228,6 +228,8 @@ gh workflow run public-room.yml -R STREAMPROJECTS/showbase --ref codex/field-ver
 
 ### Выделенный полевой стенд
 
+> **Удалён 9 декабря 2026 по решению владельца.** Стенд один раз использовался 3 декабря (1 синтетический пользователь, 2 тестовых устройства), затем проверки перешли на основной сайт. Удалены проект Vercel `showbase-field-preview` (`prj_ul7paBQOEPNz065YOgApP5d1H789`, последние deployments `dpl_4ZGbPexi82DQxtQuTZabNvukRJAi` и `dpl_2JGZqDjw2Efom4XQrgwDxe8dQwbM` на `593f5d7`), ресурс Supabase `supabase-showbase-field-preview` (`store_i0f3VeZhqRVcqag1`, проект `qduwhcwrqxclnsnosysu`) и Worker `showbase-field-relay` с пространством Durable Objects `showbase-field-relay_PilotRoom`. `tests/field-wss.mjs` теперь работает только с основным сайтом. Ниже — исторический отчёт.
+
 С согласия владельца создан проект Vercel `showbase-field-preview`. Установочный пустой deployment получил служебную метку Production без назначения домена. Домен нового проекта обслуживает игровой deployment в окружении Preview на ревизии `593f5d7`. Vercel API подтвердил, что домен действующего пилота продолжает обслуживать прежний deployment `showbase-7ma7f26sy-showbase.vercel.app`. [Полевой сайт](https://showbase-field-preview.vercel.app/) · [Манифест сборки](https://showbase-field-preview.vercel.app/build-manifest.json)
 
 | Компонент | Проверка 3 декабря |

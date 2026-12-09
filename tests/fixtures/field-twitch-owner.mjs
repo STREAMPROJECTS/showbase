@@ -3,10 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-const sites = new Set([
-	"https://showbase-swart.vercel.app",
-	"https://showbase-field-preview.vercel.app",
-]);
+const sites = new Set(["https://showbase-swart.vercel.app"]);
 
 async function openBrowser(url) {
 	if (process.platform !== "win32")

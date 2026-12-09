@@ -8,16 +8,12 @@ import { WebSocket } from "ws";
 import { withFieldOwner } from "./fixtures/field-twitch-owner.mjs";
 import { openWire, stand } from "./stand.mjs";
 
-const [target = "preview", scenario] = process.argv.slice(2);
-if (!["preview", "primary"].includes(target))
-	throw Error("Select preview or primary");
-const primary = target === "primary";
-const site = primary
-	? "https://showbase-swart.vercel.app"
-	: "https://showbase-field-preview.vercel.app";
-const relay = primary
-	? "wss://showbase-relay.showbase-streamprojects.workers.dev"
-	: "wss://showbase-field-relay.showbase-streamprojects.workers.dev";
+// The separate field preview stand (site, Supabase and relay) was deleted on 9 December 2026.
+const [target = "primary", scenario] = process.argv.slice(2);
+if (target !== "primary")
+	throw Error("Only the primary site is available; the field preview stand was deleted");
+const site = "https://showbase-swart.vercel.app";
+const relay = "wss://showbase-relay.showbase-streamprojects.workers.dev";
 if (
 	scenario !== undefined &&
 	!["--owners", "--legacy-owners", "--chrome"].includes(scenario)
