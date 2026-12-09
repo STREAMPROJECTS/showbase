@@ -17,7 +17,10 @@ namespace Showbase.Setup
         readonly Label status = new Label();
         bool installing;
         string executable;
-        public SetupForm()
+        public SetupForm() : this(false) { }
+        // --update comes from a running Host that verified this installer: wait for it to close,
+        // install without questions and start the new Host.
+        public SetupForm(bool update)
         {
             Text = "Установка Showbase Host" + (Showbase.ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
             ClientSize = new Size(560, 278);
@@ -79,6 +82,27 @@ namespace Showbase.Setup
                 if (installing)
                     e.Cancel = true;
             };
+            if (update)
+                Shown += async delegate
+                {
+                    install.Enabled = false;
+                    status.Text = "Обновляем Showbase Host до версии " + Showbase.ReleaseInfo.Version + "…";
+                    for (int i = 0; i < 120; i++)
+                    {
+                        System.Threading.Mutex openHost;
+                        if (!System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + Showbase.ReleaseInfo.Scope, out openHost))
+                            break;
+                        openHost.Dispose();
+                        await Task.Delay(500);
+                    }
+                    install.Enabled = true;
+                    install.PerformClick();
+                    await Task.Delay(100);
+                    while (installing)
+                        await Task.Delay(100);
+                    if (executable != null)
+                        install.PerformClick();
+                };
         }
 
         static string Install()
@@ -209,7 +233,7 @@ namespace Showbase.Setup
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm());
+            Application.Run(new SetupForm(args.Length == 1 && args[0] == "--update"));
             return 0;
         }
     }

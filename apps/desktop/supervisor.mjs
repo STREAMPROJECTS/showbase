@@ -222,8 +222,9 @@ function readState() {
 		localReady,
 		code: links ? new URL(links.player).searchParams.get("room") : null,
 		port,
-		guestOpen: active ? allowGuests : config.guests !== false,
+		guestOpen: active ? allowGuests : (game.id === "lotomal" && !fieldPilot) || config.guests !== false,
 		mode: config.mode,
+		modeChosen: config.modeChosen === true,
 		listed: config.listed,
 		data: config.data,
 		catalog: (diagnostic ? [diagnosticModule, ...publicCatalog] : publicCatalog).map(row => {
@@ -270,6 +271,7 @@ function runtimeEnvironment() {
 		Object.entries(process.env).filter(([key]) => system.test(key)),
 	);
 }
+const directStun = "stun:stun.cloudflare.com:3478";
 function envFor(dir) {
 	return {
 		...runtimeEnvironment(),
@@ -284,9 +286,11 @@ function envFor(dir) {
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
 		SHOWBASE_GAME_ID: game.id,
 		SHOWBASE_LOTOMAL_FIELD: fieldPilot ? "1" : "0",
-		// The original Lotomal pages talk to Host over the protected relay; direct WebRTC is for Showbase room pages.
-		SHOWBASE_TRANSPORT: game.id === "lotomal" ? "protected" : config.mode,
-		SHOWBASE_ACCEPT_IP_EXPOSURE: game.id === "lotomal" || config.mode === "protected" ? "" : "yes",
+		SHOWBASE_TRANSPORT: config.mode,
+		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
+		// Direct rooms learn their public address from a free STUN server; game data never passes through it.
+		...(config.mode === "protected" ? {} : { SHOWBASE_STUN: directStun }),
+		...(game.id === "lotomal" ? { SHOWBASE_RTC_PEERS: "1000" } : {}),
 	};
 }
 function child(script, env, handler) {
@@ -554,6 +558,7 @@ async function action(m) {
 			if (!["direct-only", "prefer-direct", "protected"].includes(m.value))
 				throw Error("Некорректный транспорт");
 			config.mode = m.value;
+			config.modeChosen = true;
 			atomic(prefs, config);
 			break;
 		case "public-pilot":

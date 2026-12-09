@@ -554,6 +554,7 @@ namespace Showbase
             presenceTimer.Tick += delegate
             {
                 Presence(true);
+                AutoUpdate();
                 if (Visible && tab == "streams" && DateTime.UtcNow >= lastStreamsCheck.AddSeconds(60))
                     LoadStreams();
             };

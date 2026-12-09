@@ -502,7 +502,9 @@ h3.pixel-title { font-size:22px }
 .mode-list { display:grid; gap:10px }
 .mode-card { display:flex; align-items:flex-start; gap:14px; padding:14px 16px; border-radius:18px; background:var(--surface-2); border:1.5px solid var(--line-soft); text-align:left }
 .mode-card:hover:not(:disabled) { border-color:var(--line) }
-.mode-card[aria-checked=true] { border-color:var(--lime); background:rgba(184,236,47,.07) }
+.mode-card[aria-checked=true], .mode-card:has(input:checked) { border-color:var(--lime); background:rgba(184,236,47,.07) }
+label.mode-card { cursor:pointer }
+.mode-card input { margin:3px 0 0; accent-color:var(--lime); flex:none }
 .mode-card b { display:block; font-weight:800 }
 .mode-card small { color:var(--muted); font-size:13px }
 .radio { width:22px; height:22px; margin-top:1px; flex:none; border-radius:50%; border:2px solid var(--line) }
@@ -542,6 +544,10 @@ h3.pixel-title { font-size:22px }
 .modal-card { display:grid; gap:14px; padding:26px; border-radius:26px; background:#fff; border:3px solid var(--ink); box-shadow:10px 10px 0 var(--lime) }
 .modal-card h2 { font:900 26px/1.1 var(--display); font-stretch:110% }
 .modal-card p { color:var(--ink-soft); font-size:15px; font-weight:560 }
+.modal-card .mode-card { background:#f3f3ee; border-color:#dcdcd2; color:var(--ink) }
+.modal-card .mode-card small { color:var(--ink-soft) }
+.modal-card .mode-card:has(input:checked) { border-color:var(--ink); background:#eefbcf }
+.modal-card .mode-card input { accent-color:var(--ink) }
 .modal-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:6px }
 .modal .pill:not(.lime):not(.danger) { color:var(--ink); border-color:rgba(11,11,12,.3) }
 .field { display:grid; gap:8px; font-weight:740; font-size:13px; color:var(--ink-soft) }

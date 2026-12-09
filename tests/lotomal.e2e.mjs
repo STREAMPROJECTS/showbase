@@ -25,9 +25,11 @@ test("release acquisition is pinned to the Host tag, digest and trusted asset ho
 	await assert.rejects(fetchPackage({...game,version:"1.0.0"},async()=>new Response(body)),/несовместим/);
 });
 
-// Host runs Lotomal rooms over the protected relay only (supervisor.mjs); the pages have no WebRTC path.
-test("Original Lotomal pages play a round through Showbase", {timeout:120000}, async t => {
-	const lab = await stand({SHOWBASE_GAME_ID:"lotomal", SHOWBASE_TRANSPORT:"protected"});
+// The organizer chooses: through the Showbase server, or directly to the organizer's computer over WebRTC.
+for (const transport of ["protected", "direct-only", "prefer-direct"])
+test(`Original Lotomal pages play a round through Showbase (${transport})`, {timeout:120000}, async t => {
+	const lab = await stand({SHOWBASE_GAME_ID:"lotomal", SHOWBASE_TRANSPORT:transport,
+		SHOWBASE_ACCEPT_IP_EXPOSURE: transport === "protected" ? "" : "yes"});
 	t.after(()=>lab.close());
 	const device = await lab.setup("lotomal");
 	await lab.relay();
@@ -36,10 +38,13 @@ test("Original Lotomal pages play a round through Showbase", {timeout:120000}, a
 	const browser = await chromium.launch({channel:"chrome"});
 	t.after(()=>browser.close());
 	const errors = [];
+	const sockets = new Map();
 	async function open(url, phone = false) {
 		const ctx = await browser.newContext({viewport:phone?{width:390,height:844}:{width:1280,height:800}});
 		const page = await ctx.newPage();
 		page.on("pageerror", err => errors.push(err.message));
+		sockets.set(page, []);
+		page.on("websocket", ws => sockets.get(page).push(ws));
 		await page.goto(url);
 		return page;
 	}
@@ -75,6 +80,13 @@ test("Original Lotomal pages play a round through Showbase", {timeout:120000}, a
 	assert.equal(finished.drawn, 15);
 	assert.equal(finished.players.filter(p => p.won).length, 1);
 	assert.equal(finished.players.filter(p => p.ticket).length, 0);
+	// In a direct room the player and the operator leave the Showbase server once their channel opens:
+	// every frame of the round went between the browser and the organizer's computer.
+	for (const page of [player, operator]) {
+		const opened = sockets.get(page);
+		assert.ok(opened.length >= 1);
+		assert.equal(opened.every(ws => ws.isClosed()), transport !== "protected", "relay socket state for " + transport);
+	}
 	// Seats are separate: a player page never holds another seat's card or the operator's screens.
 	const denied = await player.evaluate(async () => (await window.labFetch("/api/admin-state?lobbyId=x")).status);
 	assert.equal(denied, 404);

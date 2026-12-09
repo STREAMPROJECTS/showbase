@@ -830,6 +830,55 @@ namespace Showbase
             }
         }
 
+        DateTime nextUpdateCheck = DateTime.MinValue;
+        bool autoUpdating;
+
+        // Installed Hosts keep themselves current: a newer signed release is installed as soon as
+        // no lobby is running. A running lobby is never interrupted.
+        async void AutoUpdate()
+        {
+            if (autoUpdating || updating || closing || ReleaseInfo.Scope.Length != 0 ||
+                !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")))
+                return;
+            autoUpdating = true;
+            try
+            {
+                if (DateTime.UtcNow >= nextUpdateCheck)
+                {
+                    nextUpdateCheck = DateTime.UtcNow.AddHours(6);
+                    var manifest = await Updates.Check();
+                    if (new Version(manifest.version) > Updates.Current)
+                        pendingUpdate = manifest;
+                }
+                if (pendingUpdate == null || Flag("running") || busy || closing)
+                    return;
+                var target = pendingUpdate;
+                updating = true;
+                updateStatus = "Обновляем Showbase Host до версии " + target.version + "…";
+                Render();
+                var setup = await Updates.Download(target);
+                if (Flag("running") || busy || closing)
+                    return;
+                Updates.LaunchVerified(setup, target, "--update");
+                Close();
+            }
+            catch
+            {
+                pendingUpdate = null;
+                nextUpdateCheck = DateTime.UtcNow.AddMinutes(30);
+            }
+            finally
+            {
+                autoUpdating = false;
+                if (updating && !closing)
+                {
+                    updating = false;
+                    updateStatus = "";
+                    Render();
+                }
+            }
+        }
+
         async Task InstallUpdate()
         {
             var manifest = pendingUpdate;
@@ -845,7 +894,7 @@ namespace Showbase
                 var setup = await Updates.Download(manifest);
                 if (Flag("running") || busy || closing)
                     throw new ShellRefusal("Завершите игру перед обновлением.");
-                Updates.LaunchVerified(setup, manifest);
+                Updates.LaunchVerified(setup, manifest, "--update");
                 Close();
             }
             catch (ShellRefusal)

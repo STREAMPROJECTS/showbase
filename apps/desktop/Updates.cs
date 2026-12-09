@@ -74,7 +74,7 @@ namespace Showbase {
                 return Verify(data,signature,"v"+newest);
             }
         }
-        internal static void LaunchVerified(string path, Manifest m) {
+        internal static void LaunchVerified(string path, Manifest m, string arguments = "") {
             EnsureFresh(m);
             if(new Version(m.version)<=Current) throw new InvalidDataException("Обновление должно быть новее установленной версии.");
             using(var file=new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -82,7 +82,7 @@ namespace Showbase {
                 if(file.Length!=m.bytes || !String.Equals(BitConverter.ToString(digest.ComputeHash(file)).Replace("-",""),m.sha256,StringComparison.OrdinalIgnoreCase))
                     throw new CryptographicException("Контрольная сумма установщика изменилась.");
                 EnsureFresh(m);
-                Process.Start(new ProcessStartInfo(path){ UseShellExecute=false });
+                Process.Start(new ProcessStartInfo(path, arguments){ UseShellExecute=false });
             }
         }
         internal static async Task<string> Download(Manifest m) {

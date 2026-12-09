@@ -225,7 +225,7 @@ function startButton(m: Model) {
 }
 
 const modeLabel = (mode: string | undefined) =>
-	mode === "direct-only" ? "Напрямую без резерва" : mode === "prefer-direct" ? "Напрямую с резервом" : "Защищённое через сервер";
+	mode === "direct-only" ? "Напрямую к этому компьютеру" : mode === "prefer-direct" ? "Напрямую, резерв через сервер" : "Через сервер Showbase";
 
 function labPanel(m: Model) {
 	if (!m.host.lab || m.runtime.gameId !== "lotomal") return "";
@@ -320,7 +320,7 @@ function myLobby(m: Model) {
 			<p>${internetReady(m) ? "Комната запускается на этом компьютере. Игроки входят по ссылке из браузера, с любого интернета, без установки." : "Войдите через Twitch, чтобы игроки могли зайти по ссылке из любого интернета. Без входа комната работает только на этом компьютере."}</p>${actions}</div>
 		</section>
 		<section class="page-card"><header class="card-head"><h2>Параметры новых комнат</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Изменить</button></header>
-			<dl class="facts inline"><div><dt>Подключение</dt><dd>${esc(id === "lotomal" ? modeLabel("protected") : modeLabel(r.mode))}</dd></div>
+			<dl class="facts inline"><div><dt>Подключение</dt><dd>${esc(r.modeChosen ? modeLabel(r.mode) : "Спросим при создании")}</dd></div>
 			<div><dt>Вход по коду</dt><dd>${r.guestOpen ? "Открыт" : "Только по приглашениям"}</dd></div>
 			<div><dt>Статистика игроков</dt><dd>${internetReady(m) ? "В профилях Showbase" : "Нужен вход"}</dd></div></dl>
 		</section>`;
@@ -507,9 +507,9 @@ function settings(m: Model) {
 	const r = m.runtime;
 	const ready = idle(m) && !r.running;
 	const modes = [
-		["protected", "Через сервер Showbase", "Адрес компьютера скрыт. Рекомендуется для публичных комнат."],
-		["direct-only", "Напрямую без резерва", "Минимальная задержка. Раскрывает сетевой адрес участникам."],
-		["prefer-direct", "Напрямую с резервом", "Сначала прямое соединение, при неудаче — через сервер."],
+		["direct-only", "Напрямую к этому компьютеру", "Игра идёт между игроками и вашим компьютером, сервер Showbase только соединяет. Игроки могут узнать IP-адрес вашего интернета."],
+		["prefer-direct", "Напрямую, резерв через сервер", "Если игрок не смог подключиться напрямую, он играет через сервер Showbase."],
+		["protected", "Через сервер Showbase", "IP-адрес скрыт, вся игра идёт через сервер Showbase."],
 	]
 		.map(
 			([value, label, hint]) => `<button class="mode-card" type="button" role="radio" aria-checked="${(r.mode ?? "protected") === value}" data-act="mode" data-value="${value}"${dis(!ready)}>
@@ -519,7 +519,7 @@ function settings(m: Model) {
 	return `<div class="page-head"><div><span class="eyebrow">Showbase Host ${esc(m.host.version)}</span><h1>Настройки</h1></div></div>
 	${r.running ? `<p class="notice">${icon("warning")}Пока лобби запущено, параметры комнат менять нельзя.</p>` : ""}
 	<div class="settings-grid">
-		<section class="page-card"><h2>Подключение игроков</h2>${r.gameId === "lotomal" ? `<p class="quiet">Лотомаль всегда подключает игроков через защищённый сервер Showbase. Выбор ниже действует для других игр.</p>` : ""}<div class="mode-list" role="radiogroup" aria-label="Подключение игроков">${modes}</div></section>
+		<section class="page-card"><h2>Подключение игроков</h2><div class="mode-list" role="radiogroup" aria-label="Подключение игроков">${modes}</div></section>
 		<section class="page-card"><h2>Комнаты</h2>
 			${switchControl("Вход по коду в новые комнаты", Boolean(r.guestOpen), "guests", !ready, "Без кода новому игроку нужна одноразовая ссылка на 5 минут.")}
 			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}

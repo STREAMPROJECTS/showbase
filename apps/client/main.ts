@@ -79,6 +79,30 @@ function ask(options: { title: string; label: string; action: string; value?: st
 	);
 }
 
+// An internet lobby asks once how players reach this computer. Direct keeps the game between the players
+// and the organizer; the Showbase server then only introduces them.
+async function transportReady(where: "public" | "local") {
+	if (where === "local" || model?.runtime.modeChosen) return true;
+	const value = await dialog<string | null>(
+		`<form class="modal-card"><h2>Как подключать игроков?</h2>
+		<div class="mode-list" role="radiogroup" aria-label="Подключение игроков">
+		<label class="mode-card"><input type="radio" name="mode" value="direct-only" checked><span><b>Напрямую к этому компьютеру</b><small>Игра идёт между игроками и вашим компьютером, сервер Showbase только соединяет. Игроки могут узнать IP-адрес вашего интернета.</small></span></label>
+		<label class="mode-card"><input type="radio" name="mode" value="protected"><span><b>Через сервер Showbase</b><small>IP-адрес скрыт, вся игра идёт через сервер Showbase.</small></span></label></div>
+		<p class="quiet">Выбор можно изменить в настройках.</p>
+		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill lime" type="submit">Создать лобби</button></div></form>`,
+		(form) => (form.elements.namedItem("mode") as RadioNodeList).value,
+		null,
+	);
+	if (!value) return false;
+	try {
+		await call("broker", { cmd: "mode", value, consent: value !== "protected" });
+		return true;
+	} catch (error) {
+		toast(failure(error), "error");
+		return false;
+	}
+}
+
 // ---------- Rendering ----------
 
 function render() {
@@ -211,7 +235,9 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	},
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
-		await broker("start", { value: el.dataset.where === "local" ? "local" : "public" });
+		const where = el.dataset.where === "local" ? "local" : "public";
+		if (!(await transportReady(where))) return;
+		await broker("start", { value: where });
 		navigate({ tab: "lobby", sub: "mine" });
 	},
 	"start-signin": async () => {
@@ -219,7 +245,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 			toast(failure(error), "error");
 			return false;
 		});
-		if (!signedIn) return;
+		if (!signedIn || !(await transportReady("public"))) return;
 		await broker("start", { value: "public" });
 		navigate({ tab: "lobby", sub: "mine" });
 	},

@@ -29,6 +29,7 @@ export interface Runtime {
 	listed?: boolean;
 	hasRoomPassword?: boolean;
 	mode?: string;
+	modeChosen?: boolean;
 	code?: string | null;
 	data?: string;
 	catalog?: Listing[];

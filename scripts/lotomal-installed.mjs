@@ -86,15 +86,22 @@ try {
 	assert.equal(state.version, game.version);
 	for (const name of game.legacyFiles) assert.equal(existsSync(join(modulePath, name)), false, "Old module file left: " + name);
 
+	// The organizer picks the direct connection: players reach this computer over WebRTC.
+	assert.equal(state.modeChosen, false);
+	await command("mode", "direct-only");
+	assert.equal(state.modeChosen, true);
 	await command("start", "local");
 	await until(() => state.running && state.localReady && state.online, "the local lobby");
 	const firstCode = state.code;
 	browser = await chromium.launch({ channel: "chrome" });
 	const errors = [];
+	const sockets = new Map();
 	const page = async (url, phone = false) => {
 		const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
 		const p = await ctx.newPage();
 		p.on("pageerror", (e) => errors.push(e.message));
+		sockets.set(p, []);
+		p.on("websocket", (ws) => sockets.get(p).push(ws));
 		await p.goto(url);
 		return p;
 	};
@@ -112,7 +119,9 @@ try {
 	await player.locator(`.cell[data-number="${number}"]`).click();
 	await player.getByText("1 / 90").waitFor();
 	assert.deepEqual(errors, []);
-	console.log(`PASS installed Host ${build.name}: bundled Lotomal ${game.version} replaced the 0.1 files, original pages played a local round`);
+	const playerSockets = sockets.get(player);
+	await until(() => playerSockets.length > 0 && playerSockets.every((ws) => ws.isClosed()), "the player to leave the relay");
+	console.log(`PASS installed Host ${build.name}: bundled Lotomal ${game.version} replaced the 0.1 files, original pages played a round over a direct WebRTC channel`);
 
 	// A Host process that dies mid-game comes back on the same lobby; the player keeps the card and the mark.
 	const hostPid = Number(execFileSync("powershell.exe", ["-NoProfile", "-Command",

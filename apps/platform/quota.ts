@@ -21,7 +21,7 @@ const groups = new Map([
 	["POST /api/friends", "account"],
 	["POST /api/squads", "account"],
 	["GET /api/profile-stats", "read"],
-	["POST /api/play-ticket", "join"],
+	["POST /api/play-ticket", "read"],
 	// Sent by the organizer's client like its Host heartbeat.
 	["POST /api/results", "presence"],
 	["POST /api/host-presence", "presence"],

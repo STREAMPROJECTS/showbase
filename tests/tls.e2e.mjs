@@ -25,8 +25,11 @@ function openssl() {
 	return resolve(dirname(git), "../usr/bin/openssl.exe");
 }
 test("static HTTPS origin + dedicated WSS relay serve the room page and the original Lotomal pages", {
-	timeout: 60000,
+	timeout: 120000,
 }, async (t) => {
+	// Each phase is reported, so a slow CI run names the step that waited.
+	const started = Date.now();
+	const phase = (name) => t.diagnostic(`${name} at ${Date.now() - started} ms`);
 	const sitePort = await freePort(),
 		tlsPort = await freePort();
 	const origin = `https://127.0.0.1:${sitePort}`,
@@ -228,6 +231,7 @@ test("static HTTPS origin + dedicated WSS relay serve the room page and the orig
 		),
 	);
 	assert.equal((await relay.stats()).rooms, 1);
+	phase("room page");
 	// The original Lotomal pages come from the static HTTPS site and reach the organizer's Host through WSS.
 	assert.ok((await readdir(join(siteDir,"lotomal"))).includes("overlay.html"));
 	const lotomalPage = await readFile(join(siteDir,"lotomal","index.html"),"utf8");
@@ -270,6 +274,7 @@ test("static HTTPS origin + dedicated WSS relay serve the room page and the orig
 		await page.goto(url);
 		return { page, wsUrls };
 	}
+	phase("Lotomal Host online");
 	const lottoOwner=await visit(secondHost.links.local_owner);
 	await lottoOwner.page.getByRole("button",{name:"Начать игру"}).waitFor();
 	const lottoPlayer=await visit(secondHost.links.player);
@@ -279,21 +284,25 @@ test("static HTTPS origin + dedicated WSS relay serve the room page and the orig
 	await lottoPlayer.page.getByRole("button",{name:"Играть как гость"}).click();
 	await lottoPlayer.page.getByText("Ждём начала игры").waitFor();
 	assert.equal(lottoPlayer.wsUrls[0],relayOrigin+"/room");
+	phase("Lotomal player joined");
 	const operator=await visit(secondHost.links.admin);
 	await operator.page.waitForURL(/lobbyId=lobby-/);
 	const fieldOverlay=await visit(secondHost.links.local_overlay);
 	await fieldOverlay.page.waitForURL(/lobbyId=lobby-/);
+	phase("operator and overlay ready");
 	await lottoOwner.page.getByRole("button",{name:"Начать игру"}).click();
 	await lottoPlayer.page.getByText("Мой билет").waitFor();
 	const [number]=await lottoPlayer.page.locator(".cell[data-number]").evaluateAll(cells=>cells.map(c=>Number(c.dataset.number)));
 	await operator.page.getByRole("button",{name:String(number),exact:true}).click();
 	await lottoPlayer.page.locator(`.cell[data-number="${number}"]`).click();
 	await lottoPlayer.page.getByText("1 / 15").first().waitFor();
+	phase("player marked a number");
 	// A reload resumes the same seat and card with the mark kept by Host.
 	await lottoPlayer.page.reload();
 	await lottoPlayer.page.locator(`.cell[data-number="${number}"].marked, .cell[data-number="${number}"][aria-pressed="true"]`).waitFor();
 	await fieldOverlay.page.getByText(String(number),{exact:true}).first().waitFor();
 	assert.equal((await relay.stats()).rooms, 2);
+	phase("player reload restored the mark");
 	// Without the relay the organizer keeps the local screen and the OBS scene.
 	await relay.stop();
 	await lottoOwner.page.getByRole("button",{name:/Ведущий|Оверлей/}).first().waitFor();

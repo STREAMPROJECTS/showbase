@@ -30,6 +30,8 @@
 
 	// ---- connection state ----
 	let ws;
+	let rtc;
+	let fallback = false;
 	let online = false;
 	let ready = false;
 	let stopped = false;
@@ -72,6 +74,9 @@
 	let tokens = 12;
 	let refill;
 	function flush() {
+		// A direct channel to the organizer's computer carries everything once it is open.
+		while (queue.length && rtc?.open()) rtc.send(queue.shift());
+		if (rtc && rtc.path !== "relay") return;
 		while (queue.length && tokens >= 1 && ws?.readyState === WebSocket.OPEN) {
 			tokens--;
 			ws.send(queue.shift());
@@ -179,7 +184,12 @@
 				return;
 			}
 			case "reject":
-				if (m.id) return;
+				if (m.id || m.code === "RTC_RECONNECT") return;
+				// The organizer allows a reserve: the next attempt goes through the Showbase server.
+				if (m.code === "RTC_FALLBACK") {
+					fallback = true;
+					return;
+				}
 				return fail(m.code);
 		}
 	}
@@ -204,12 +214,123 @@
 		REPLACED: "Игра открыта в другой вкладке.",
 		RATE_LIMITED: "Слишком много действий подряд. Подключаемся снова…",
 		HOST_OFFLINE: "Ведущий сейчас не в сети. Ждём, когда лобби снова появится…",
+		DIRECT_UNAVAILABLE: "Не удалось подключиться к компьютеру ведущего. Обновите страницу или попробуйте другую сеть.",
 	};
 	function fail(code) {
 		const retry = code === "HOST_OFFLINE" || code === "RATE_LIMITED";
 		if (!retry) stopped = true;
 		notice(messages[code] || "Не удалось подключиться к лобби.", retry);
+		rtc?.close();
 		ws?.close();
+	}
+
+	// ---- a direct channel to the organizer's computer ----
+	// Signaling goes over the room WebSocket; once the ordered Data Channel opens, game frames use it
+	// and the WebSocket to the Showbase server closes. Traffic then flows between the player and the organizer.
+	class DirectChannel {
+		constructor(socket, receive, lost) {
+			this.socket = socket;
+			this.receive = receive;
+			this.lost = lost;
+			this.ended = false;
+			this.released = false;
+			this.path = "relay";
+		}
+		open() {
+			return this.dc?.readyState === "open" && (this.path === "direct" || this.path === "turn");
+		}
+		async answer(sdp, stun, rendezvous, turn) {
+			try {
+				if (
+					this.pc ||
+					(rendezvous !== undefined && (typeof rendezvous !== "string" || !/^[a-f0-9]{64}$/.test(rendezvous))) ||
+					sdp.length > 12000 ||
+					(stun !== undefined && (typeof stun !== "string" || !/^stun:[a-z0-9.-]+:\d+$/i.test(stun)))
+				)
+					throw Error();
+				const servers = stun ? [{ urls: stun }] : [];
+				let relayOnly = false;
+				if (turn !== undefined) {
+					if (
+						!turn ||
+						typeof turn !== "object" ||
+						typeof turn.urls !== "string" ||
+						!/^turn:[a-z0-9.-]+:[0-9]{1,5}\?transport=udp$/i.test(turn.urls) ||
+						typeof turn.username !== "string" ||
+						turn.username.length > 128 ||
+						typeof turn.credential !== "string" ||
+						turn.credential.length > 128 ||
+						typeof turn.only !== "boolean"
+					)
+						throw Error();
+					servers.push({ urls: turn.urls, username: turn.username, credential: turn.credential });
+					relayOnly = turn.only;
+				}
+				const pc = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: relayOnly ? "relay" : "all" });
+				this.pc = pc;
+				pc.ondatachannel = (event) => {
+					const dc = event.channel;
+					if (this.dc || dc.label !== "showbase-v1" || !dc.ordered || dc.maxPacketLifeTime !== null || dc.maxRetransmits !== null)
+						return this.fail();
+					this.dc = dc;
+					dc.onmessage = (m) => {
+						if (typeof m.data !== "string" || m.data.length > 16384) return this.fail();
+						this.receive(m.data);
+					};
+					dc.onclose = () => this.fail();
+					dc.onerror = () => this.fail();
+				};
+				pc.onconnectionstatechange = () => {
+					if (pc.connectionState === "failed" || pc.connectionState === "disconnected") this.fail();
+				};
+				await pc.setRemoteDescription({ type: "offer", sdp });
+				await pc.setLocalDescription(await pc.createAnswer());
+				const submit = () => {
+					if (this.ended || pc.iceGatheringState !== "complete") return;
+					pc.onicegatheringstatechange = null;
+					const body = JSON.stringify({ v: 1, type: "signal", answer: pc.localDescription?.sdp });
+					if (!rendezvous) return this.socket.send(body);
+					const url = new URL("/api/rendezvous/answer", this.socket.url);
+					url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+					fetch(url, {
+						method: "POST",
+						redirect: "error",
+						credentials: "omit",
+						referrerPolicy: "no-referrer",
+						headers: { "Content-Type": "application/json", Authorization: `Bearer ${rendezvous}` },
+						body,
+						signal: AbortSignal.timeout(5000),
+					}).catch(() => {});
+				};
+				pc.onicegatheringstatechange = submit;
+				submit();
+			} catch {
+				this.fail();
+			}
+		}
+		send(text) {
+			if (this.dc?.readyState !== "open") return false;
+			if (this.dc.bufferedAmount > 262144) {
+				this.fail();
+				return true;
+			}
+			try {
+				this.dc.send(text);
+			} catch {
+				this.fail();
+			}
+			return true;
+		}
+		fail() {
+			if (this.ended) return;
+			this.close();
+			if (this.released) this.lost();
+			else if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+		}
+		close() {
+			this.ended = true;
+			this.pc?.close();
+		}
 	}
 
 	// ---- the room connection ----
@@ -220,12 +341,29 @@
 		if (target.hostname.endsWith(".workers.dev")) target.searchParams.set("room", room);
 		const socket = new WebSocket(target);
 		ws = socket;
+		let finished = false;
+		let releaseOffered = false;
+		let fallbackAllowed = false;
+		// Pages on the organizer's computer use the local screen; everyone else is offered a direct channel.
+		const channel =
+			local || typeof RTCPeerConnection !== "function"
+				? undefined
+				: new DirectChannel(
+						socket,
+						(text) => frame(text, true),
+						() => {
+							if (!stopped && fallbackAllowed) fallback = true;
+							end();
+						},
+					);
+		rtc = channel;
+		const disconnect = () => (channel?.released ? end() : socket.close());
 		const timeout = setTimeout(() => {
-			if (!online) socket.close();
+			if (!online) disconnect();
 		}, 16000);
 		const pinger = setInterval(() => {
 			if (!online) return;
-			if (probe && performance.now() - probe.at > 12000) return socket.close();
+			if (probe && performance.now() - probe.at > 12000) return disconnect();
 			if (probe) return;
 			probe = { id: crypto.randomUUID(), at: performance.now() };
 			post(JSON.stringify({ v: 1, type: "ping", id: probe.id }));
@@ -242,12 +380,53 @@
 					proof: saved.proof,
 					resume: saved.joined,
 					delta: true,
+					...(channel ? { rtc: true } : {}),
+					...(channel && fallback ? { fallback: true } : {}),
 					...(saved.invite ? { invite: saved.invite } : {}),
 				}),
 			);
 		};
-		socket.onmessage = (event) => receive(event.data);
+		socket.onmessage = (event) => frame(event.data, false);
 		socket.onclose = () => {
+			if (!channel?.released) end();
+		};
+		function frame(text, direct) {
+			if (finished) return;
+			let wire;
+			try {
+				wire = JSON.parse(text);
+			} catch {
+				return;
+			}
+			if (!wire || wire.v !== 1) return;
+			if (channel && !direct && wire.type === "rtc-offer" && typeof wire.sdp === "string") {
+				channel.path = "connecting";
+				channel.answer(wire.sdp, wire.stun, wire.rendezvous, wire.turn);
+				return;
+			}
+			if (channel && direct && wire.type === "path" && (wire.path === "direct" || wire.path === "turn")) {
+				channel.path = wire.path;
+				releaseOffered = wire.path === "direct" && wire.releaseSignaling === true;
+				fallbackAllowed = wire.fallbackAllowed === true;
+				flush();
+				return;
+			}
+			if (channel && direct && releaseOffered && online && wire.type === "signaling-released") {
+				channel.released = true;
+				socket.close(1000);
+				return;
+			}
+			const first = !online;
+			receive(text);
+			if (first && online) {
+				fallback = false;
+				if (direct && releaseOffered) channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
+			}
+		}
+		function end() {
+			if (finished) return;
+			finished = true;
+			channel?.close();
 			clearTimeout(timeout);
 			clearInterval(pinger);
 			if (ws !== socket) return;
@@ -257,11 +436,11 @@
 			queue.length = 0;
 			for (const request of pending.values()) request({ status: 503, body: { type: "error", code: "network", message: "Нет связи с ведущим" } });
 			pending.clear();
-			for (const channel of [...channels.values()]) channel.drop();
+			for (const open of [...channels.values()]) open.drop();
 			if (stopped) return;
 			if (saved.joined) notice("Связь с ведущим прервалась. Подключаемся снова…", true);
 			setTimeout(connect, Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300);
-		};
+		}
 	}
 
 	// ---- what the original pages call ----
