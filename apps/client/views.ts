@@ -1,4 +1,4 @@
-import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, statusLabel, sticker, tone } from "./kit.js";
+import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, size, statusLabel, sticker, tone } from "./kit.js";
 import { friendsPage, isLeader, onlineCount, pendingCount, social, squadPage } from "./social.js";
 
 // Screen state that is not owned by the Host: navigation, filters and drafts.
@@ -176,6 +176,7 @@ function storeGame(m: Model, id: string) {
 		["Игроки", g.players],
 		["Разработчик", g.developer],
 		["Версия", g.version],
+		["Размер", size(g.bytes)],
 	]
 		.filter(([, value]) => value)
 		.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`)
@@ -236,7 +237,6 @@ function library(m: Model) {
 	const players = r.participants?.length ?? 0;
 	const lobbyState = r.running ? `Идёт · ${players} ${plural(players, "участник", "участника", "участников")}` : r.recover ? "Есть сохранённое" : "Не создано";
 	const friends = social.data?.friends.filter((f) => f.status === "online").slice(0, 5) ?? [];
-	const squad = social.data?.squad;
 	return `<section class="game-hero" data-tone="${tone(id)}">
 		<div class="hero-art"><img src="${sticker(id)}" alt=""></div>
 		<div class="hero-text"><span class="eyebrow dark">${esc(r.category ?? g?.category ?? "")}</span>${pixelTitle(r.gameTitle ?? g?.title ?? "", "h1")}<p>${esc(g?.tagline ?? "")}</p></div>
@@ -247,6 +247,7 @@ function library(m: Model) {
 			<div><dt>Установка</dt><dd>${r.installed ? `Установлено${r.version ? ` · v${esc(r.version)}` : ""}` : "Не установлено"}</dd></div>
 			<div><dt>Лобби</dt><dd>${esc(lobbyState)}</dd></div>
 			<div><dt>Подключение</dt><dd>${r.publicPilot ? esc(modeLabel(r.mode)) : "Только этот компьютер"}</dd></div>
+			${size(r.bytes ?? g?.bytes) ? `<div><dt>Размер</dt><dd>${size(r.bytes ?? g?.bytes)}</dd></div>` : ""}
 		</dl>
 		<details class="menu"><summary class="round" aria-label="Действия с игрой">${icon("dots-three")}</summary><div class="menu-list">
 			<button type="button" data-act="go" data-tab="store" data-sub="game:${esc(id)}">${icon("compass")}Страница в магазине</button>
@@ -269,14 +270,6 @@ function library(m: Model) {
 			<section class="page-card how"><h2>Как провести раунд</h2><ol class="steps"><li><b>Создайте лобби.</b> Host запустит комнату на этом компьютере.</li><li><b>Откройте экран ведущего</b> и выведите сцену OBS на стрим.</li><li><b>Позовите игроков</b> ссылкой или кодом — они играют с телефона.</li></ol></section>
 		</div>
 		<div class="stack">
-			<section class="page-card side"><header class="card-head"><h2>Сквад</h2>${squad ? `<button class="text-button" type="button" data-act="go" data-tab="community" data-sub="squad">Открыть</button>` : ""}</header>
-			${
-				squad
-					? `<ul class="avatar-row">${squad.members.map((mem) => `<li title="${esc(mem.name)}">${avatar(mem.name, mem.avatar, mem.id)}</li>`).join("")}</ul><p class="quiet">${esc(squad.name)} · ${squad.members.length} из ${social.data?.limits.squadMembers ?? 8}</p>`
-					: social.status === "ok"
-						? `<p class="quiet">Соберите друзей и зовите их в лобби одной кнопкой.</p><button class="pill small violet" type="button" data-act="social:create">${icon("plus")}Создать сквад</button>`
-						: `<p class="quiet">${m.account.id ? "Сквады загружаются из аккаунта Showbase." : "Войдите, чтобы собрать сквад."}</p>`
-			}</section>
 			<section class="page-card side"><header class="card-head"><h2>Друзья в сети</h2><span class="count">${onlineCount()}</span></header>
 			${friends.length ? `<ul class="people">${friends.map((f) => `<li class="friend online"><span class="presence-avatar">${avatar(f.name, f.avatar, f.id)}<i class="dot online"></i></span><span class="friend-text"><b>${esc(f.name)}</b><small>В сети</small></span></li>`).join("")}</ul>` : `<p class="quiet">${social.status === "ok" ? "Сейчас никого нет в сети." : "Список друзей появится после входа."}</p>`}</section>
 		</div>
@@ -319,7 +312,7 @@ function myLobby(m: Model) {
 		return `<section class="lobby-empty" data-tone="${tone(id)}">
 			<div class="lobby-empty-art"><img src="${sticker(id)}" alt=""></div>
 			<div><span class="eyebrow dark">${esc(r.gameTitle ?? "")}</span><h1>${r.recover ? "Есть сохранённое лобби" : "Лобби ещё не создано"}</h1>
-			<p>Комната запускается на этом компьютере. Игроки и зрители входят из браузера без установки.</p>${actions}</div>
+			<p>Комната запускается на этом компьютере. Игроки входят из браузера без установки.</p>${actions}</div>
 		</section>
 		<section class="page-card"><header class="card-head"><h2>Параметры новых комнат</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Изменить</button></header>
 			<dl class="facts inline"><div><dt>Подключение</dt><dd>${r.publicPilot ? esc(modeLabel(r.mode)) : "Только этот компьютер"}</dd></div>
@@ -365,13 +358,12 @@ function myLobby(m: Model) {
 	<div class="lobby-grid">
 		<div class="stack">
 			<section class="page-card host-card"><header class="card-head"><h2>Экран ведущего</h2></header>
-				<p>Управление раундом открывается в браузере этого компьютера.</p>
+				<p>Управление раундом откроется в отдельном окне Showbase.</p>
 				<button class="play-button" type="button" data-act="link" data-role="local_owner" data-open="true"${dis(!r.localReady || !idle(m))}>${icon("desktop")}Открыть экран ведущего</button>
 			</section>
 			<section class="page-card"><header class="card-head"><h2>Пригласить</h2></header>
 				<div class="invites">
 					${invite(m, "Игрок", r.publicPilot ? "Ссылка для телефона участника" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
-					${invite(m, "Зритель", "Смотрит игру без управления", "eye", [["Скопировать", "spectator", false]])}
 					${invite(m, "Оператор", "Помогает ведущему вести раунд", "sliders-horizontal", [["Скопировать", "admin", false]])}
 					${invite(m, "Сцена OBS", "Источник «Браузер» 1920×1080", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
 				</div>

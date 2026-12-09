@@ -10,6 +10,7 @@ export interface Listing {
 	developer?: string;
 	players?: string;
 	free?: boolean;
+	bytes?: number;
 }
 export interface Participant {
 	id: string;
@@ -38,6 +39,7 @@ export interface Runtime {
 	summary?: string;
 	category?: string;
 	version?: string;
+	bytes?: number;
 	participants?: Participant[];
 	pairingId?: string;
 }
@@ -120,5 +122,12 @@ export const plural = (n: number, one: string, few: string, many: string) => {
 	const last = n % 10;
 	return last === 1 ? one : last >= 2 && last <= 4 ? few : many;
 };
+
+export function size(bytes: number | undefined) {
+	if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "";
+	if (bytes < 1024) return `${bytes} Б`;
+	if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+	return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`;
+}
 
 export const pixelCode = (code: string) => (code.length === 8 ? `${code.slice(0, 4)} ${code.slice(4)}` : code);

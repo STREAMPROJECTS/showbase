@@ -4,6 +4,7 @@ export const ru = {
 	nick: "Имя",
 	enter: "Войти",
 	role: "Роль",
+	host: "Ведущий",
 	roles: {
 		owner: "Организатор",
 		admin: "Оператор",

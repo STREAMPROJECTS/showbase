@@ -195,6 +195,17 @@ try {
 	await page.locator("[data-act=stop]").waitFor({ timeout: 30000 });
 	const lobby = await page.locator("#view").innerText();
 	assert.match(lobby, /Экран ведущего/);
+	// The organizer screen opens in a Showbase window of the same WebView2 browser, not in the system browser.
+	await page.locator("[data-act=link][data-role=local_owner]").click();
+	let roomPage;
+	for (const until = Date.now() + 30000; !roomPage; ) {
+		roomPage = context.pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\/\?room=[0-9A-F]{8}&role=owner/.test(p.url()));
+		if (!roomPage && Date.now() > until) throw Error(`Organizer window did not open: ${context.pages().map((p) => p.url())}`);
+		if (!roomPage) await new Promise((ok) => setTimeout(ok, 500));
+	}
+	await roomPage.locator("#roleChip").filter({ hasText: "Организатор" }).waitFor({ timeout: 15000 });
+	assert.equal(await roomPage.locator("#role").isVisible(), false, "Role picker shown on the organizer screen");
+	assert.equal(await roomPage.locator("#rememberLabel").isVisible(), false, "Statistics checkbox shown to the organizer");
 	assert.doesNotMatch(lobby, /\b[0-9A-F]{4}\s?[0-9A-F]{4}\b/, "Room code shown before the organiser reveals it");
 	assert.match(await page.locator("#top-actions").innerText(), /Лобби идёт/);
 
@@ -209,7 +220,7 @@ try {
 	await page.locator("#view [data-act=mode]").first().waitFor({ timeout: 10000 });
 	// The deliberate fetch above is the only expected CSP report.
 	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
-	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, stop and recover, store, settings");
+	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, organizer window, stop and recover, store, settings");
 } finally {
 	await browser?.close().catch(() => {});
 	stop(host?.pid);

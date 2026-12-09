@@ -56,13 +56,15 @@ const catalog = json(join(bundle, "packages", "manifest.json"));
 const diagnostic = !fieldPilot && process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1";
 const journal = () => join(config.data, "recent-room.json");
 const recent = () => (existsSync(journal()) ? json(journal()) : null);
-const saved = recent();
-const legacyRoom = !fieldPilot && saved && (saved.gameId ?? diagnosticModule.id) === diagnosticModule.id;
-const library = catalog.filter(row => row.id !== diagnosticModule.id || legacyRoom || diagnostic);
-const preferred = config.selected ?? (legacyRoom || diagnostic ? diagnosticModule.id : "lotomal");
+// The diagnostic counter is for automated checks only; an old saved counter room no longer brings it into the library.
+const library = catalog.filter(row => row.id !== diagnosticModule.id || diagnostic);
+const preferred = config.selected ?? (diagnostic ? diagnosticModule.id : "lotomal");
 let game = library.find(row => row.id === preferred) ?? library.find(row => row.id === "lotomal");
 if (!game) throw Error("Missing first-party modules");
 let modulePath = join(bundle, "dist", "games", game.directory);
+// Download size of a module package, or its files' total for a module bundled with the Host.
+const moduleBytes = (m) => m?.externalPackage?.bytes ??
+	(m?.files?.length && m.files.every(f => Number.isInteger(f.bytes)) ? m.files.reduce((n, f) => n + f.bytes, 0) : undefined);
 const hash = (file) =>
 	createHash("sha256").update(readFileSync(file)).digest("hex");
 function recognizedDirectory(dir) {
@@ -224,8 +226,9 @@ function readState() {
 		recover: canRecover(saved),
 		catalog: (diagnostic ? [diagnosticModule, ...publicCatalog] : publicCatalog).map(row => {
 			const module = catalog.find(entry => entry.id === row.id);
+			const sized = {...row, bytes: moduleBytes(module)};
 			return module?.externalPackage && (deployment.scope === "lotomal-lab" || module.externalPackage.releaseTag)
-				? {...row, status:"available",version:module.version,description:module.summary} : row;
+				? {...sized, status:"available",version:module.version,description:module.summary} : sized;
 		}),
 		games: library.map((m) => ({ id: m.id, title: m.title })),
 		gameId: game.id,
@@ -234,6 +237,7 @@ function readState() {
 		category: game.category,
 		art: game.art,
 		version: game.version,
+		bytes: moduleBytes(game),
 		revision,
 	};
 }

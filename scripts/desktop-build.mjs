@@ -250,6 +250,7 @@ for (const m of modules) {
 		if (!m.externalPackage || lab) copy(src, join(runtime, "packages", m.directory, name));
 		return {
 			name,
+			bytes: statSync(src).size,
 			sha256: createHash("sha256").update(readFileSync(src)).digest("hex"),
 		};
 	});

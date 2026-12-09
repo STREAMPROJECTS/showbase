@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { afterEach, expect, test, vi } from "vitest";
 import { createPlatform } from "../apps/platform/http.js";
@@ -326,7 +326,15 @@ test("mock GoTrue through actual BFF handles cancellation, verifier mismatch, on
 			"/api/twitch/start?" +
 				new URLSearchParams({ port: "34567", state, challenge }),
 		);
-		expect(await native.text()).toContain("Продолжить через Twitch");
+		const consentPage = await native.text();
+		expect(consentPage).toContain("Продолжить через Twitch");
+		// Under the site's no-referrer policy browsers submit this form with "Origin: null", which approve refuses.
+		expect(consentPage).toContain('<meta name="referrer" content="same-origin">');
+		expect(native.headers.get("referrer-policy")).toBe("same-origin");
+		const inline = /<style>([^<]*)<\/style>/.exec(consentPage)?.[1] ?? "";
+		expect(native.headers.get("content-security-policy")).toContain(
+			`style-src 'sha256-${createHash("sha256").update(inline).digest("base64")}'`,
+		);
 		expect(
 			(
 				await siteFetch(site + "/api/twitch/approve", {

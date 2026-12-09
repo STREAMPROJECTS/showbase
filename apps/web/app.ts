@@ -22,21 +22,24 @@ if (Object.hasOwn(ru.roles, initialRole) && /^[a-f0-9]{64}$/.test(fragment))
 const invited = sessionStorage.getItem(invitationKey);
 if (fragment)
 	history.replaceState(null, "", location.pathname + location.search);
-for (const [key, label] of Object.entries(ru.roles)) {
-	if (privileged ? key === initialRole : ["player", "spectator"].includes(key))
-		role.add(new Option(label, key));
-}
-role.value = Object.hasOwn(ru.roles, initialRole) ? initialRole : "player";
+// Each invitation carries one role; the form names it instead of offering a picker.
+const entryRole = Object.hasOwn(ru.roles, initialRole)
+	? (initialRole as keyof typeof ru.roles)
+	: "player";
+role.add(new Option(ru.roles[entryRole], entryRole));
+role.value = entryRole;
+el("roleChip").textContent = ru.roles[entryRole];
 // The entry card takes the colour of the chosen role before the session starts.
 document.body.dataset.role = role.value;
 role.addEventListener("change", () => {
 	document.body.dataset.role = role.value;
 });
 code.value = params.get("room") ?? "";
+// The organizer arrives from the Host with a fresh invitation; one click on «Войти» is enough.
+if (entryRole === "owner") nick.value = ru.host;
 el("title").textContent = ru.title;
 el("codeLabel").textContent = ru.code;
 el("nickLabel").textContent = ru.nick;
-el("roleLabel").textContent = ru.role;
 el("enter").textContent = ru.enter;
 type Saved = {
 	proof: string;

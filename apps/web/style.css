@@ -8,6 +8,10 @@ section[hidden],
 #status:empty {
 	display: none;
 }
+/* #entry label sets display:grid; this selector outranks it so hidden fields stay hidden. */
+#entry [hidden] {
+	display: none;
+}
 * {
 	box-sizing: border-box;
 }
@@ -132,6 +136,17 @@ main {
 	background: var(--role);
 	color: var(--ink);
 	box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+#entry .role-chip {
+	display: inline-block;
+	margin: 0 0 12px;
+	padding: 5px 12px;
+	border-radius: var(--r-chip);
+	background: var(--ink);
+	color: var(--role);
+	font: 500 13px / 1.2 var(--pixel);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
 }
 #entry h1 {
 	margin: 0 0 6px;

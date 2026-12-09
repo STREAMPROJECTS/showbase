@@ -36,6 +36,9 @@ namespace Showbase
         static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile" };
         WebView2 shell;
         bool shellReady;
+        CoreWebView2Environment shellEnvironment;
+        bool shellDeveloper;
+        readonly Dictionary<string, RoomWindow> roomWindows = new Dictionary<string, RoomWindow>();
         string avatar = "";
         Updates.Manifest pendingUpdate;
         readonly List<Control> classicControls = new List<Control>();
@@ -102,6 +105,8 @@ namespace Showbase
                     options.AdditionalBrowserArguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + debugPort;
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Profile.Root, "client-webview"), options);
                 await shell.EnsureCoreWebView2Async(environment);
+                shellEnvironment = environment;
+                shellDeveloper = developer;
                 var core = shell.CoreWebView2;
                 var settings = core.Settings;
                 settings.AreDevToolsEnabled = developer;
@@ -161,6 +166,50 @@ namespace Showbase
                 control.Visible = true;
             notice = message;
             Render();
+        }
+
+        // Screens of a room on this computer open in a Showbase window; everything else keeps the system browser.
+        void OpenRoomScreen(string url)
+        {
+            Uri uri;
+            if (shell == null || shellEnvironment == null || !Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttp || uri.Host != "127.0.0.1")
+            {
+                Open(url);
+                return;
+            }
+            string key = uri.GetLeftPart(UriPartial.Path) + uri.Query;
+            RoomWindow existing;
+            if (roomWindows.TryGetValue(key, out existing) && !existing.IsDisposed)
+            {
+                if (existing.WindowState == FormWindowState.Minimized)
+                    existing.WindowState = FormWindowState.Normal;
+                existing.Activate();
+                return;
+            }
+            var window = new RoomWindow(shellEnvironment, uri, RoomTitle(uri), Icon, shellDeveloper, Open);
+            roomWindows[key] = window;
+            window.FormClosed += delegate
+            {
+                RoomWindow current;
+                if (roomWindows.TryGetValue(key, out current) && current == window)
+                    roomWindows.Remove(key);
+            };
+            window.Show();
+        }
+
+        static string RoomTitle(Uri uri)
+        {
+            var role = Regex.Match(uri.Query, @"[?&]role=([a-z0-9_]+)").Groups[1].Value;
+            string label = role == "owner" ? "Экран ведущего" : role == "admin" || role == "operator" ? "Панель оператора" : role == "overlay" ? "Сцена OBS" : role == "appearance" ? "Темы игры" : "Экран игрока";
+            return label + " · Showbase";
+        }
+
+        void CloseRoomWindows()
+        {
+            foreach (var window in new List<RoomWindow>(roomWindows.Values))
+                if (!window.IsDisposed)
+                    window.Close();
+            roomWindows.Clear();
         }
 
         static bool InShell(string uri)
@@ -766,6 +815,117 @@ namespace Showbase
                     }
                 }
             };
+        }
+    }
+
+    // A room screen served by this computer's Host (organizer, operator, OBS preview, local player) in its own
+    // Showbase window. It shares the client's WebView2 profile but has no bridge: the page reaches only its room origin.
+    sealed class RoomWindow : Form
+    {
+        readonly WebView2 view;
+        readonly Uri start;
+        readonly string origin;
+        readonly bool developer;
+        readonly Action<string> external;
+        readonly CoreWebView2Environment environment;
+
+        public RoomWindow(CoreWebView2Environment environment, Uri start, string title, Icon icon, bool developer, Action<string> external)
+        {
+            this.environment = environment;
+            this.start = start;
+            this.developer = developer;
+            this.external = external;
+            origin = start.GetLeftPart(UriPartial.Authority);
+            Text = title;
+            Icon = icon;
+            BackColor = Color.FromArgb(8, 8, 8);
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Size = new Size(Math.Min(area.Width * 9 / 10, 1600), Math.Min(area.Height * 9 / 10, 1000));
+            MinimumSize = new Size(Math.Min(420, area.Width), Math.Min(420, area.Height));
+            view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(8, 8, 8), AccessibleName = title };
+            Controls.Add(view);
+            Load += Begin;
+            KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.F11)
+                    FullScreen(FormBorderStyle != FormBorderStyle.None);
+                else if (e.KeyCode == Keys.Escape && FormBorderStyle == FormBorderStyle.None)
+                    FullScreen(false);
+            };
+        }
+
+        bool SameOrigin(string uri)
+        {
+            Uri target;
+            return Uri.TryCreate(uri, UriKind.Absolute, out target) && target.GetLeftPart(UriPartial.Authority) == origin;
+        }
+
+        void OpenOutside(string uri)
+        {
+            try
+            {
+                external(uri);
+            }
+            catch
+            {
+            }
+        }
+
+        void FullScreen(bool on)
+        {
+            FormBorderStyle = on ? FormBorderStyle.None : FormBorderStyle.Sizable;
+            WindowState = on ? FormWindowState.Maximized : FormWindowState.Normal;
+        }
+
+        async void Begin(object sender, EventArgs args)
+        {
+            try
+            {
+                await view.EnsureCoreWebView2Async(environment);
+                var core = view.CoreWebView2;
+                var settings = core.Settings;
+                settings.AreDevToolsEnabled = developer;
+                settings.AreDefaultContextMenusEnabled = developer;
+                settings.AreHostObjectsAllowed = false;
+                settings.IsWebMessageEnabled = false;
+                settings.IsStatusBarEnabled = false;
+                settings.IsPasswordAutosaveEnabled = false;
+                settings.IsGeneralAutofillEnabled = false;
+                core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
+                {
+                    if (SameOrigin(e.Uri))
+                        return;
+                    e.Cancel = true;
+                    OpenOutside(e.Uri);
+                };
+                core.FrameNavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
+                {
+                    if (!SameOrigin(e.Uri))
+                        e.Cancel = true;
+                };
+                core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e)
+                {
+                    e.Handled = true;
+                    OpenOutside(e.Uri);
+                };
+                core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs e) { e.State = CoreWebView2PermissionState.Deny; };
+                core.DownloadStarting += delegate(object s, CoreWebView2DownloadStartingEventArgs e) { e.Cancel = true; };
+                core.ContainsFullScreenElementChanged += delegate { FullScreen(core.ContainsFullScreenElement); };
+                core.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs e)
+                {
+                    if (!IsDisposed && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                        core.Reload();
+                };
+                core.Navigate(start.AbsoluteUri);
+            }
+            catch
+            {
+                // Without a working view the screen still opens in the system browser.
+                OpenOutside(start.AbsoluteUri);
+                Close();
+            }
         }
     }
 }

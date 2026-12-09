@@ -2284,7 +2284,7 @@ namespace Showbase
                 {
                     string url = (string)message["url"];
                     if ((bool)message["open"])
-                        Open(url);
+                        OpenRoomScreen(url);
                     else
                     {
                         Clipboard.SetText(url);
@@ -2318,6 +2318,7 @@ namespace Showbase
 
             Presence(false);
             closing = true;
+            CloseRoomWindows();
             CancelAttempt();
             presenceTimer.Stop();
             presenceTimer.Dispose();
