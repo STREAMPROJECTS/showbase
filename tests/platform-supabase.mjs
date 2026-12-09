@@ -10,6 +10,7 @@ import { directoryScenario } from "./fixtures/platform-directory.mjs";
 
 import { twitchDatabaseScenario } from "./fixtures/twitch-directory.mjs";
 import { socialDatabaseScenario } from "./fixtures/social-database.mjs";
+import { statsDatabaseScenario } from "./fixtures/stats-database.mjs";
 
 // The isolated adapter must never call an external revocation gateway.
 delete process.env.SHOWBASE_REVOCATION_KEY;
@@ -301,6 +302,13 @@ try {
 		"PASS real GoTrue + PostgREST local signup, login, profile, account isolation, free module, token refresh and logout",
 	);
 	await socialDatabaseScenario({ sql, adapter, fixtureAccount, context });
+	await statsDatabaseScenario({
+		sql,
+		adapter,
+		fixtureAccount,
+		context,
+		container: pg,
+	});
 	await twitchDatabaseScenario({
 		sql,
 		adapter,

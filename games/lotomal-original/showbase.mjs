@@ -1,0 +1,320 @@
+// Showbase room adapter for the original Lotomal rules and pages.
+// The Host keeps the authoritative game; browsers reach it through the Showbase relay or the local screen.
+// Every page request and socket frame of the original pages rides inside one Showbase "app" command.
+import { randomUUID } from "node:crypto";
+import network from "./rules/hub.js";
+import { originalState } from "./state.mjs";
+
+export const manifest = Object.freeze({
+	manifestVersion: 1,
+	sdkVersion: 1,
+	id: "lotomal",
+	version: "0.2.0",
+	stateVersion: 1,
+});
+const themes = {
+	paper: "Бумажный билет",
+	broadcast: "Эфир",
+	spruce: "Под ёлкой",
+	midnight: "Полночь",
+};
+const denied = { type: "error", message: "Нет допуска к этому экрану" };
+// The relay accepts host frames up to 16 KiB; larger original messages travel in parts.
+const frameBytes = 15000;
+const channelLimit = 8;
+const ticketPattern = /^[0-9a-f-]{36}$/;
+const record = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+const text = (x, max) => typeof x === "string" && x.length <= max;
+
+function originalRole(actor) {
+	if (actor.role === "owner") return "owner";
+	if (actor.role === "admin") return "operator";
+	if (actor.role === "overlay") return "overlay";
+	return "player" + actor.id;
+}
+
+export function parts(body) {
+	const whole = JSON.stringify(body);
+	if (Buffer.byteLength(whole) <= frameBytes) return [body];
+	const id = randomUUID();
+	const pieces = [];
+	for (let at = 0; at < whole.length; ) {
+		let size = Math.min(6000, whole.length - at);
+		for (;;) {
+			// Never split a surrogate pair between two parts.
+			if (size > 1 && /[\uD800-\uDBFF]/.test(whole[at + size - 1])) size--;
+			if (Buffer.byteLength(JSON.stringify(whole.slice(at, at + size))) <= frameBytes - 200) break;
+			size = Math.max(1, Math.floor(size / 2));
+		}
+		pieces.push(whole.slice(at, at + size));
+		at += size;
+	}
+	return pieces.map((s, i) => ({ v: 1, type: "app-part", id, i, n: pieces.length, s }));
+}
+
+/**
+ * @param {{file: string, link: (kind: "player" | "admin" | "overlay") => string, round?: (event: object) => void}} options
+ */
+export function openLotomal({ file, link, round = () => {} }) {
+	const state = originalState(file);
+	const peers = new Map();
+	const decoded = new WeakMap();
+	// Accounts proved by a platform ticket, by seat. A seat keeps its ticket when a new lobby gives it a new user id.
+	// Display names stay claims of the browser.
+	const accounts = new Map();
+	let closed = false;
+
+	function lobbyNotice() {
+		const lobby = state.lobby();
+		return lobby ? { id: lobby.id, code: lobby.code } : null;
+	}
+	function deliver(peer, body) {
+		for (const frame of parts({ v: 1, type: "app", ...body })) peer.out(frame);
+	}
+	function announce() {
+		const lobby = lobbyNotice();
+		for (const peer of peers.values()) deliver(peer, { lobby });
+	}
+	function decode(data) {
+		if (typeof data === "string") return JSON.parse(data);
+		let value = decoded.get(data);
+		if (value === undefined) {
+			value = JSON.parse(data.toString("utf8"));
+			decoded.set(data, value);
+		}
+		return value;
+	}
+	function ensureLobby() {
+		if (state.lobby()) return;
+		// One Showbase room holds one Lotomal lobby; the organizer finds it ready.
+		state.action(
+			"owner",
+			{
+				action: "create_lobby",
+				commandId: randomUUID(),
+				name: "Лотомаль",
+				password: "",
+				maxPlayers: 1000,
+				mode: "classic",
+				rounds: 1,
+			},
+			null,
+		);
+	}
+	function seat(peer) {
+		if (peer.role === "operator" || peer.role === "owner") return state.ids.owner;
+		if (peer.role === "overlay") return "";
+		return state.admitPlayer(peer.role, peer.name);
+	}
+	function roundState() {
+		const lobby = state.lobby();
+		return lobby && { id: lobby.id, status: lobby.status, started: lobby.started_at };
+	}
+	function finished(before) {
+		const lobby = state.lobby();
+		if (!before || !lobby || lobby.id !== before.id || before.status !== "playing" || lobby.status !== "finished")
+			return;
+		const seconds = Math.max(0, Math.min(14400, Math.round((lobby.finished_at - lobby.started_at) / 1000)));
+		const ranks = new Map((lobby.finishers ?? []).map((f) => [f.userId, f.rank]));
+		const tickets = new Map();
+		for (const [role, id] of Object.entries(state.ids)) if (accounts.has(role)) tickets.set(id, accounts.get(role).ticket);
+		const players = [];
+		for (const p of lobby.players.values()) {
+			const ticket = tickets.get(p.id);
+			players.push({
+				...(ticket ? { ticket } : {}),
+				won: p.id === lobby.winner_id,
+				rank: ranks.get(p.id) ?? null,
+				seconds,
+			});
+		}
+		round({ round: `${lobby.id}/${lobby.started_at}`, seconds, drawn: lobby.drawn.length, players });
+	}
+	function dispatch(peer, command, session) {
+		// A closed lobby retires player seats; the next command of that player takes a fresh one.
+		if (peer.role.startsWith("player")) seat(peer);
+		const before = roundState();
+		const lobby = before?.id;
+		const result = state.action(peer.role, command, session);
+		finished(before);
+		if (lobby !== state.lobby()?.id) announce();
+		return result;
+	}
+	function profile(peer, user) {
+		const account = accounts.get(peer.role);
+		return {
+			userId: user.id,
+			...state.store.profileView(user),
+			activeLobby: state.lobby()?.players.has(user.id) ? state.lobby().id : null,
+			twitchLinked: Boolean(account),
+			twitchEnabled: peer.relay,
+		};
+	}
+	function http(peer, request) {
+		const { method, path, body } = request;
+		const url = new URL(path, "http://lotomal.invalid");
+		const role = peer.role;
+		const current = state.lobby();
+		const id = role === "overlay" ? "" : seat(peer);
+		const user = id ? state.store.getUser(id) : undefined;
+		const route = url.pathname;
+		if (route === "/api/session" && method === "GET" && user) return [200, profile(peer, user)];
+		if (route === "/api/appearance" && (method === "GET" || (role === "owner" && method === "POST"))) {
+			if (method === "POST") {
+				if (!record(body) || !Object.hasOwn(themes, body.theme)) return [400, denied];
+				state.setTheme(body.theme);
+			}
+			return [200, { theme: state.theme, themes }];
+		}
+		if (route === "/api/player-invite" && method === "POST" && role === "owner") {
+			if (!current) return [409, { message: "Сначала создайте лобби" }];
+			return [200, { url: link("player") }];
+		}
+		if (route === "/api/panel" && method === "POST" && role === "owner") {
+			if (!record(body) || !["admin", "overlay"].includes(body.kind) || !current) return [400, denied];
+			const target = new URL(link(body.kind));
+			target.searchParams.set("lobbyId", current.id);
+			if (body.kind === "overlay" && ["relay", "framed"].includes(body.variant))
+				target.searchParams.set("variant", body.variant);
+			return [200, { url: target.href }];
+		}
+		if (route === "/api/loto") {
+			const command = method === "POST" ? body : Object.fromEntries(url.searchParams);
+			if (!record(command)) return [400, denied];
+			if (method !== "POST" && (method !== "GET" || !["get_state", "list_lobbies"].includes(command.action)))
+				return [405, denied];
+			return [200, dispatch(peer, command, null)];
+		}
+		if (method === "GET" && current && url.searchParams.get("lobbyId") === current.id) {
+			if (route === "/api/admin-state" && role === "operator") return [200, state.store.adminState(current)];
+			if (route === "/api/overlay" && role === "overlay") return [200, state.store.overlayState(current)];
+		}
+		if (method === "GET" && user && route === "/api/users/" + id + "/stats")
+			return [200, state.store.profileView(user)];
+		return [404, denied];
+	}
+	function openChannel(peer, ch) {
+		if (peer.channels.has(ch)) return;
+		if (peer.channels.size >= channelLimit) {
+			const [oldest] = peer.channels.keys();
+			closeChannel(peer, oldest, true);
+		}
+		const socket = {
+			readyState: 1,
+			bufferedAmount: 0,
+			send(data) {
+				if (socket.readyState === 1) deliver(peer, { ch, m: decode(data) });
+			},
+			terminate() {
+				closeChannel(peer, ch, true);
+			},
+		};
+		const session = new network.Session(socket, randomUUID());
+		const id = seat(peer);
+		if (peer.role !== "overlay" && peer.role !== "operator") session.authUserId = id;
+		state.hub.add(session);
+		peer.channels.set(ch, { socket, session });
+	}
+	function closeChannel(peer, ch, notify) {
+		const channel = peer.channels.get(ch);
+		if (!channel) return;
+		peer.channels.delete(ch);
+		channel.socket.readyState = 3;
+		if (!closed) state.store.onSessionClosed(channel.session);
+		state.hub.remove(channel.session);
+		if (notify) deliver(peer, { ch, closed: true });
+	}
+	function frame(peer, ch, envelope) {
+		const channel = peer.channels.get(ch);
+		if (!channel) return deliver(peer, { ch, closed: true });
+		if (!state.hub.takeToken(channel.session)) return closeChannel(peer, ch, true);
+		if (
+			!record(envelope) ||
+			envelope.type !== "api" ||
+			!text(envelope.requestId, 100) ||
+			!record(envelope.payload)
+		)
+			return closeChannel(peer, ch, true);
+		const result = dispatch(peer, envelope.payload, channel.session);
+		state.hub.send(
+			channel.session,
+			Array.isArray(result)
+				? { type: "list", items: result, requestId: envelope.requestId }
+				: { ...result, requestId: envelope.requestId },
+		);
+	}
+	function identify(peer, value) {
+		const id = seat(peer);
+		if (!id || peer.role === "operator" || !text(value.ticket, 36) || !ticketPattern.test(value.ticket)) return;
+		const name = typeof value.name === "string" ? value.name.trim().slice(0, 40) : "";
+		const avatar = text(value.avatar, 300) && /^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(value.avatar)
+			? value.avatar
+			: undefined;
+		accounts.set(peer.role, { ticket: value.ticket });
+		if (name) state.profile(id, name, avatar ?? state.store.getUser(id)?.avatar);
+	}
+
+	ensureLobby();
+	return {
+		manifest,
+		connect(key, actor, out, relay = true) {
+			const peer = {
+				role: originalRole(actor),
+				name: actor.name,
+				out,
+				relay,
+				channels: new Map(),
+				throttle: new network.Session(null, randomUUID()),
+			};
+			peers.set(key, peer);
+			if (peer.role.startsWith("player")) seat(peer);
+			deliver(peer, { hello: { lobby: lobbyNotice() } });
+		},
+		receive(key, payload) {
+			const peer = peers.get(key);
+			if (!peer || closed || !record(payload)) return;
+			try {
+				switch (payload.op) {
+					case "open":
+						if (text(payload.ch, 12)) openChannel(peer, payload.ch);
+						return;
+					case "close":
+						if (text(payload.ch, 12)) closeChannel(peer, payload.ch, false);
+						return;
+					case "send":
+						if (text(payload.ch, 12)) frame(peer, payload.ch, payload.m);
+						return;
+					case "identify":
+						identify(peer, payload);
+						return;
+					case "http": {
+						if (!text(payload.id, 16) || !["GET", "POST"].includes(payload.method) || !text(payload.path, 400))
+							return;
+						if (!state.hub.takeToken(peer.throttle))
+							return deliver(peer, { res: payload.id, status: 429, body: denied });
+						let status, body;
+						try {
+							[status, body] = http(peer, payload);
+						} catch {
+							[status, body] = [400, { type: "error", message: "Команда не сохранена" }];
+						}
+						return deliver(peer, { res: payload.id, status, body });
+					}
+				}
+			} catch {
+				if (text(payload.ch, 12)) closeChannel(peer, payload.ch, true);
+			}
+		},
+		disconnect(key) {
+			const peer = peers.get(key);
+			if (!peer) return;
+			peers.delete(key);
+			for (const ch of [...peer.channels.keys()]) closeChannel(peer, ch, false);
+		},
+		close() {
+			closed = true;
+			for (const key of [...peers.keys()]) this.disconnect(key);
+			state.close();
+		},
+	};
+}

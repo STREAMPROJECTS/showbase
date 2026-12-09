@@ -29,10 +29,10 @@ namespace Showbase
         const string Releases = "https://github.com/STREAMPROJECTS/showbase/releases";
         static readonly HashSet<string> BrokerCommands = new HashSet<string>
         {
-            "select", "install", "remove", "start", "recover", "stop", "mode", "public-pilot", "guests", "listed",
+            "select", "install", "remove", "start", "stop", "mode", "public-pilot", "guests", "listed",
             "link", "kick", "room-password", "original-lotomal"
         };
-        static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session" };
+        static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
         static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile" };
         WebView2 shell;
         bool shellReady;
@@ -172,7 +172,10 @@ namespace Showbase
         void OpenRoomScreen(string url)
         {
             Uri uri;
-            if (shell == null || shellEnvironment == null || !Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttp || uri.Host != "127.0.0.1")
+            // Room screens of this Host and of its internet lobby open in client windows; anything else goes to the browser.
+            if (shell == null || shellEnvironment == null || !Uri.TryCreate(url, UriKind.Absolute, out uri) ||
+                !(uri.Scheme == Uri.UriSchemeHttp && uri.Host == "127.0.0.1" ||
+                  uri.GetLeftPart(UriPartial.Authority) == PublicSite && uri.AbsolutePath.StartsWith("/lotomal/", StringComparison.Ordinal)))
             {
                 Open(url);
                 return;
@@ -186,7 +189,7 @@ namespace Showbase
                 existing.Activate();
                 return;
             }
-            var window = new RoomWindow(shellEnvironment, uri, RoomTitle(uri), Icon, shellDeveloper, Open);
+            var window = new RoomWindow(shellEnvironment, uri, RoomTitle(uri), Icon, shellDeveloper, OpenRoomScreen);
             roomWindows[key] = window;
             window.FormClosed += delegate
             {
@@ -477,6 +480,18 @@ namespace Showbase
                 case "listed":
                     command["value"] = ArgBool(args, "value");
                     break;
+                case "start":
+                    {
+                        // An internet lobby is registered to the signed-in organizer; without an account it stays on this computer.
+                        var where = ArgText(args, "value", 10);
+                        if (where != "public" && where != "local")
+                            throw new ShellRefusal("Некорректный режим лобби.");
+                        if (where == "public" && accountId.Length == 0)
+                            throw new ShellRefusal("Войдите через Twitch, чтобы игроки могли зайти по ссылке.");
+                        deviceAttempt = "";
+                        command["value"] = where;
+                        break;
+                    }
                 case "link":
                 case "original-lotomal":
                     command["role"] = ArgText(args, "role", 40);
@@ -621,14 +636,10 @@ namespace Showbase
         {
             try
             {
-                using (var response = await Post("/api/device", new { code = Value("code"), device = Value("pairingId"), revoke = revoke }))
+                if (!await RegisterDevice(Value("code"), Value("pairingId"), revoke))
                 {
-                    if (!revoke && response.StatusCode == HttpStatusCode.Conflict)
-                    {
-                        notice = "Достигнут лимит устройств. Отзовите ненужное устройство в профиле сайта.";
-                        return;
-                    }
-                    response.EnsureSuccessStatusCode();
+                    notice = "Достигнут лимит устройств. Отзовите ненужное устройство в профиле сайта.";
+                    return;
                 }
                 notice = revoke ? "Доступ отозван." : "Устройство привязано. Host подключается.";
             }
@@ -639,6 +650,137 @@ namespace Showbase
             finally
             {
                 Render();
+            }
+        }
+
+        // Each internet lobby has its own device key. A lobby is registered to the organizer when it starts
+        // and released when it stops; registrations left by a lobby that ended without that are released
+        // when the account reaches its limit.
+        string deviceAttempt = "", deviceCode = "", devicePairing = "";
+
+        async Task<bool> RegisterDevice(string code, string pairing, bool revoke)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                using (var response = await Post("/api/device", new { code = code, device = pairing, revoke = revoke }))
+                {
+                    if (revoke || response.StatusCode != HttpStatusCode.Conflict)
+                    {
+                        response.EnsureSuccessStatusCode();
+                        return true;
+                    }
+                }
+                if (attempt == 1 || !await ReleaseIdleDevices(pairing))
+                    return false;
+            }
+        }
+
+        async Task<bool> ReleaseIdleDevices(string keep)
+        {
+            var target = web;
+            RequirePlatform(target);
+            Dictionary<string, object> list;
+            using (var response = await http.GetAsync(new Uri(target, "/api/devices")))
+            {
+                if (!response.IsSuccessStatusCode)
+                    return false;
+                list = json.Deserialize<Dictionary<string, object>>(await response.Content.ReadAsStringAsync());
+            }
+            object rows;
+            bool released = false;
+            if (list == null || !list.TryGetValue("devices", out rows) || !(rows is System.Collections.IEnumerable))
+                return false;
+            foreach (var entry in (System.Collections.IEnumerable)rows)
+            {
+                var row = entry as Dictionary<string, object>;
+                var device = row == null ? "" : FieldValue(row, "device");
+                if (device == keep || FieldValue(row, "active") == "True" || !Regex.IsMatch(device, @"\A[a-f0-9]{64}\z"))
+                    continue;
+                using (var response = await Post("/api/devices", new { device = device }))
+                    released |= response.IsSuccessStatusCode;
+            }
+            return released;
+        }
+
+        async void AutoDevice()
+        {
+            bool running = Flag("running") && Flag("publicPilot");
+            string code = Value("code"), pairing = Value("pairingId");
+            if (!running && deviceCode.Length != 0)
+            {
+                string oldCode = deviceCode, oldPairing = devicePairing;
+                deviceCode = devicePairing = deviceAttempt = "";
+                try
+                {
+                    await RegisterDevice(oldCode, oldPairing, true);
+                }
+                catch
+                {
+                }
+                return;
+            }
+            if (!running || Flag("online") || accountId.Length == 0 || !Regex.IsMatch(code, @"\A[A-F0-9]{8}\z") ||
+                !Regex.IsMatch(pairing, @"\A[a-f0-9]{64}\z") || deviceAttempt == code)
+                return;
+            deviceAttempt = code;
+            try
+            {
+                if (await RegisterDevice(code, pairing, false))
+                {
+                    deviceCode = code;
+                    devicePairing = pairing;
+                    return;
+                }
+                notice = "Достигнут лимит устройств. Отзовите ненужные устройства в профиле на сайте.";
+            }
+            catch
+            {
+                notice = "Лобби не удалось открыть для интернета. Проверьте вход в аккаунт и соединение.";
+            }
+            Render();
+        }
+
+        // Results of a finished round are counted in the players' Showbase profiles. Players are identified
+        // by tickets their own signed-in pages issued; the Host never holds a player's session.
+        async void ReportRound(Dictionary<string, object> message)
+        {
+            if (accountId.Length == 0)
+                return;
+            object raw, seconds;
+            if (!message.TryGetValue("players", out raw) || !(raw is System.Collections.IEnumerable) ||
+                !message.TryGetValue("seconds", out seconds) || !(seconds is int))
+                return;
+            var players = new List<object>();
+            foreach (var entry in (System.Collections.IEnumerable)raw)
+                if (entry is Dictionary<string, object> && players.Count < 1000)
+                    players.Add(entry);
+            for (int i = 0; i < players.Count; i += 80)
+            {
+                var batch = players.GetRange(i, Math.Min(80, players.Count - i));
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    try
+                    {
+                        using (var response = await Post("/api/results", new Dictionary<string, object>
+                        {
+                            { "room", FieldValue(message, "room") }, { "device", FieldValue(message, "device") },
+                            { "gameId", FieldValue(message, "gameId") }, { "round", FieldValue(message, "round") },
+                            { "seconds", seconds }, { "players", batch }
+                        }))
+                        {
+                            if (response.IsSuccessStatusCode || (int)response.StatusCode < 500 && response.StatusCode != (HttpStatusCode)429)
+                                break;
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    catch
+                    {
+                    }
+                    await Task.Delay(2000 * (attempt + 1));
+                }
             }
         }
 

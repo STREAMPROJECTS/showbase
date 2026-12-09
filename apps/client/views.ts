@@ -1,5 +1,6 @@
 import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, size, statusLabel, sticker, tone } from "./kit.js";
 import { friendsPage, isLeader, onlineCount, pendingCount, social, squadPage } from "./social.js";
+import { statsSection } from "./stats.js";
 
 // Screen state that is not owned by the Host: navigation, filters and drafts.
 export const ui = {
@@ -210,10 +211,17 @@ function primaryAction(m: Model) {
 			: `<button class="play-button" type="button" data-act="broker" data-cmd="install"${dis(!ready || Boolean(r.running))}>${icon("download-simple")}Установить</button>`;
 	}
 	if (r.running) return `<button class="play-button live" type="button" data-act="go" data-tab="lobby" data-sub="mine">${icon("game-controller-fill")}Управление лобби</button>`;
-	if (r.recover)
-		return `<button class="play-button" type="button" data-act="start" data-cmd="recover"${dis(!ready)}>${icon("play")}Продолжить лобби</button>
-		<button class="pill" type="button" data-act="start" data-cmd="start"${dis(!ready)}>Создать новое</button>`;
-	return `<button class="play-button" type="button" data-act="start" data-cmd="start"${dis(!ready)}>${icon("play")}Создать лобби</button>`;
+	return startButton(m);
+}
+
+// A new lobby is open to players from the internet when the organizer is signed in; otherwise it stays on this computer.
+const internetReady = (m: Model) => Boolean(m.account.id) && !m.host.lab;
+function startButton(m: Model) {
+	const ready = idle(m);
+	if (internetReady(m) || m.host.lab)
+		return `<button class="play-button" type="button" data-act="start" data-where="${m.host.lab ? "local" : "public"}"${dis(!ready)}>${icon("play")}Создать лобби</button>`;
+	return `<button class="play-button" type="button" data-act="start-signin"${dis(!ready || m.account.signingIn)}>${icon("twitch-logo")}${m.account.signingIn ? "Подтвердите вход в браузере" : "Войти и создать лобби"}</button>
+		<button class="pill" type="button" data-act="start" data-where="local"${dis(!ready)}>Только на этом компьютере</button>`;
 }
 
 const modeLabel = (mode: string | undefined) =>
@@ -235,7 +243,7 @@ function library(m: Model) {
 	const id = r.gameId ?? "";
 	const g = listing(m, id);
 	const players = r.participants?.length ?? 0;
-	const lobbyState = r.running ? `Идёт · ${players} ${plural(players, "участник", "участника", "участников")}` : r.recover ? "Есть сохранённое" : "Не создано";
+	const lobbyState = r.running ? `Идёт · ${players} ${plural(players, "участник", "участника", "участников")}` : "Не создано";
 	const friends = social.data?.friends.filter((f) => f.status === "online").slice(0, 5) ?? [];
 	return `<section class="game-hero" data-tone="${tone(id)}">
 		<div class="hero-art"><img src="${sticker(id)}" alt=""></div>
@@ -246,7 +254,7 @@ function library(m: Model) {
 		<dl class="play-stats">
 			<div><dt>Установка</dt><dd>${r.installed ? `Установлено${r.version ? ` · v${esc(r.version)}` : ""}` : "Не установлено"}</dd></div>
 			<div><dt>Лобби</dt><dd>${esc(lobbyState)}</dd></div>
-			<div><dt>Подключение</dt><dd>${r.publicPilot ? esc(modeLabel(r.mode)) : "Только этот компьютер"}</dd></div>
+			<div><dt>Подключение</dt><dd>${r.running ? (r.publicPilot ? "Игроки из интернета" : "Только этот компьютер") : internetReady(m) ? "Игроки из интернета" : "Нужен вход через Twitch"}</dd></div>
 			${size(r.bytes ?? g?.bytes) ? `<div><dt>Размер</dt><dd>${size(r.bytes ?? g?.bytes)}</dd></div>` : ""}
 		</dl>
 		<details class="menu"><summary class="round" aria-label="Действия с игрой">${icon("dots-three")}</summary><div class="menu-list">
@@ -303,21 +311,18 @@ function myLobby(m: Model) {
 	const id = r.gameId ?? "";
 	if (!m.acknowledged) return loading(m);
 	if (!r.running) {
-		const ready = idle(m);
 		const actions = !r.installed
 			? `<p>Установите игру, чтобы провести первый раунд.</p><div class="button-row">${primaryAction(m)}</div>`
-			: r.recover
-				? `<div class="button-row"><button class="play-button" type="button" data-act="start" data-cmd="recover"${dis(!ready)}>${icon("play")}Продолжить лобби</button><button class="pill" type="button" data-act="start" data-cmd="start"${dis(!ready)}>Создать новое</button></div>`
-				: `<div class="button-row"><button class="play-button" type="button" data-act="start" data-cmd="start"${dis(!ready)}>${icon("play")}Создать лобби</button></div>`;
+			: `<div class="button-row">${startButton(m)}</div>`;
 		return `<section class="lobby-empty" data-tone="${tone(id)}">
 			<div class="lobby-empty-art"><img src="${sticker(id)}" alt=""></div>
-			<div><span class="eyebrow dark">${esc(r.gameTitle ?? "")}</span><h1>${r.recover ? "Есть сохранённое лобби" : "Лобби ещё не создано"}</h1>
-			<p>Комната запускается на этом компьютере. Игроки входят из браузера без установки.</p>${actions}</div>
+			<div><span class="eyebrow dark">${esc(r.gameTitle ?? "")}</span><h1>Лобби ещё не создано</h1>
+			<p>${internetReady(m) ? "Комната запускается на этом компьютере. Игроки входят по ссылке из браузера, с любого интернета, без установки." : "Войдите через Twitch, чтобы игроки могли зайти по ссылке из любого интернета. Без входа комната работает только на этом компьютере."}</p>${actions}</div>
 		</section>
 		<section class="page-card"><header class="card-head"><h2>Параметры новых комнат</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Изменить</button></header>
-			<dl class="facts inline"><div><dt>Подключение</dt><dd>${r.publicPilot ? esc(modeLabel(r.mode)) : "Только этот компьютер"}</dd></div>
+			<dl class="facts inline"><div><dt>Подключение</dt><dd>${esc(id === "lotomal" ? modeLabel("protected") : modeLabel(r.mode))}</dd></div>
 			<div><dt>Вход по коду</dt><dd>${r.guestOpen ? "Открыт" : "Только по приглашениям"}</dd></div>
-			<div><dt>Публичный пилот</dt><dd>${r.publicPilot ? "Включён" : "Выключен"}</dd></div></dl>
+			<div><dt>Статистика игроков</dt><dd>${internetReady(m) ? "В профилях Showbase" : "Нужен вход"}</dd></div></dl>
 		</section>`;
 	}
 	const participants = (r.participants ?? []).filter((p) => p.role === "player" || p.role === "spectator");
@@ -339,11 +344,10 @@ function myLobby(m: Model) {
 				: ""
 			: "";
 	const pilot = r.publicPilot
-		? `<section class="page-card"><header class="card-head"><h2>Доступ из интернета</h2><span class="status-chip ${r.online ? "ok" : "wait"}"><i></i>${r.online ? "На связи" : "Ожидание"}</span></header>
-			<p>${r.online ? "Игроки подключаются через защищённый сервер Showbase." : "Ожидаем привязки устройства или восстановления связи."}</p>
-			<div class="button-row"><button class="pill${r.online ? "" : " lime"}" type="button" data-act="device" data-revoke="${Boolean(r.online)}"${dis(!idle(m))}>${r.online ? "Отозвать доступ" : "Разрешить устройство"}</button>
-			<button class="pill" type="button" data-act="site" data-path="/#profile">${icon("arrow-up-right")}Устройства на сайте</button></div></section>`
-		: "";
+		? `<section class="page-card"><header class="card-head"><h2>Доступ из интернета</h2><span class="status-chip ${r.online ? "ok" : "wait"}"><i></i>${r.online ? "На связи" : "Подключаемся"}</span></header>
+			<p>${r.online ? "Игроки входят по ссылке с любого интернета через защищённый сервер Showbase. Адрес этого компьютера скрыт." : m.account.id ? "Регистрируем комнату в аккаунте и подключаемся к серверу Showbase…" : "Войдите через Twitch, чтобы открыть комнату для интернета."}</p>
+			${r.online || m.account.id ? "" : `<div class="button-row"><button class="pill twitch" type="button" data-act="login">${icon("twitch-logo")}Войти через Twitch</button></div>`}</section>`
+		: `<section class="page-card"><header class="card-head"><h2>Только этот компьютер</h2></header><p>Игроки из интернета не смогут зайти. Остановите лобби, войдите через Twitch и создайте новое.</p></section>`;
 	const password =
 		!r.guestOpen && !r.publicPilot && id === "lotomal"
 			? `<div class="password-row"><span>${icon("key")}${r.hasRoomPassword ? "Общий пароль включён" : "Вход по персональным приглашениям"}</span><button class="text-button" type="button" data-act="room-password">Изменить общий пароль</button></div>`
@@ -363,8 +367,8 @@ function myLobby(m: Model) {
 			</section>
 			<section class="page-card"><header class="card-head"><h2>Пригласить</h2></header>
 				<div class="invites">
-					${invite(m, "Игрок", r.publicPilot ? "Ссылка для телефона участника" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
-					${invite(m, "Оператор", "Помогает ведущему вести раунд", "sliders-horizontal", [["Скопировать", "admin", false]])}
+					${invite(m, "Игрок", r.publicPilot ? "Одна ссылка для всех игроков — отправьте её в чат стрима" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
+					${invite(m, "Оператор", "Помогает ведущему тянуть бочонки", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]])}
 					${invite(m, "Сцена OBS", "Источник «Браузер» 1920×1080", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
 				</div>
 			</section>
@@ -489,6 +493,7 @@ function profile(m: Model) {
 	<div class="game-columns">
 		<div class="stack">
 			<section class="page-card"><h2>Библиотека аккаунта</h2>${titles.length ? `<ul class="owned-list">${a.library.map((id) => `<li data-tone="${tone(id)}"><span class="rail-thumb"><img src="${sticker(id)}" alt=""></span>${esc(gameTitle(m, id))}</li>`).join("")}</ul>` : `<p class="quiet">Пока пусто. Бесплатные игры добавляются со страницы магазина.</p>`}</section>
+			${statsSection()}
 			${a.twitch ? `<section class="page-card">${switchControl("Показывать канал в эфирах Showbase", a.discovery, "discovery", false, "Ваш эфир появится в каталоге, пока открыто публичное лобби.")}</section>` : ""}
 		</div>
 		<div class="stack"><section class="page-card side"><header class="card-head"><h2>Друзья</h2><button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button></header>
@@ -514,9 +519,8 @@ function settings(m: Model) {
 	return `<div class="page-head"><div><span class="eyebrow">Showbase Host ${esc(m.host.version)}</span><h1>Настройки</h1></div></div>
 	${r.running ? `<p class="notice">${icon("warning")}Пока лобби запущено, параметры комнат менять нельзя.</p>` : ""}
 	<div class="settings-grid">
-		<section class="page-card"><h2>Подключение игроков</h2><div class="mode-list" role="radiogroup" aria-label="Подключение игроков">${modes}</div></section>
+		<section class="page-card"><h2>Подключение игроков</h2>${r.gameId === "lotomal" ? `<p class="quiet">Лотомаль всегда подключает игроков через защищённый сервер Showbase. Выбор ниже действует для других игр.</p>` : ""}<div class="mode-list" role="radiogroup" aria-label="Подключение игроков">${modes}</div></section>
 		<section class="page-card"><h2>Комнаты</h2>
-			${switchControl("Публичный пилот Showbase", Boolean(r.publicPilot), "public-pilot", !ready || m.host.lab || r.gameId === "lotomal", "Игроки входят из интернета через сервер Showbase. Нужен вход в аккаунт.")}
 			${switchControl("Вход по коду в новые комнаты", Boolean(r.guestOpen), "guests", !ready, "Без кода новому игроку нужна одноразовая ссылка на 5 минут.")}
 			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}
 		</section>

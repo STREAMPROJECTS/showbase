@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 
 // The caller creates this local-only room and uses the native roster to remove the guest.
 const data = join(process.argv[2], "data");
-const journal = JSON.parse(await readFile(join(data, "recent-room.json"), "utf8"));
-assert.match(journal.id, /^[a-f0-9-]{36}$/);
-const links = JSON.parse(await readFile(join(data, "rooms", journal.id, "invites.json"), "utf8"));
+const names = await readdir(join(data, "rooms"));
+const times = await Promise.all(names.map(async (name) => (await stat(join(data, "rooms", name))).mtimeMs));
+const id = names[times.indexOf(Math.max(...times))];
+assert.match(id, /^[a-f0-9-]{36}$/);
+const links = JSON.parse(await readFile(join(data, "rooms", id, "invites.json"), "utf8"));
 const player = new URL(links.player);
-assert.equal(player.origin, `http://127.0.0.1:${journal.port}`);
+assert.equal(player.hostname, "127.0.0.1");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
 	const page = await browser.newPage();

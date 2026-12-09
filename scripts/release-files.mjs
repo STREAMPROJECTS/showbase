@@ -21,10 +21,8 @@ const out = mkdtempSync(join(releases, `.v${version}-`));
 const setup = "Showbase-Alpha-Setup.exe";
 copyFileSync(join("artifacts", setup), join(out, setup));
 copyFileSync(join("artifacts", "build-manifest.json"), join(out, "build-manifest.json"));
-const { lotomal } = await import("../dist/games/lotomal/index.js");
-const lotomalPackage = `lotomal-${lotomal.manifest.version}.showbase`;
-copyFileSync(join("artifacts", lotomalPackage), join(out, lotomalPackage));
-const sums = [setup, lotomalPackage, "build-manifest.json"].map(
+// Lotomal ships inside the Host installer; a release has no separate game package.
+const sums = [setup, "build-manifest.json"].map(
 	(file) =>
 		createHash("sha256")
 			.update(readFileSync(join(out, file)))

@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
 import { isLotomalFieldBuild } from "../desktop/deployment.js";
-import type { GameModule } from "../../packages/sdk/index.js";
+import type { GameModule, RoomApp, RoomAppOptions } from "../../packages/sdk/index.js";
+import { reject } from "../../packages/protocol/index.js";
 import { origin, relayOrigin } from "../config.js";
 
 // Field capability belongs to the installed bundle, independently of process flags.
@@ -35,20 +37,41 @@ const loaders = new Map([
 	],
 ]);
 
-export async function loadGame(
-	id = "showbase.test-game",
-): Promise<GameModule<unknown, unknown>> {
-	if (fieldPilot && id === "lotomal")
-		return (await import("../../games/lotomal/index.js")).lotomal;
-	if (
-		id === "lotomal" &&
-		process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
-		new URL(origin).hostname === "127.0.0.1" &&
-		new URL(relayOrigin).hostname === "127.0.0.1"
-	) {
-		return (await import("../../games/lotomal/index.js")).lotomal;
+export type LoadedGame = {
+	module: GameModule<unknown, unknown>;
+	openApp?: (options: RoomAppOptions) => RoomApp;
+};
+
+// The original Lotomal keeps its own store; the runtime only admits seats for it.
+function shell(manifest: GameModule<unknown, unknown>["manifest"]): GameModule<unknown, unknown> {
+	return {
+		manifest,
+		state: z.strictObject({}),
+		privateData: z.null(),
+		initial: () => ({}),
+		createPrivate: () => null,
+		actions: {},
+		reduce: () => reject("FORBIDDEN"),
+		view: () => ({ app: manifest.id }),
+	};
+}
+// Installed Host: the module directory. Source checkout: the first-party folder.
+function lotomalEntry() {
+	const installed = new URL("../../games/lotomal/showbase.mjs", import.meta.url);
+	return existsSync(installed)
+		? installed.href
+		: new URL("../../../games/lotomal-original/showbase.mjs", import.meta.url).href;
+}
+
+export async function loadGame(id = "showbase.test-game"): Promise<LoadedGame> {
+	if (id === "lotomal") {
+		const app = (await import(lotomalEntry())) as {
+			manifest: GameModule<unknown, unknown>["manifest"];
+			openLotomal: (options: RoomAppOptions) => RoomApp;
+		};
+		return { module: shell(app.manifest), openApp: app.openLotomal };
 	}
 	const load = loaders.get(id);
 	if (!load) throw Error("Unsupported first-party module");
-	return load();
+	return { module: await load() };
 }

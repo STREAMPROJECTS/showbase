@@ -147,7 +147,6 @@ const { assets } = await import("../dist/apps/web/assets.js");
 for (const [file] of assets.values())
 	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
 copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.js"));
-copy("dist/games/lotomal/ui.js", join(runtime, "dist/apps/web/views/lotomal.js"));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
@@ -203,20 +202,25 @@ const modules = JSON.parse(
 	readFileSync("apps/desktop/first-party.json", "utf8"),
 );
 const lab = deployment.scope === "lotomal-lab";
-if (lab) {
+// The original Lotomal rules read avatars with pngjs; every build carries it for the bundled module.
+{
     const png = dep("pngjs");
     for (const file of ["lib", "package.json", "LICENSE"])
         copy(join(png, file), join(runtime, "node_modules/pngjs", file));
-    const files = JSON.parse(readFileSync("games/lotomal-original/files.json", "utf8"));
-    for (const [name, expected] of Object.entries(files)) {
-        const file = join("games/lotomal-original", name);
-        if (createHash("sha256").update(readFileSync(file)).digest("hex") !== expected)
-            throw Error("Контрольная сумма оригинального Lotomal не совпала: " + name);
-        copy(file, join(runtime, "lotomal-original", name));
-    }
+}
+const original = JSON.parse(readFileSync("games/lotomal-original/files.json", "utf8"));
+for (const [name, expected] of Object.entries(original))
+    if (createHash("sha256").update(readFileSync(join("games/lotomal-original", name))).digest("hex") !== expected)
+        throw Error("Контрольная сумма оригинального Lotomal не совпала: " + name);
+if (lab) {
+    for (const name of Object.keys(original))
+        copy(join("games/lotomal-original", name), join(runtime, "lotomal-original", name));
     copy("games/lotomal-original/files.json", join(runtime, "lotomal-original/files.json"));
 }
-modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", files:["index.js","card.js","ui.js"]});
+// Lotomal runs in Host as the original game: its rules, durable state and the Showbase adapter.
+// Files of the 0.1 Showbase port are listed so that an installed copy is replaced on update.
+const lotomalFiles = ["showbase.mjs", "state.mjs", "rules/game.js", "rules/hub.js", "rules/rows.js", "rules/util.js", "rules/package.json"];
+modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", source:"games/lotomal-original", files:lotomalFiles, legacyFiles:["index.js","card.js","ui.js"]});
 for (const m of modules) {
 	const listing = [...catalog, diagnosticModule].find(
 		(row) => row.id === m.id && (row.status === "available" || m.id === "lotomal"),
@@ -226,28 +230,21 @@ for (const m of modules) {
 	Object.assign(m, {
 		version: listing.version,
 		title: listing.title,
-		summary: m.id === "lotomal" ? "Локальная комната. Ведущий объявляет бочонки, игроки отмечают свои карточки." : listing.description,
+		summary: listing.description,
 		category: listing.category,
 	});
 	copy(join("apps/desktop/assets", m.art), join(payload, "art", m.art));
 	if (m.id === "lotomal") {
-		const {lotomal} = await import("../dist/games/lotomal/index.js");
-		m.version = lotomal.manifest.version;
-		m.readableSaveVersions = lotomal.readableSaveVersions;
-		const files = Object.fromEntries(m.files.map(name => [name, readFileSync(join("dist/games",m.directory,name),"utf8")]));
-		const archive = Buffer.from(JSON.stringify({format:1,manifest:lotomal.manifest,files}));
-		const filename = "lotomal-" + lotomal.manifest.version + ".showbase";
-		writeFileSync(join(out,filename),archive);
-		m.externalPackage = {filename,bytes:archive.length,sha256:createHash("sha256").update(archive).digest("hex")};
-		if (build.channel === "release") {
-			if (build.dirty !== false || process.env.GITHUB_REF_NAME !== "v"+version || process.env.GITHUB_REPOSITORY !== "STREAMPROJECTS/showbase")
-				throw Error("A release package needs the clean Showbase release tag");
-			m.externalPackage.releaseTag = "v"+version;
-		}
+		const {manifest} = await import("../games/lotomal-original/showbase.mjs");
+		m.version = manifest.version;
+		for (const name of m.files)
+			if (!(name in original)) throw Error("Файл Lotomal не внесён в files.json: " + name);
 	}
+	const source = m.source ?? join("dist", "games", m.directory);
+	delete m.source;
 	m.files = m.files.map((name) => {
-		const src = join("dist", "games", m.directory, name);
-		if (!m.externalPackage || lab) copy(src, join(runtime, "packages", m.directory, name));
+		const src = join(source, name);
+		copy(src, join(runtime, "packages", m.directory, name));
 		return {
 			name,
 			bytes: statSync(src).size,
@@ -286,8 +283,7 @@ run(csc, [
 if (!deployment.scope || fieldPilot) copy(join(payload, "build-manifest.json"), join(out, "build-manifest.json"));
 if (fieldPilot) {
 	const checksums = readdirSync(out).filter(name => name === "build-manifest.json" ||
-		name === `Showbase-${deployment.scope}-Setup.exe` ||
-		name === modules.find(m => m.id === "lotomal").externalPackage.filename)
+		name === `Showbase-${deployment.scope}-Setup.exe`)
 		.sort().map(name => createHash("sha256").update(readFileSync(join(out, name))).digest("hex") + "  " + name);
 	writeFileSync(join(out, "SHA256SUMS.txt"), checksums.join("\n") + "\n");
 }

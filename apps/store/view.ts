@@ -1,6 +1,6 @@
 import type { Listing as Game } from "../platform/catalog.js";
-import type { Session } from "../platform/contracts.js";
-export type { Game, Session };
+import type { ProfileStats, Session } from "../platform/contracts.js";
+export type { Game, ProfileStats, Session };
 export type { Lobby } from "../platform/contracts.js";
 export const statusNames = {
 	available: "Доступно",
@@ -18,7 +18,7 @@ export const html = (value: unknown) =>
 const symbols: Record<string, string> = {
  streams:"broadcast", home:"compass", catalog:"game-controller", lobbies:"users-three",
  library:"books", developers:"stack", download:"download-simple", user:"user",
- search:"magnifying-glass", arrow:"arrow-right", ticket:"ticket", play:"play",
+ search:"magnifying-glass", arrow:"arrow-right", ticket:"ticket", play:"play", trophy:"trophy", clock:"clock",
  twitch:"twitch-logo", screen:"desktop", back:"arrow-left", check:"check", external:"arrow-up-right",
 };
 export function icon(name: string, selected = false) {
@@ -40,9 +40,10 @@ export function navigationLinks(path: string) {
   return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}><i class="nav-fill" aria-hidden="true"></i>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
  }).join("");
 }
-// The v0.4.0 Host release ships this local package even on catalogs
-// published before a version was recorded. Public availability stays server-owned.
-const localLotomal = (g: Game) => g.id === "lotomal" && g.status === "development";
+// Lotomal ships inside Showbase Host: older catalogs list it as "development", newer as "available".
+// Public availability stays server-owned.
+const bundled = (g: Game) => g.id === "lotomal" && g.status !== "soon";
+const localLotomal = (g: Game) => bundled(g) && g.status === "development";
 const hostDownload = (className: string) =>
 	`<a class="${className}" href="#download">Скачать Showbase Host</a>`;
 export const badge = (g: Game) =>
@@ -154,9 +155,10 @@ export function gamePage(g: Game, session: Session, back = "#catalog") {
 	if (g.status === "available") {
 		if (added) action = '<a class="button primary" href="#library">В библиотеке ' + icon("check") + "</a>";
 		else if (g.free) action = '<button class="button primary" id="acquire">Добавить в библиотеку ' + icon("library") + "</button>";
-		else action = "<p>Покупка пока недоступна.</p>";
-	} else if (localLotomal(g)) {
-		action = '<p>Чтобы провести игру, скачайте и установите Showbase Host. Игроки входят по приглашению в браузере.</p>' + hostDownload("button primary");
+		else if (!bundled(g)) action = "<p>Покупка пока недоступна.</p>";
+	}
+	if (!action && bundled(g)) {
+		action = '<p>Чтобы провести игру, скачайте Showbase Host: Lotomal уже внутри. Игроки входят по одной ссылке в браузере.</p>' + hostDownload("button primary");
 	}
 	return `<a class="crumb" href="${html(back)}">${icon("back")} ${back === "/" ? "На главную" : back === "#library" ? "В библиотеку" : "В каталог"}</a>
 		<section class="game-spread" data-tone="${tone(g)}"><div class="game-banner"><img width="480" height="360" src="${sticker(g)}" alt=""></div>
@@ -206,4 +208,73 @@ export function developers() {
 		icon("external") +
 		'</a></section><div class="section-title"><h2>Что доступно в Alpha</h2></div><div class="dev-list"><div><b>Публикация игр</b><p>Alpha запускает доверенные пакеты Showbase. Приём сторонних исполняемых модулей откроется после проверки изоляции.</p></div></div>'
 	);
+}
+// ---------- Player statistics in the profile ----------
+const plural = (n: number, forms: readonly [string, string, string]) => {
+	const tens = n % 100,
+		ones = n % 10;
+	const form =
+		ones === 1 && tens !== 11
+			? forms[0]
+			: ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)
+				? forms[1]
+				: forms[2];
+	return `${n} ${form}`;
+};
+// «3 ч 12 мин»; a started first minute is not shown as zero.
+export function playTime(seconds: number) {
+	const minutes = Math.floor(seconds / 60),
+		hours = Math.floor(minutes / 60),
+		rest = minutes % 60;
+	if (hours) return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
+	if (minutes) return `${minutes} мин`;
+	return seconds > 0 ? "меньше минуты" : "0 мин";
+}
+const place = (rank: number | null) => (rank === null ? "—" : `${rank}-е`);
+// «9 декабря 2026», kept on one line.
+const day = (iso: string) =>
+	`<time datetime="${html(iso)}">${html(
+		new Date(iso)
+			.toLocaleDateString("ru-RU", {
+				day: "numeric",
+				month: "long",
+				year: "numeric",
+			})
+			.replace(/\s*г\.$/, ""),
+	)}</time>`;
+export const statsSection = () =>
+	'<section class="privacy stats" aria-labelledby="stats-title"><h2 id="stats-title">Статистика</h2><div id="profile-stats"><p class="stats-note" role="status">Загружаем статистику…</p></div></section>';
+export function statsFailed(message: string) {
+	return `<p class="stats-note" role="status">${html(message)} <button type="button" class="textlink" data-stats-retry>Повторить</button></p>`;
+}
+export function profileStats(stats: ProfileStats) {
+	const { total } = stats;
+	const earned = stats.achievements.filter((a) => a.earned).length;
+	const tiles = [
+		["Время в играх", playTime(total.seconds)],
+		["Раунды", String(total.games)],
+		["Победы", String(total.wins)],
+		["Лучшее место", place(total.bestRank)],
+	]
+		.map(([label, value]) => `<div><dt>${label}</dt><dd>${html(value)}</dd></div>`)
+		.join("");
+	const games = stats.games.length
+		? `<h3>По играм</h3><ul class="stat-games">${stats.games
+				.map((g) => {
+					const facts = [
+						plural(g.games, ["раунд", "раунда", "раундов"]),
+						plural(g.wins, ["победа", "победы", "побед"]),
+						...(g.bestRank === null ? [] : [`лучшее место ${place(g.bestRank)}`]),
+					].join(" · ");
+					return `<li><div><b>${html(g.title)}</b><small>${facts}</small></div><div class="stat-game-time"><b>${playTime(g.seconds)}</b><small>${day(g.lastPlayed)}</small></div></li>`;
+				})
+				.join("")}</ul>`
+		: '<p class="stats-note">Сыгранных раундов пока нет. Откройте игру по ссылке ведущего и войдите через Twitch: время, победы и достижения появятся здесь после первого раунда.</p>';
+	const badges = stats.achievements
+		.map(
+			(a) =>
+				`<li class="achievement" data-earned="${a.earned}"><span class="achievement-mark">${icon("trophy")}</span><div><b>${html(a.title)}</b><p>${html(a.description)}</p><small>${a.earned && a.earnedAt ? `Получено ${day(a.earnedAt)}` : "Ещё не получено"}</small></div></li>`,
+		)
+		.join("");
+	return `<dl class="stat-tiles">${tiles}</dl>${games}<h3>Достижения <span>${earned} из ${stats.achievements.length}</span></h3><ul class="achievements">${badges}</ul>`;
 }

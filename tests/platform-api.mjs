@@ -204,10 +204,15 @@ test("directory only displays fresh explicit desktop publication and excludes pr
 	assert.deepEqual((await app.api("lobbies")).body.lobbies, [
 		{ code: row.code, gameId: row.gameId, port: row.port, title: "Счётчик" },
 	]);
+	// Lotomal ships inside the Host, so its local lobby is listed like any available game.
+	await writeFile(file, JSON.stringify({ ...row, gameId: "lotomal" }));
+	assert.deepEqual((await app.api("lobbies")).body.lobbies, [
+		{ code: row.code, gameId: "lotomal", port: row.port, title: "Lotomal" },
+	]);
 	for (const change of [
 		{ expiresAt: Date.now() - 1 },
 		{ expiresAt: Date.now() + 3600000 },
-		{ gameId: "lotomal" },
+		{ gameId: "wheel-show" },
 		{ code: "not-valid" },
 		{ port: 0 },
 	]) {

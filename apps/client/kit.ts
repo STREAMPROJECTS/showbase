@@ -27,7 +27,6 @@ export interface Runtime {
 	platformReady?: boolean;
 	guestOpen?: boolean;
 	listed?: boolean;
-	recover?: boolean;
 	hasRoomPassword?: boolean;
 	mode?: string;
 	code?: string | null;

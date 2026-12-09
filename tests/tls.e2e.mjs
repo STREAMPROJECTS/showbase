@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import { cp, mkdir, mkdtemp, rm, readFile, writeFile, readdir } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { createServer as https } from "node:https";
@@ -24,7 +24,7 @@ function openssl() {
 	}).split(/\r?\n/)[0];
 	return resolve(dirname(git), "../usr/bin/openssl.exe");
 }
-test("static HTTPS origin + dedicated WSS relay recover the game played on local owner and overlay", {
+test("static HTTPS origin + dedicated WSS relay serve the room page and the original Lotomal pages", {
 	timeout: 60000,
 }, async (t) => {
 	const sitePort = await freePort(),
@@ -114,7 +114,8 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 			.writeHead(200, { "Content-Type": asset[1] })
 			.end(
 				await readFile(
-					join(siteDir, url === "/" ? "index.html" : url.slice(1)),
+					// Static hosting serves a directory URL from its index.html, as Vercel does.
+					join(siteDir, url.endsWith("/") ? url.slice(1) + "index.html" : url.slice(1)),
 				),
 			);
 	});
@@ -227,16 +228,21 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 		),
 	);
 	assert.equal((await relay.stats()).rooms, 1);
-	// Exercise the ordinary static storefront build and authenticated play invitation.
-	assert.deepEqual(await readdir(join(siteDir,"games","lotomal")),["ui.js"]);
+	// The original Lotomal pages come from the static HTTPS site and reach the organizer's Host through WSS.
+	assert.ok((await readdir(join(siteDir,"lotomal"))).includes("overlay.html"));
+	const lotomalPage = await readFile(join(siteDir,"lotomal","index.html"),"utf8");
+	assert.ok(lotomalPage.includes(`connect-src 'self' ${relayOrigin}`), "Lotomal pages carry their own policy on static hosting");
 	const secondDevice = await s.setup("loto");
 	const bundle = await mkdtemp(resolve("dist/field-bundle-"));
 	t.after(() => rm(bundle,{recursive:true,force:true}));
-	for (const part of ["apps/host-cli","apps/config.js","apps/desktop/deployment.js","apps/web","games/lotomal","packages"]) {
+	for (const part of ["apps/host-cli","apps/config.js","apps/desktop/deployment.js","apps/web","packages"]) {
 		const dest = join(bundle,"dist",part);
 		await mkdir(dirname(dest),{recursive:true});
 		await cp(resolve("dist",part),dest,{recursive:true});
 	}
+	// Installed Hosts carry the module in dist/games/lotomal; the bundle check takes the same path.
+	for (const name of ["showbase.mjs","state.mjs","rules"])
+		await cp(resolve("games/lotomal-original",name),join(bundle,"dist/games/lotomal",name),{recursive:true});
 	const policy = desktopDeployment(["--lotomal-field",origin,relayOrigin]);
 	await writeFile(join(bundle,"deployment.json"),JSON.stringify(policy));
 	Object.assign(secondDevice.env,{
@@ -244,50 +250,53 @@ test("static HTTPS origin + dedicated WSS relay recover the game played on local
 		SHOWBASE_TRANSPORT:"protected", SHOWBASE_ACCEPT_IP_EXPOSURE:"", SHOWBASE_ALLOW_GUEST_CODES:"no", SHOWBASE_PUBLIC_LISTING:"no",
 	});
 	const entry = join(bundle,"dist/apps/host-cli/main.js");
+	// A closed field build still refuses any loosened room policy.
 	for (const override of [{SHOWBASE_ALLOW_GUEST_CODES:"yes"}, {SHOWBASE_PUBLIC_LISTING:"yes"}, {SHOWBASE_TRANSPORT:"prefer-direct",SHOWBASE_ACCEPT_IP_EXPOSURE:"yes"}]) {
 		assert.notEqual(await s.run(entry,{...secondDevice.env,...override}).done,0);
 	}
 	await writeFile(join(bundle,"deployment.json"), JSON.stringify(desktopDeployment([])));
 	assert.notEqual(await s.run(entry,secondDevice.env).done,0);
-	await writeFile(join(bundle,"deployment.json"),JSON.stringify(policy));
+	Object.assign(secondDevice.env,{SHOWBASE_LOTOMAL_FIELD:"0", SHOWBASE_ALLOW_GUEST_CODES:"yes"});
 	const secondHost=await s.host(secondDevice,entry);
-	assert.ok(!secondHost.links.owner && !secondHost.links.overlay);
-	assert.ok(secondHost.links.local_owner && secondHost.links.local_overlay);
 	await secondHost.ready("room_online");
 	const invite=new URL(secondHost.links.player);
-	assert.equal(invite.pathname,"/play.html");
-	assert.ok(invite.hash && !invite.search.includes(invite.hash.slice(1)));
-	const noInvite = await s.wire("/room", {ca:options.cert});
-	noInvite.send({v:1,type:"join",room:secondHost.code,role:"player",name:"Guest",proof:randomBytes(32).toString("hex"),resume:false});
-	const challenge = (await noInvite.next()).m;
-	assert.equal(challenge.type,"grant");
-	noInvite.send(challenge);
-	assert.equal((await noInvite.next()).m.code,"FORBIDDEN");
-	const lottoPlayer=await open(secondHost.links.player,"player");
-	assert.equal(new URL(lottoPlayer.page.url()).hash,"");
-	await lottoPlayer.page.locator("#game h1").getByText("Lotomal").waitFor();
-	const lottoOwner=await open(secondHost.links.local_owner,"owner");
-	const viewer=await open(secondHost.links.spectator,"spectator");
-	await lottoOwner.page.getByRole("button",{name:"Начать раунд",exact:true}).click();
-	const card=lottoPlayer.page.getByRole("table",{name:"Ваша карточка Lotomal"});
-	const number=await card.getByRole("button").first().innerText();
-	await lottoOwner.page.getByRole("spinbutton",{name:"Номер бочонка из мешка"}).fill(number);
-	await lottoOwner.page.getByRole("button",{name:"Объявить номер"}).click();
-	await card.getByRole("button",{name:number,exact:true}).click();
-	await card.locator('[aria-pressed="true"]').waitFor();
-	await lottoPlayer.page.reload();
-	await card.locator('[aria-pressed="true"]').waitFor();
-	await viewer.page.getByText("player · 1/15",{exact:true}).waitFor();
-	assert.equal(await viewer.page.getByRole("table").count(),0);
+	assert.equal(invite.origin,origin);
+	assert.equal(invite.pathname,"/lotomal/");
+	assert.equal(invite.hash,"");
+	// Original pages have no name form: the shim joins on load.
+	async function visit(url) {
+		const ctx = await browser.newContext(), page = await ctx.newPage(), wsUrls = [];
+		page.on("websocket", (ws) => wsUrls.push(ws.url()));
+		await page.goto(url);
+		return { page, wsUrls };
+	}
+	const lottoOwner=await visit(secondHost.links.local_owner);
+	await lottoOwner.page.getByRole("button",{name:"Начать игру"}).waitFor();
+	const lottoPlayer=await visit(secondHost.links.player);
+	// The site has profile statistics, so a signed-out player is offered Twitch or a guest seat.
+	const twitch=lottoPlayer.page.getByRole("link",{name:"Войти через Twitch"});
+	assert.equal(await twitch.getAttribute("href"),`/api/twitch/start?returnTo=${encodeURIComponent("/lotomal/?room="+secondHost.code)}`);
+	await lottoPlayer.page.getByRole("button",{name:"Играть как гость"}).click();
+	await lottoPlayer.page.getByText("Ждём начала игры").waitFor();
 	assert.equal(lottoPlayer.wsUrls[0],relayOrigin+"/room");
+	const operator=await visit(secondHost.links.admin);
+	await operator.page.waitForURL(/lobbyId=lobby-/);
+	const fieldOverlay=await visit(secondHost.links.local_overlay);
+	await fieldOverlay.page.waitForURL(/lobbyId=lobby-/);
+	await lottoOwner.page.getByRole("button",{name:"Начать игру"}).click();
+	await lottoPlayer.page.getByText("Мой билет").waitFor();
+	const [number]=await lottoPlayer.page.locator(".cell[data-number]").evaluateAll(cells=>cells.map(c=>Number(c.dataset.number)));
+	await operator.page.getByRole("button",{name:String(number),exact:true}).click();
+	await lottoPlayer.page.locator(`.cell[data-number="${number}"]`).click();
+	await lottoPlayer.page.getByText("1 / 15").first().waitFor();
+	// A reload resumes the same seat and card with the mark kept by Host.
+	await lottoPlayer.page.reload();
+	await lottoPlayer.page.locator(`.cell[data-number="${number}"].marked, .cell[data-number="${number}"][aria-pressed="true"]`).waitFor();
+	await fieldOverlay.page.getByText(String(number),{exact:true}).first().waitFor();
 	assert.equal((await relay.stats()).rooms, 2);
-	const fieldOverlay = await open(secondHost.links.local_overlay,"overlay");
+	// Without the relay the organizer keeps the local screen and the OBS scene.
 	await relay.stop();
-	await lottoPlayer.page.getByText("Связь прервана. Восстанавливаем подключение…", {exact:true}).waitFor();
-	await lottoOwner.page.getByRole("button",{name:"Отменить выбранный номер"}).click();
-	await fieldOverlay.page.getByText("Бочонки ещё не объявлены",{exact:true}).waitFor();
+	await lottoOwner.page.getByRole("button",{name:/Ведущий|Оверлей/}).first().waitFor();
 	relay = await s.relay();
-	await lottoPlayer.page.waitForFunction(() => document.querySelector("#status").textContent === "На связи" &&
-		document.querySelector("table") && !document.querySelector('table [aria-pressed="true"]'));
-	await viewer.page.getByText("player · 0/15",{exact:true}).waitFor();
+	await lottoPlayer.page.getByText("Мой билет").waitFor();
 });

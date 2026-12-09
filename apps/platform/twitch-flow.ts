@@ -10,9 +10,14 @@ import { PlatformError } from "./contracts.js";
 export const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const port = z.number().int().min(1024).max(65535);
 const desktop = z.object({ state: nonce, challenge: nonce, port });
+// A site route, or exactly the player page of one room on this site.
+const siteRoute = /^#[a-z0-9./-]{1,80}$/i;
+export const gameRoute = /^\/lotomal\/\?room=[A-F0-9]{8}$/;
 const attempt = z.object({
 	exp: z.number(),
-	route: z.string().regex(/^#[a-z0-9./-]{1,80}$/i),
+	route: z
+		.string()
+		.refine((route) => siteRoute.test(route) || gameRoute.test(route)),
 	verifier: nonce,
 	desktop: desktop.optional(),
 	owner: z.uuid().optional(),
@@ -92,7 +97,10 @@ export class TwitchFlow {
 		const data = {
 			verifier: randomBytes(32).toString("base64url"),
 			exp: Date.now() + 300000,
-			route: /^#[a-z0-9./-]{1,80}$/i.test(requested) ? requested : "#home",
+			route:
+				siteRoute.test(requested) || gameRoute.test(requested)
+					? requested
+					: "#home",
 			...(device?.success ? { desktop: device.data } : {}),
 			...(owner ? { owner } : {}),
 		};

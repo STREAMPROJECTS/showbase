@@ -20,6 +20,10 @@ const groups = new Map([
 	["GET /api/social", "read"],
 	["POST /api/friends", "account"],
 	["POST /api/squads", "account"],
+	["GET /api/profile-stats", "read"],
+	["POST /api/play-ticket", "join"],
+	// Sent by the organizer's client like its Host heartbeat.
+	["POST /api/results", "presence"],
 	["POST /api/host-presence", "presence"],
 	["POST /api/discovery", "device"],
 	["POST /api/resolve", "join"],

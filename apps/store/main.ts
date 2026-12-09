@@ -18,8 +18,12 @@ import {
 	lobbyRegion,
 	missing,
 	navigationLinks,
+	profileStats,
+	statsFailed,
+	statsSection,
 	statusNames,
 	type Game,
+	type ProfileStats,
 	type Session,
 	type Lobby,
 } from "./view.js";
@@ -382,6 +386,47 @@ async function loadDevices(id: number) {
 				'Не удалось получить устройства. <button class="textlink" data-device-retry>Повторить</button>';
 	}
 }
+const count = (v: unknown) =>
+	typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const rank = (v: unknown) => v === null || (count(v) && Number(v) >= 1);
+const isoDate = (v: unknown) =>
+	typeof v === "string" && !Number.isNaN(Date.parse(v));
+function statsData(v: unknown): v is ProfileStats {
+	const totals = (t: unknown) =>
+		record(t) && count(t.games) && count(t.wins) && count(t.seconds) && rank(t.bestRank);
+	return (
+		record(v) &&
+		totals(v.total) &&
+		Array.isArray(v.games) &&
+		v.games.every(
+			(g) => record(g) && totals(g) && strings(g, ["gameId", "title"]) && isoDate(g.lastPlayed),
+		) &&
+		Array.isArray(v.achievements) &&
+		v.achievements.every(
+			(a) =>
+				record(a) &&
+				strings(a, ["id", "title", "description"]) &&
+				typeof a.earned === "boolean" &&
+				(a.earnedAt === null || isoDate(a.earnedAt)),
+		)
+	);
+}
+async function loadStats(id: number) {
+	const target = byId("profile-stats");
+	try {
+		const stats = await request(statsData, "profile-stats");
+		if (id !== epoch || !target.isConnected) return;
+		target.innerHTML = profileStats(stats);
+	} catch (error) {
+		if (id !== epoch || !target.isConnected) return;
+		// The server explains an expired session, a limit, an outage or a pending update.
+		target.innerHTML = statsFailed(
+			error instanceof ApiError && [401, 429, 503].includes(error.status)
+				? error.message
+				: "Не удалось загрузить статистику.",
+		);
+	}
+}
 let streamTimer: number | undefined;
 let streamRequestId = 0;
 let lastStreamMarkup = "";
@@ -541,7 +586,9 @@ function render() {
 					) +
 					'</p></div></div><form id="profile-form" class="fields"><label>Отображаемое имя<input name="name" required maxlength="40" value="' +
 					html(session.user.name) +
-					'"></label><button class="button secondary">Сохранить имя</button><p class="field-message" role="status"></p></form><section class="privacy"><h2>Twitch и приватность</h2>' +
+					'"></label><button class="button secondary">Сохранить имя</button><p class="field-message" role="status"></p></form>' +
+					statsSection() +
+					'<section class="privacy"><h2>Twitch и приватность</h2>' +
 					(twitchAvailable && session.user.twitchLinked
 						? `<form id="discovery-form" class="fields"><label class="toggle"><input type="checkbox" name="enabled" ${session.user.discoveryEnabled ? "checked" : ""}>Показывать мой эфир</label><small>Показ в каталоге возможен, пока ваш Host активен и на Twitch идёт эфир.</small><button class="button secondary">Сохранить приватность</button><p class="field-message" role="status"></p></form>`
 						: twitchAvailable
@@ -585,6 +632,7 @@ function render() {
 	document.title = `${main.querySelector("h1")?.textContent ?? "Игровая площадка"} · Showbase`;
 	const gameId = path.startsWith("game/") ? path.slice(5) : undefined;
 	if (byId("device-list")) void loadDevices(id);
+	if (byId("profile-stats")) void loadStats(id);
 	if (byId("live-list")) void loadLobbies(id, gameId);
 	if (byId("streams-list")) void loadStreams(id, gameId);
 	if (authMessage && path !== "login") {
@@ -645,6 +693,11 @@ main.addEventListener("click", (e) => {
 	if (!b) return;
 	if (b.hasAttribute("data-device-retry")) {
 		void loadDevices(epoch);
+		return;
+	}
+	if (b.hasAttribute("data-stats-retry")) {
+		b.disabled = true;
+		void loadStats(epoch);
 		return;
 	}
 	if (b.dataset.revokeDevice) {

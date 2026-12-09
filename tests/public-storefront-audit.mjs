@@ -39,7 +39,7 @@ try {
 	]) {
 		await open(route, title);
 		if (route === "catalog") {
-			await page.getByText("Локально в Host", { exact: true }).first().waitFor();
+			await page.getByText("Доступно", { exact: true }).first().waitFor();
 			await page.getByText("Скоро", { exact: true }).first().waitFor();
 		}
 		if (route === "home" || route === "catalog") await capture(route);

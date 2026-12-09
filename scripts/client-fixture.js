@@ -4,7 +4,7 @@
 	const scene = new URLSearchParams(location.search).get("scene") || "idle";
 	const now = Date.now();
 	const catalog = [
-		{ id: "lotomal", title: "Lotomal", tagline: "Числа, карточки и живой ведущий.", description: "Настольное лото с живым ведущим. Установите модуль в Showbase Host, чтобы проводить локальные раунды с карточками, ручным вводом чисел и экраном для OBS.", status: "development", category: "Лото", version: "0.1.2", developer: "Showbase", players: "Игроки и зрители", free: false },
+		{ id: "lotomal", title: "Lotomal", tagline: "Числа, карточки и живой ведущий.", description: "Настольное лото с живым ведущим. Комната запускается в Showbase на компьютере ведущего, игроки входят по одной ссылке с телефона.", status: "available", category: "Лото", version: "0.2.0", developer: "Showbase", players: "Игроки и зрители", free: false },
 		{ id: "wheel-show", title: "Поле чудес", tagline: "Три игрока, слово и барабан.", description: "Будущий формат шоу со словами.", status: "soon", category: "Слова", version: "", developer: "Showbase", players: "3 игрока", free: false },
 	];
 	const running = scene === "running";
@@ -13,10 +13,10 @@
 		host: { version: "0.5.0", build: "fixture · design review", preview: false, lab: false, site: "https://showbase-swart.vercel.app" },
 		runtime: {
 			installed: scene !== "fresh", running, online: running, localReady: running, publicPilot: running, platformReady: true,
-			guestOpen: true, listed: false, recover: scene === "idle", hasRoomPassword: false, mode: "protected", code: running ? "7F3A91C2" : null,
+			guestOpen: true, listed: false, hasRoomPassword: false, mode: "protected", code: running ? "7F3A91C2" : null,
 			data: "C:\\Users\\Organizer\\AppData\\Local\\Showbase\\Alpha\\ShowbaseData", catalog,
 			games: [{ id: "lotomal", title: "Lotomal" }, { id: "showbase.test-game", title: "Счётчик" }],
-			gameId: "lotomal", gameTitle: "Lotomal", summary: "Локальная комната. Ведущий объявляет бочонки, игроки отмечают свои карточки.", category: "Лото", version: "0.1.2",
+			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.2.0",
 			participants: running ? [{ id: "p1", name: "Арина", role: "player" }, { id: "p2", name: "Max_Play", role: "player" }, { id: "p3", name: "Тимур", role: "player" }, { id: "p4", name: "nightowl", role: "spectator" }] : [],
 			pairingId: "",
 		},
@@ -46,6 +46,19 @@
 		squadInvites: [{ squadId: "s9", name: "Ночные стримеры", from: { id: "f4", name: "nightowl" }, at: now - 300000 }],
 		limits: { friends: 200, squadMembers: 8 },
 	};
+	const day = 86400000;
+	const stats = {
+		total: { games: 23, wins: 4, seconds: 11520, bestRank: 1 },
+		games: [{ gameId: "lotomal", title: "Lotomal", games: 23, wins: 4, seconds: 11520, bestRank: 1, lastPlayed: new Date(now - day).toISOString() }],
+		achievements: [
+			{ id: "first-game", title: "Первая игра", description: "Сыграть первый раунд", earned: true, earnedAt: new Date(now - 20 * day).toISOString() },
+			{ id: "first-win", title: "Первая победа", description: "Выиграть раунд", earned: true, earnedAt: new Date(now - 18 * day).toISOString() },
+			{ id: "podium", title: "Пьедестал", description: "Занять место с 1-го по 3-е", earned: true, earnedAt: new Date(now - 18 * day).toISOString() },
+			{ id: "regular", title: "Завсегдатай", description: "Сыграть 10 раундов", earned: true, earnedAt: new Date(now - 6 * day).toISOString() },
+			{ id: "champion", title: "Чемпион", description: "Выиграть 10 раундов", earned: false, earnedAt: null },
+			{ id: "marathon", title: "Марафонец", description: "Провести в играх 1 час", earned: true, earnedAt: new Date(now - 3 * day).toISOString() },
+		],
+	};
 	const listeners = [];
 	const push = () => {
 		for (const l of listeners) l({ data: { push: "state", data: structuredClone(model) } });
@@ -58,6 +71,7 @@
 		addEventListener: (_type, listener) => listeners.push(listener),
 		postMessage({ id, op, args }) {
 			if (op === "hello") return reply(id, structuredClone(model));
+			if (op === "platform" && args.path === "/api/profile-stats") return reply(id, signedIn ? { status: 200, body: stats } : { status: 401, body: {} });
 			if (op === "platform") return reply(id, signedIn ? { status: scene === "nosocial" ? 503 : 200, body: scene === "nosocial" ? { error: "Друзья и сквады появятся после обновления сервера." } : social } : { status: 401, body: {} });
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);

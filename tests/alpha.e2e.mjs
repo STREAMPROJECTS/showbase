@@ -132,7 +132,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	});
 	try {
 		await cold.goto(origin + "/#home", { waitUntil: "commit" });
-		await cold.locator(".discovery").getByText("Локально в Host", { exact: true }).waitFor();
+		await cold.locator(".discovery").getByText("Доступно", { exact: true }).first().waitFor();
 		assert.ok(await cold.locator("#navigation a").count() > 0);
 		assert.equal(await cold.locator(".game-ticket img").count(), 2);
 		const input = cold.getByLabel("Код лобби", { exact: true });
@@ -172,7 +172,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		.waitFor();
 	await page("catalog", "Каталог игр", "web-catalog");
 	const lotomalCard = p.locator("article").filter({ has: p.locator('a[href="#game/lotomal"]') });
-	await lotomalCard.getByText("Локально в Host").waitFor();
+	await lotomalCard.getByText("Доступно").waitFor();
 	assert.equal(await lotomalCard.getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
 	await lotomalCard.locator(".game-card").click();
 	await p.getByText(/Чтобы провести игру, скачайте/).waitFor();

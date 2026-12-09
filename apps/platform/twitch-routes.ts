@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type Context, PlatformError } from "./contracts.js";
 import type { SupabasePlatform } from "./supabase.js";
 import { twitchRevocation } from "./twitch-revocation.js";
-import { exchangeInput, TwitchFlow } from "./twitch-flow.js";
+import { exchangeInput, gameRoute, TwitchFlow } from "./twitch-flow.js";
 import { TwitchDirectory, unavailable } from "./twitch-streams.js";
 
 type Cookies = { read: () => string; write: (value: string) => void };
@@ -201,6 +201,18 @@ export class TwitchRoutes {
 		if (path === "/api/twitch/callback" && req.method === "GET") {
 			cookies.write("");
 			let route = "#home";
+			// A game page gets its outcome as a fragment and keeps its own query.
+			const back = (outcome?: "cancelled" | "failed") =>
+				redirect(
+					gameRoute.test(route)
+						? route +
+								(outcome === "failed"
+									? "#twitch-error"
+									: outcome
+										? "#twitch-cancelled"
+										: "")
+						: (outcome ? `/?twitch=${outcome}` : "/") + route,
+				);
 			try {
 				const data = flow.read(cookies.read());
 				route = data.route;
@@ -208,15 +220,15 @@ export class TwitchRoutes {
 					url.searchParams.get("error") === "access_denied" ||
 					url.searchParams.get("error_code") === "user_cancelled"
 				)
-					return redirect("/?twitch=cancelled" + route);
+					return back("cancelled");
 				if (url.searchParams.has("error")) throw Error();
 				const code = z.uuid().parse(url.searchParams.get("code"));
 				if (data.desktop)
 					return redirect(flow.callbackToHost(data.desktop, code));
 				await store.exchangeTwitch(code, data.verifier, ctx, data.owner);
-				return redirect("/" + route);
+				return back();
 			} catch {
-				return redirect("/?twitch=failed" + route);
+				return back("failed");
 			}
 		}
 		if (path === "/api/twitch/exchange" && req.method === "POST") {

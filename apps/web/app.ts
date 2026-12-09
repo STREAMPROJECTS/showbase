@@ -61,7 +61,6 @@ let last: Snapshot | undefined;
 let reconnects = 0;
 let fallback = false;
 let rtc: BrowserChannel | undefined;
-let localProfile: string | undefined;
 let closeTransport: (() => void) | undefined;
 function diagnostics(rtt?: number) {
 	el("transport").textContent = [
@@ -94,6 +93,20 @@ function chip(className: string, value: string, hint?: string) {
 	span.append(value);
 	return span;
 }
+function lotomalPage(role: string) {
+	switch (role) {
+		case "player":
+			return "/lotomal/";
+		case "owner":
+			return "/lotomal/?role=owner";
+		case "admin":
+			return "/lotomal/admin.html?role=admin";
+		case "overlay":
+			return "/lotomal/overlay.html?role=overlay";
+		default:
+			return "";
+	}
+}
 function draw() {
 	if (!last) return;
 	const roleLabel = ru.roles[last.role];
@@ -105,6 +118,11 @@ function draw() {
 	);
 	document.body.dataset.game = last.game;
 	el("revision").textContent = `${ru.revision} ${last.revision}`;
+	if (last.game === "lotomal") {
+		el("game").replaceChildren();
+		report("Зрители Лотомали смотрят игру на стриме ведущего. Чтобы играть, войдите как игрок.");
+		return;
+	}
 	const render = views.get(`${last.game}@${last.gameVersion}`);
 	if (!render) {
 		el("game").replaceChildren();
@@ -203,7 +221,6 @@ function connect() {
 				name: saved.name,
 				proof: saved.proof,
 				resume: saved.joined,
-				...(localProfile && !saved.joined ? { localProfile } : {}),
 				delta: true,
 				rtc: true,
 				...(fallback ? { fallback: true } : {}),
@@ -321,6 +338,18 @@ function connect() {
 		)
 			return;
 		if (last && m.revision < last.revision) return;
+		// Games with their own pages (Lotomal) continue there with the same seat and proof.
+		const page = m.game === "lotomal" ? lotomalPage(m.role) : "";
+		if (page) {
+			saved.joined = true;
+			delete saved.invite;
+			sessionStorage.removeItem(invitationKey);
+			save();
+			finished = true;
+			ws.close(1000);
+			location.replace(`${page}${page.includes("?") ? "&" : "?"}room=${room}`);
+			return;
+		}
 		last = m;
 		online = true;
 		attempt = 0;
@@ -372,21 +401,6 @@ function connect() {
 		);
 	}
 }
-const profileScope =
-	location.hostname === "127.0.0.1" &&
-	document
-		.querySelector('meta[name="showbase-profile-scope"]')
-		?.getAttribute("content");
-const profileKey = profileScope ? "showbase/profile/" + profileScope : "";
-const rememberProfile = el<HTMLInputElement>("rememberProfile");
-if (profileKey && !privileged) {
-	const refresh = () => {
-		el("rememberLabel").hidden = role.value !== "player";
-	};
-	refresh();
-	role.addEventListener("change", refresh);
-	rememberProfile.checked = Boolean(localStorage.getItem(profileKey));
-}
 const passwordField = el<HTMLInputElement>("guestPassword");
 const allowPassword =
 	!privileged &&
@@ -410,17 +424,6 @@ async function begin() {
 					n.toString(16).padStart(2, "0"),
 				).join(""),
 			};
-	localProfile = undefined;
-	if (profileKey && as === "player") {
-		if (rememberProfile.checked) {
-			localProfile =
-				localStorage.getItem(profileKey) ||
-				Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
-					n.toString(16).padStart(2, "0"),
-				).join("");
-			localStorage.setItem(profileKey, localProfile);
-		} else localStorage.removeItem(profileKey);
-	}
 	if (!saved.joined && allowPassword && passwordField.value) {
 		const password = passwordField.value;
 		passwordField.value = "";

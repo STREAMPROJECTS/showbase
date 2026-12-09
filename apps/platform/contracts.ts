@@ -166,6 +166,104 @@ export function socialError(key: SocialFailure) {
 	const [status, message] = socialFailures[key];
 	return new PlatformError(status, message);
 }
+// Player statistics (ADR 0026). stats.sql repeats these numbers.
+export const statsLimits = {
+	// A ticket is reused while younger than this, so every handed-out ticket
+	// stays valid for at least twelve more hours.
+	ticketReuseMs: 12 * 3600000,
+	ticketTtlMs: 24 * 3600000,
+	ticketsPerUser: 100,
+	playersPerRequest: 80,
+	maxSeconds: 14400,
+	// Per organizer within the last hour.
+	roundsPerHour: 240,
+	playersPerHour: 30000,
+	// Rounds older than every ticket that could still count are pruned.
+	retentionMs: 25 * 3600000,
+} as const;
+const roomCode = z.string().regex(/^[A-F0-9]{8}$/);
+const playedSeconds = z.number().int().min(0).max(statsLimits.maxSeconds);
+export const playTicketInput = z.strictObject({ room: roomCode });
+export const roundResults = z.strictObject({
+	room: roomCode,
+	device: z.string().regex(/^[a-f0-9]{64}$/),
+	gameId: acquisition.shape.gameId,
+	round: z
+		.string()
+		.min(1)
+		.max(120)
+		.regex(/^[^\p{Cc}]+$/u),
+	seconds: playedSeconds,
+	// Game modules may add fields to a player entry; only these four are read.
+	players: z
+		.array(
+			z.object({
+				ticket: z.uuid().transform((id) => id.toLowerCase()),
+				won: z.boolean(),
+				rank: z
+					.number()
+					.int()
+					.min(1)
+					.max(1000)
+					.nullish()
+					.transform((rank) => rank ?? null),
+				seconds: playedSeconds,
+			}),
+		)
+		.min(1)
+		.max(statsLimits.playersPerRequest),
+});
+export type RoundResults = z.infer<typeof roundResults>;
+export interface PlayTicket {
+	ticket: string;
+	name: string;
+	avatar: string | null;
+}
+export interface StatsTotals {
+	games: number;
+	wins: number;
+	seconds: number;
+	bestRank: number | null;
+}
+export interface GameStats extends StatsTotals {
+	gameId: string;
+	title: string;
+	lastPlayed: string;
+}
+export interface AchievementView {
+	id: string;
+	title: string;
+	description: string;
+	earned: boolean;
+	earnedAt: string | null;
+}
+export interface ProfileStats {
+	total: StatsTotals;
+	games: GameStats[];
+	achievements: AchievementView[];
+}
+// The SQL functions in stats.sql raise exactly these keys as messages.
+const statsFailures = {
+	invalid: [400, "Проверьте результаты раунда."],
+	ticket_limit: [
+		429,
+		"Слишком много комнат за сутки. Повторите вход в комнату позже.",
+	],
+	device: [403, "Это устройство не подтверждено для этой комнаты."],
+	game: [404, "Игра не найдена в каталоге."],
+	round_mismatch: [409, "Этот раунд уже записан для другой игры."],
+	organizer_limit: [
+		429,
+		"Слишком много результатов за час. Повторите отправку позже.",
+	],
+} as const satisfies Record<string, readonly [number, string]>;
+export type StatsFailure = keyof typeof statsFailures;
+export const isStatsFailure = (key: unknown): key is StatsFailure =>
+	typeof key === "string" && Object.hasOwn(statsFailures, key);
+export function statsError(key: StatsFailure) {
+	const [status, message] = statsFailures[key];
+	return new PlatformError(status, message);
+}
 export interface PlatformStore {
 	games(): Promise<Listing[]>;
 	lobbies(): Promise<Lobby[]>;
@@ -176,5 +274,11 @@ export interface PlatformStore {
 	social(ctx: Context): Promise<SocialSnapshot>;
 	friends(args: FriendAction, ctx: Context): Promise<SocialSnapshot>;
 	squads(args: SquadAction, ctx: Context): Promise<SocialSnapshot>;
+	issueTicket(room: string, ctx: Context): Promise<PlayTicket>;
+	recordResults(
+		args: RoundResults,
+		ctx: Context,
+	): Promise<{ recorded: number }>;
+	profileStats(ctx: Context): Promise<ProfileStats>;
 	close(): void;
 }

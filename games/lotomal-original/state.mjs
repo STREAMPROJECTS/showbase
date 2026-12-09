@@ -234,10 +234,10 @@ export function originalState(file) {
 		},
 		lobby,
 		action,
-		admitPlayer(role) {
+		admitPlayer(role, nickname = "Игрок " + role.slice(6)) {
 			if (!ids[role]) {
 				ids[role] = randomUUID();
-				store.claimUser(ids[role], "Игрок " + role.slice(6));
+				store.claimUser(ids[role], nickname);
 				try {
 					persist();
 				} catch (error) {
@@ -263,6 +263,19 @@ export function originalState(file) {
 					restore(get.get());
 					throw error;
 				}
+			}
+		},
+		// A platform account names its own seat; the change is saved before the reply.
+		profile(id, nickname, avatar) {
+			const user = store.getUser(id);
+			if (!user || (user.nickname === nickname && user.avatar === avatar)) return;
+			const before = { nickname: user.nickname, avatar: user.avatar, avatar_etag: user.avatar_etag };
+			store.syncTwitchProfile(id, { nickname, avatar });
+			try {
+				persist();
+			} catch (error) {
+				Object.assign(user, before);
+				throw error;
 			}
 		},
 		get theme() {

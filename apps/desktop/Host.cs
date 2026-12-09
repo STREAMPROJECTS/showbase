@@ -2263,7 +2263,11 @@ namespace Showbase
                         RestoreOnce();
                     if (tab != "account" || accountId.Length != 0)
                         Render();
+                    AutoDevice();
                 }
+
+                if (type == "round")
+                    ReportRound(message);
 
                 if (type == "presence")
                     presenceHandled++;

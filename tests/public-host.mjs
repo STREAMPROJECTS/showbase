@@ -112,12 +112,9 @@ try {
 		(await other.api("device", { ...registration, revoke: true })).status,
 		400,
 	);
-	const recent = JSON.parse(
-		await readFile(join(state.data, "recent-room.json"), "utf8"),
-	);
 	const links = JSON.parse(
 		await readFile(
-			join(state.data, "rooms", recent.id, "invites.json"),
+			join(state.data, "rooms", state.room, "invites.json"),
 			"utf8",
 		),
 	);

@@ -208,6 +208,25 @@ h3.pixel-title { font-size:22px }
 .facts dt { font:780 11px var(--ui); letter-spacing:.12em; text-transform:uppercase; opacity:.7 }
 .facts dd { font-weight:760 }
 .facts.inline { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:4px }
+/* Profile statistics */
+.card-head h2 .icon { margin-right:8px; vertical-align:-3px; color:var(--yellow) }
+.stat-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px }
+.stat-tile { display:grid; gap:2px; padding:14px; border-radius:16px; background:var(--surface-2); border:1.5px solid var(--line-soft) }
+.stat-tile .icon { color:var(--lime); margin-bottom:6px }
+.stat-tile b { font:880 22px var(--display); font-stretch:106%; color:#fff }
+.stat-tile small { color:var(--muted); font-size:12px }
+.stat-games { display:grid; gap:8px; margin-top:16px }
+.stat-games li { display:grid; gap:2px; padding:10px 0; border-top:1.5px solid var(--line-soft) }
+.stat-games span { color:var(--secondary); font-size:13px }
+.stat-games small { color:var(--muted); font-size:12px }
+.achievements { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.achievement { display:flex; gap:12px; align-items:center; padding:12px; border-radius:16px; background:var(--surface-2); border:1.5px solid var(--line-soft); opacity:.55 }
+.achievement.earned { opacity:1; border-color:var(--yellow) }
+.ach-mark { display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:50%; background:var(--surface-3); color:var(--muted) }
+.achievement.earned .ach-mark { background:var(--yellow); color:var(--ink) }
+.achievement b { display:block; color:#fff }
+.achievement small { color:var(--muted); font-size:12px }
+@media (max-width:1100px) { .stat-tiles { grid-template-columns:repeat(2,minmax(0,1fr)) } .achievements { grid-template-columns:1fr } }
 
 /* ---------- Library rail ---------- */
 .rail-head { display:flex; align-items:center; gap:10px; padding:2px 6px }

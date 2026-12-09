@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { once } from "node:events";
-import { readFile, mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
@@ -14,7 +14,13 @@ const oldBuild = resolve(previousPath);
 const newBuild = resolve(candidatePath);
 const profile = await mkdtemp(resolve("dist", "rollback-profile-"));
 const execute = promisify(execFile);
-let roomId;
+// Lobbies are never resumed; each runtime starts its own room on the same profile and storage.
+async function newestRoom() {
+	const rooms = join(profile, "data", "rooms");
+	const dirs = await Promise.all((await readdir(rooms)).map(async (name) => ({ name, time: (await stat(join(rooms, name))).mtimeMs })));
+	return join(rooms, dirs.sort((a, b) => b.time - a.time)[0].name);
+}
+const seen = new Set();
 for (const [iteration, install] of [oldBuild, newBuild, oldBuild].entries()) {
 	const runtime = join(install, "runtime");
 	const supervisor = spawn(join(runtime, "node.exe"), ["supervisor.mjs"], {
@@ -60,15 +66,11 @@ for (const [iteration, install] of [oldBuild, newBuild, oldBuild].entries()) {
 	}
 	try {
 		await command("install");
-		await command(iteration === 0 ? "start" : "recover");
-		const journal = JSON.parse(
-			await readFile(join(profile, "data", "recent-room.json"), "utf8"),
-		);
-		if (iteration === 0) roomId = journal.id;
-		assert.equal(journal.id, roomId);
-		const room = join(profile, "data", "rooms", roomId);
+		await command("start");
+		const room = await newestRoom();
+		assert.ok(!seen.has(room), `iteration ${iteration} reused a previous room`);
+		seen.add(room);
 		const args = ["scripts/desktop-game-test.mjs", room];
-		if (iteration !== 0) args.push("--check-restore");
 		const result = await execute(process.execPath, args, {
 			windowsHide: true,
 			timeout: 55000,
@@ -91,5 +93,5 @@ for (const [iteration, install] of [oldBuild, newBuild, oldBuild].entries()) {
 	}
 }
 console.log(
-	"PASS previous → candidate → previous installed runtimes recovered the same room and score in Chrome",
+	"PASS previous → candidate → previous installed runtimes each started and played a new room in Chrome",
 );

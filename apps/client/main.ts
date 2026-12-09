@@ -1,6 +1,7 @@
 import { call, embedded, failure, onPush } from "./bridge.js";
 import { esc, icon, type Model } from "./kit.js";
 import { act as socialAct, addFriend, panel, refresh, shareLobby, start } from "./social.js";
+import { loadStats } from "./stats.js";
 import { directory, gameTitle, lobbyList, type Route, railList, rail, statusbar, storeGrid, topActions, ui, view } from "./views.js";
 
 const root = document.getElementById("app") as HTMLElement;
@@ -121,7 +122,10 @@ function applyModel(next: Model) {
 	model = next;
 	if (next.notice) toast(next.notice);
 	render();
-	if (previous !== next.account.id) void refresh();
+	if (previous !== next.account.id) {
+		void refresh();
+		if (route.tab === "profile") void loadStats(next.account.id, render);
+	}
 }
 
 // ---------- Navigation ----------
@@ -147,6 +151,7 @@ function navigate(next: Route, remember = true) {
 		void call("streams").catch((error) => toast(failure(error), "error"));
 	}
 	if (route.tab === "community" && route.sub !== "streams" && model?.account.id) void refresh();
+	if (route.tab === "profile" && model?.account.id) void loadStats(model.account.id, render);
 	render();
 	regions.view.focus({ preventScroll: true });
 }
@@ -206,11 +211,21 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	},
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
-		await broker(el.dataset.cmd === "recover" ? "recover" : "start");
+		await broker("start", { value: el.dataset.where === "local" ? "local" : "public" });
 		navigate({ tab: "lobby", sub: "mine" });
 	},
+	"start-signin": async () => {
+		const signedIn = await call<boolean>("login").catch((error) => {
+			toast(failure(error), "error");
+			return false;
+		});
+		if (!signedIn) return;
+		await broker("start", { value: "public" });
+		navigate({ tab: "lobby", sub: "mine" });
+	},
+	"stats-refresh": () => loadStats(model?.account.id ?? "", render, true),
 	stop: async () => {
-		if (await confirmAction({ title: "Остановить лобби?", text: "Игроки отключатся. Игра сохранится на компьютере, лобби можно продолжить позже.", action: "Остановить", danger: true }))
+		if (await confirmAction({ title: "Остановить лобби?", text: "Игроки отключатся, лобби закроется. Результаты сыгранных раундов уже записаны в профили игроков.", action: "Остановить", danger: true }))
 			await broker("stop");
 	},
 	remove: async () => {

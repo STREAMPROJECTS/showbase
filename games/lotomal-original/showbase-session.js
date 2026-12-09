@@ -1,0 +1,404 @@
+// Showbase transport for the original Lotomal pages.
+// The pages keep calling labFetch() and labSocket(); both travel to the organizer's Host inside one
+// Showbase room connection: the relay on the site, the local screen on the organizer's computer.
+(() => {
+	const relay = "__SHOWBASE_RELAY__";
+	const local = "__SHOWBASE_LOCAL__";
+	const params = new URLSearchParams(location.search);
+	const room = (params.get("room") || "").toUpperCase();
+	const roles = { player: "Игрок", owner: "Ведущий", admin: "Оператор", overlay: "Сцена OBS" };
+	const role = Object.hasOwn(roles, params.get("role")) ? params.get("role") : "player";
+	const page = location.pathname.endsWith("admin.html")
+		? "admin"
+		: location.pathname.endsWith("overlay.html")
+			? "overlay"
+			: "game";
+	const inviteKey = `showbase/invite/${room}/${role}`;
+	const fragment = location.hash.slice(1);
+	if (/^[a-f0-9]{64}$/.test(fragment)) {
+		sessionStorage.setItem(inviteKey, fragment);
+		history.replaceState(null, "", location.pathname + location.search);
+	}
+	const key = `showbase/${room}/${role}`;
+	const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => n.toString(16).padStart(2, "0")).join("");
+	let saved;
+	try {
+		saved = JSON.parse(sessionStorage.getItem(key) || "null");
+	} catch {}
+	if (!saved || !/^[a-f0-9]{64}$/.test(saved.proof)) saved = { proof: hex(), joined: false };
+	const save = () => sessionStorage.setItem(key, JSON.stringify(saved));
+
+	// ---- connection state ----
+	let ws;
+	let online = false;
+	let ready = false;
+	let stopped = false;
+	let attempt = 0;
+	let seq = 0;
+	let probe;
+	let waiters = [];
+	const pending = new Map();
+	const channels = new Map();
+	const assembling = new Map();
+	let account;
+	let signedOut = false;
+	// Only a missing session asks the player to sign in. A busy or not yet updated site lets them play on.
+	const accountReady = (async () => {
+		if (local || role !== "player") return;
+		for (let attempt = 0; attempt < 3; attempt++) {
+			try {
+				const response = await fetch("/api/play-ticket", {
+					method: "POST",
+					credentials: "same-origin",
+					referrerPolicy: "same-origin",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ room }),
+				});
+				if (response.ok) {
+					account = await response.json();
+					return;
+				}
+				signedOut = response.status === 401;
+				if (response.status !== 429) return;
+			} catch {
+				return;
+			}
+			await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+		}
+	})();
+
+	// The relay closes a browser that sends more than 20 frames a second; stay well below it.
+	const queue = [];
+	let tokens = 12;
+	let refill;
+	function flush() {
+		while (queue.length && tokens >= 1 && ws?.readyState === WebSocket.OPEN) {
+			tokens--;
+			ws.send(queue.shift());
+		}
+		if (!refill && (queue.length || tokens < 12))
+			refill = setInterval(() => {
+				tokens = Math.min(12, tokens + 1.2);
+				flush();
+				if (!queue.length && tokens >= 12) {
+					clearInterval(refill);
+					refill = undefined;
+				}
+			}, 100);
+	}
+	function post(text) {
+		queue.push(text);
+		flush();
+	}
+	function command(payload) {
+		post(JSON.stringify({ v: 1, type: "command", room, id: crypto.randomUUID(), kind: "app", payload, expectedRevision: 0 }));
+	}
+	function whenReady(ms = 10000) {
+		if (ready) return Promise.resolve(true);
+		return new Promise((resolve) => {
+			const done = (ok) => {
+				clearTimeout(timer);
+				waiters = waiters.filter((w) => w !== done);
+				resolve(ok);
+			};
+			const timer = setTimeout(() => done(false), ms);
+			waiters.push(done);
+		});
+	}
+	function becomeReady() {
+		ready = true;
+		for (const w of waiters.slice()) w(true);
+	}
+
+	// ---- messages from the Host ----
+	function onApp(body) {
+		if (body.hello) return lobbyChanged(body.hello.lobby, true);
+		if ("lobby" in body) return lobbyChanged(body.lobby, false);
+		if (typeof body.res === "string") {
+			const request = pending.get(body.res);
+			if (request) {
+				pending.delete(body.res);
+				request(body);
+			}
+			return;
+		}
+		const socket = channels.get(body.ch);
+		if (!socket) return;
+		if (body.closed) return socket.drop();
+		socket.receive(body.m);
+	}
+	function lobbyChanged(lobby, first) {
+		const url = new URL(location.href);
+		if (page === "game") {
+			// The original page opens a lobby from its ?join= code; members simply return to it.
+			if (!lobby) return;
+			const known = sessionStorage.getItem("currentLobbyId");
+			url.searchParams.set("join", lobby.code);
+			history.replaceState(null, "", url.href);
+			// A player whose lobby was replaced by the organizer goes to the new one.
+			if (!first && role === "player" && known && known !== lobby.id) location.reload();
+			return;
+		}
+		if (page === "game" || !lobby || url.searchParams.get("lobbyId") === lobby.id) return;
+		url.searchParams.set("lobbyId", lobby.id);
+		history.replaceState(null, "", url.href);
+		location.reload();
+	}
+	function receive(text) {
+		let m;
+		try {
+			m = JSON.parse(text);
+		} catch {
+			return;
+		}
+		if (!m || m.v !== 1) return;
+		switch (m.type) {
+			case "grant":
+				ws.send(JSON.stringify({ v: 1, type: "grant", token: m.token }));
+				return;
+			case "pong":
+				if (probe && m.id === probe.id) probe = undefined;
+				return;
+			case "snapshot":
+			case "delta":
+				if (!online) joined();
+				return;
+			case "app":
+				return onApp(m);
+			case "app-part": {
+				const parts = assembling.get(m.id) || [];
+				parts[m.i] = m.s;
+				assembling.set(m.id, parts);
+				if (parts.filter((x) => typeof x === "string").length === m.n) {
+					assembling.delete(m.id);
+					try {
+						const body = JSON.parse(parts.join(""));
+						if (body?.type === "app") onApp(body);
+					} catch {}
+				}
+				return;
+			}
+			case "reject":
+				if (m.id) return;
+				return fail(m.code);
+		}
+	}
+	async function joined() {
+		online = true;
+		attempt = 0;
+		saved.joined = true;
+		delete saved.invite;
+		sessionStorage.removeItem(inviteKey);
+		save();
+		hideNotice();
+		await accountReady;
+		if (account?.ticket) command({ op: "identify", ticket: account.ticket, name: account.name, avatar: account.avatar });
+		becomeReady();
+	}
+	const messages = {
+		FORBIDDEN: "Ссылка устарела или уже использована. Попросите ведущего прислать новую.",
+		UNAUTHENTICATED: "Ссылка устарела. Попросите ведущего прислать новую.",
+		ROOM_NOT_FOUND: "Такого лобби нет. Проверьте ссылку.",
+		ROOM_FULL: "Лобби заполнено.",
+		ROOM_LIMIT: "Лобби заполнено.",
+		REPLACED: "Игра открыта в другой вкладке.",
+		RATE_LIMITED: "Слишком много действий подряд. Подключаемся снова…",
+		HOST_OFFLINE: "Ведущий сейчас не в сети. Ждём, когда лобби снова появится…",
+	};
+	function fail(code) {
+		const retry = code === "HOST_OFFLINE" || code === "RATE_LIMITED";
+		if (!retry) stopped = true;
+		notice(messages[code] || "Не удалось подключиться к лобби.", retry);
+		ws?.close();
+	}
+
+	// ---- the room connection ----
+	function connect() {
+		if (stopped) return;
+		if (!/^[A-F0-9]{8}$/.test(room)) return notice("В ссылке нет кода лобби. Откройте ссылку от ведущего.", false);
+		const target = new URL("/room", relay);
+		if (target.hostname.endsWith(".workers.dev")) target.searchParams.set("room", room);
+		const socket = new WebSocket(target);
+		ws = socket;
+		const timeout = setTimeout(() => {
+			if (!online) socket.close();
+		}, 16000);
+		const pinger = setInterval(() => {
+			if (!online) return;
+			if (probe && performance.now() - probe.at > 12000) return socket.close();
+			if (probe) return;
+			probe = { id: crypto.randomUUID(), at: performance.now() };
+			post(JSON.stringify({ v: 1, type: "ping", id: probe.id }));
+		}, 5000);
+		socket.onopen = () => {
+			if (!saved.joined) saved.invite = sessionStorage.getItem(inviteKey) || undefined;
+			socket.send(
+				JSON.stringify({
+					v: 1,
+					type: "join",
+					room,
+					role,
+					name: saved.name || roles[role],
+					proof: saved.proof,
+					resume: saved.joined,
+					delta: true,
+					...(saved.invite ? { invite: saved.invite } : {}),
+				}),
+			);
+		};
+		socket.onmessage = (event) => receive(event.data);
+		socket.onclose = () => {
+			clearTimeout(timeout);
+			clearInterval(pinger);
+			if (ws !== socket) return;
+			online = false;
+			ready = false;
+			probe = undefined;
+			queue.length = 0;
+			for (const request of pending.values()) request({ status: 503, body: { type: "error", code: "network", message: "Нет связи с ведущим" } });
+			pending.clear();
+			for (const channel of [...channels.values()]) channel.drop();
+			if (stopped) return;
+			if (saved.joined) notice("Связь с ведущим прервалась. Подключаемся снова…", true);
+			setTimeout(connect, Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300);
+		};
+	}
+
+	// ---- what the original pages call ----
+	window.labFetch = async (path, options = {}) => {
+		const url = new URL(path, location.origin);
+		if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) throw Error("Только Showbase Host");
+		const method = (options.method || "GET").toUpperCase();
+		if (method === "DELETE" && url.pathname === "/api/session") {
+			if (!local)
+				await fetch("/api/logout", {
+					method: "POST",
+					credentials: "same-origin",
+					referrerPolicy: "same-origin",
+					headers: { "Content-Type": "application/json" },
+					body: "{}",
+				}).catch(() => {});
+			return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+		}
+		if (!(await whenReady())) throw TypeError("Нет связи с ведущим");
+		let body;
+		if (typeof options.body === "string" && options.body) body = JSON.parse(options.body);
+		const id = "h" + seq++;
+		const reply = await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				pending.delete(id);
+				reject(TypeError("Нет ответа от ведущего"));
+			}, 10000);
+			options.signal?.addEventListener("abort", () => {
+				clearTimeout(timer);
+				pending.delete(id);
+				reject(new DOMException("Aborted", "AbortError"));
+			});
+			pending.set(id, (value) => {
+				clearTimeout(timer);
+				resolve(value);
+			});
+			command({ op: "http", id, method, path: url.pathname + url.search, ...(body === undefined ? {} : { body }) });
+		});
+		return new Response(JSON.stringify(reply.body ?? {}), {
+			status: reply.status || 200,
+			headers: { "Content-Type": "application/json" },
+		});
+	};
+	window.labSocket = async () => {
+		const ch = "c" + seq++;
+		const socket = {
+			readyState: 0,
+			onopen: null,
+			onmessage: null,
+			onclose: null,
+			onerror: null,
+			send(text) {
+				if (socket.readyState !== 1) throw new DOMException("Socket is not open", "InvalidStateError");
+				command({ op: "send", ch, m: JSON.parse(text) });
+			},
+			close() {
+				if (socket.readyState === 3) return;
+				if (socket.readyState === 1 && online) command({ op: "close", ch });
+				socket.drop();
+			},
+			receive(m) {
+				if (socket.readyState === 1) socket.onmessage?.({ data: JSON.stringify(m) });
+			},
+			drop() {
+				if (socket.readyState === 3) return;
+				socket.readyState = 3;
+				channels.delete(ch);
+				setTimeout(() => socket.onclose?.({ code: 1006 }), 0);
+			},
+		};
+		channels.set(ch, socket);
+		// The page assigns its handlers after this promise resolves: open on a later task, like a WebSocket.
+		whenReady(2400).then((ok) =>
+			setTimeout(() => {
+				if (socket.readyState !== 0) return;
+				if (!ok || !online) return socket.drop();
+				command({ op: "open", ch });
+				socket.readyState = 1;
+				socket.onopen?.({});
+			}, 0),
+		);
+		return socket;
+	};
+
+	// ---- notices and the first choice of a player on the site ----
+	let box;
+	function notice(text, busy) {
+		if (!document.body) return document.addEventListener("DOMContentLoaded", () => notice(text, busy), { once: true });
+		box ??= document.body.appendChild(Object.assign(document.createElement("div"), { className: "sb-notice" }));
+		box.textContent = text;
+		box.dataset.busy = String(Boolean(busy));
+		box.hidden = false;
+	}
+	function hideNotice() {
+		if (box) box.hidden = true;
+	}
+	const style = document.createElement("style");
+	style.textContent = `
+.sb-notice{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:14px;background:#14121f;color:#fff;font:600 15px/1.35 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}
+.sb-notice[data-busy=true]::before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:50%;background:#f5c542;animation:sb-pulse 1s infinite alternate}
+@keyframes sb-pulse{to{opacity:.3}}
+.sb-gate{position:fixed;inset:0;z-index:2147483001;display:grid;place-items:center;padding:16px;background:rgba(8,7,16,.78);backdrop-filter:blur(6px)}
+.sb-gate section{width:min(420px,100%);padding:28px;border-radius:24px;background:#1c1830;color:#fff;font:15px/1.45 system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.12);text-align:center}
+.sb-gate img{width:64px;height:64px}
+.sb-gate h2{margin:12px 0 8px;font-size:24px;line-height:1.15}
+.sb-gate p{margin:0 0 20px;color:rgba(255,255,255,.75)}
+.sb-gate a,.sb-gate button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;margin-top:10px;border:0;border-radius:14px;font:700 16px system-ui,sans-serif;cursor:pointer;text-decoration:none}
+.sb-gate a{background:#9146ff;color:#fff}
+.sb-gate button{background:rgba(255,255,255,.1);color:#fff}
+.sb-gate a:focus-visible,.sb-gate button:focus-visible{outline:3px solid #f5c542;outline-offset:2px}
+.sb-gate svg{width:20px;height:20px;fill:currentColor}`;
+	document.head.append(style);
+	async function choose() {
+		if (local || role !== "player" || page !== "game" || sessionStorage.getItem("showbase/lotomal/guest")) return;
+		await accountReady;
+		if (account || !signedOut) return;
+		await new Promise((resolve) => {
+			const show = () => {
+				const gate = document.createElement("div");
+				gate.className = "sb-gate";
+				const back = encodeURIComponent(`/lotomal/?room=${room}`);
+				gate.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="sb-gate-title"><img src="/lotomal/lotomal-mark.svg" alt=""><h2 id="sb-gate-title">Лотомаль</h2><p>Войдите через Twitch, чтобы игры, победы, время в игре и достижения сохранялись в вашем профиле Showbase.</p><a href="/api/twitch/start?returnTo=${back}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0 1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z"/></svg>Войти через Twitch</a><button type="button">Играть как гость</button></section>`;
+				gate.querySelector("button").onclick = () => {
+					sessionStorage.setItem("showbase/lotomal/guest", "1");
+					gate.remove();
+					resolve();
+				};
+				document.body.append(gate);
+				gate.querySelector("a").focus();
+			};
+			if (document.body) show();
+			else document.addEventListener("DOMContentLoaded", show, { once: true });
+		});
+	}
+	if (account === undefined && role === "player" && !local) saved.name ||= "Игрок";
+	accountReady.then(() => {
+		if (account?.name && !saved.joined) saved.name = account.name.slice(0, 40);
+	});
+	choose().then(connect);
+})();

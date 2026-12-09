@@ -8,6 +8,7 @@ import {
 	type SQLOutputValue,
 } from "node:sqlite";
 import { z } from "zod";
+import { achievements, profileView } from "./achievements.js";
 import { catalog, diagnosticModule } from "./catalog.js";
 import {
 	type Context,
@@ -16,11 +17,15 @@ import {
 	loggedOut,
 	PlatformError,
 	type PlatformStore,
+	type PlayTicket,
+	type RoundResults,
 	type SocialFailure,
 	type SocialSnapshot,
 	type SquadAction,
 	socialError,
 	socialLimits,
+	statsError,
+	statsLimits,
 	type User,
 } from "./contracts.js";
 
@@ -68,7 +73,16 @@ export class LocalPlatform implements PlatformStore {
     CREATE TABLE IF NOT EXISTS squad_members(user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,squad_id TEXT NOT NULL REFERENCES squads(id) ON DELETE CASCADE,joined_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS squad_members_squad ON squad_members(squad_id,joined_at);
     CREATE TABLE IF NOT EXISTS squad_invites(squad_id TEXT NOT NULL REFERENCES squads(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,from_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,at INTEGER NOT NULL,PRIMARY KEY(squad_id,user_id),CHECK(user_id<>from_id));
-    CREATE INDEX IF NOT EXISTS squad_invites_user ON squad_invites(user_id);`);
+    CREATE INDEX IF NOT EXISTS squad_invites_user ON squad_invites(user_id);
+    CREATE TABLE IF NOT EXISTS play_tickets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,room_code TEXT NOT NULL CHECK(length(room_code)=8),created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS play_tickets_user ON play_tickets(user_id,room_code,created_at);
+    CREATE INDEX IF NOT EXISTS play_tickets_age ON play_tickets(created_at);
+    CREATE TABLE IF NOT EXISTS rounds(room_code TEXT NOT NULL,round TEXT NOT NULL,owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,seconds INTEGER NOT NULL,players INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,PRIMARY KEY(room_code,round));
+    CREATE INDEX IF NOT EXISTS rounds_owner ON rounds(owner_id,created_at);
+    CREATE INDEX IF NOT EXISTS rounds_age ON rounds(created_at);
+    CREATE TABLE IF NOT EXISTS round_players(room_code TEXT NOT NULL,round TEXT NOT NULL,ticket TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,won INTEGER NOT NULL,rank INTEGER,seconds INTEGER NOT NULL,recorded_at INTEGER NOT NULL,PRIMARY KEY(room_code,round,ticket),FOREIGN KEY(room_code,round) REFERENCES rounds(room_code,round) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS player_stats(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,game_id TEXT NOT NULL,games INTEGER NOT NULL,wins INTEGER NOT NULL,seconds INTEGER NOT NULL,best_rank INTEGER,last_played INTEGER NOT NULL,PRIMARY KEY(user_id,game_id));
+    CREATE TABLE IF NOT EXISTS achievements(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,id TEXT NOT NULL,earned_at INTEGER NOT NULL,PRIMARY KEY(user_id,id));`);
 	}
 	async games() {
 		return catalog;
@@ -423,6 +437,212 @@ export class LocalPlatform implements PlatformStore {
 		}
 		if (typeof result === "string") throw socialError(result);
 		return result;
+	}
+	// Player statistics (ADR 0026). Without a device registry, any signed-in
+	// account may report a room's rounds; only tickets issued for that room count.
+	async issueTicket(room: string, ctx: Context): Promise<PlayTicket> {
+		const user = await this.requireUser(ctx);
+		const ticket = this.transaction(() => {
+			const now = Date.now();
+			const reused = optionalText(
+				this.get(
+					"SELECT id FROM play_tickets WHERE user_id=? AND room_code=? AND created_at>? ORDER BY created_at DESC LIMIT 1",
+					user.id,
+					room,
+					now - statsLimits.ticketReuseMs,
+				)?.id,
+			);
+			if (reused) return reused;
+			this.run(
+				"DELETE FROM play_tickets WHERE created_at<=?",
+				now - statsLimits.ticketTtlMs,
+			);
+			if (
+				this.count("play_tickets WHERE user_id=?", user.id) >=
+				statsLimits.ticketsPerUser
+			)
+				throw statsError("ticket_limit");
+			const id = randomUUID();
+			this.run(
+				"INSERT INTO play_tickets(id,user_id,room_code,created_at) VALUES(?,?,?,?)",
+				id,
+				user.id,
+				room,
+				now,
+			);
+			return id;
+		});
+		return { ticket, name: user.name, avatar: null };
+	}
+	async recordResults(args: RoundResults, ctx: Context) {
+		const { id: owner } = await this.requireUser(ctx);
+		if (!this.listings().some((game) => game.id === args.gameId))
+			throw statsError("game");
+		const recorded = this.transaction(() => {
+			const now = Date.now();
+			this.run(
+				"DELETE FROM rounds WHERE created_at<?",
+				now - statsLimits.retentionMs,
+			);
+			const existing = this.get(
+				"SELECT owner_id,game_id FROM rounds WHERE room_code=? AND round=?",
+				args.room,
+				args.round,
+			);
+			if (existing && String(existing.owner_id) !== owner)
+				throw statsError("device");
+			if (existing && String(existing.game_id) !== args.gameId)
+				throw statsError("round_mismatch");
+			// Unknown, foreign, expired and already counted tickets are skipped.
+			const fresh = new Map<
+				string,
+				{ user: string; won: boolean; rank: number | null; seconds: number }
+			>();
+			for (const player of args.players) {
+				if (fresh.has(player.ticket)) continue;
+				const user = optionalText(
+					this.get(
+						"SELECT user_id FROM play_tickets WHERE id=? AND room_code=? AND created_at>?",
+						player.ticket,
+						args.room,
+						now - statsLimits.ticketTtlMs,
+					)?.user_id,
+				);
+				if (
+					user === null ||
+					this.get(
+						"SELECT 1 FROM round_players WHERE room_code=? AND round=? AND ticket=?",
+						args.room,
+						args.round,
+						player.ticket,
+					)
+				)
+					continue;
+				fresh.set(player.ticket, {
+					user,
+					won: player.won,
+					rank: player.rank,
+					seconds: Math.min(player.seconds, args.seconds),
+				});
+			}
+			if (!fresh.size) return 0;
+			const recent = this.get(
+				"SELECT count(*) AS n,coalesce(sum(players),0) AS p FROM rounds WHERE owner_id=? AND created_at>?",
+				owner,
+				now - 3600000,
+			);
+			if (
+				(!existing && Number(recent?.n) >= statsLimits.roundsPerHour) ||
+				Number(recent?.p) + fresh.size > statsLimits.playersPerHour
+			)
+				throw statsError("organizer_limit");
+			if (!existing)
+				this.run(
+					"INSERT INTO rounds(room_code,round,owner_id,game_id,seconds,created_at) VALUES(?,?,?,?,?,?)",
+					args.room,
+					args.round,
+					owner,
+					args.gameId,
+					args.seconds,
+					now,
+				);
+			for (const [ticket, p] of fresh) {
+				this.run(
+					"INSERT INTO round_players(room_code,round,ticket,user_id,won,rank,seconds,recorded_at) VALUES(?,?,?,?,?,?,?,?)",
+					args.room,
+					args.round,
+					ticket,
+					p.user,
+					p.won ? 1 : 0,
+					p.rank,
+					p.seconds,
+					now,
+				);
+				this.run(
+					`INSERT INTO player_stats(user_id,game_id,games,wins,seconds,best_rank,last_played) VALUES(?,?,1,?,?,?,?)
+					ON CONFLICT(user_id,game_id) DO UPDATE SET games=games+1,wins=wins+excluded.wins,seconds=seconds+excluded.seconds,
+					best_rank=CASE WHEN best_rank IS NULL THEN excluded.best_rank WHEN excluded.best_rank IS NULL THEN best_rank
+					ELSE min(best_rank,excluded.best_rank) END,last_played=excluded.last_played`,
+					p.user,
+					args.gameId,
+					p.won ? 1 : 0,
+					p.seconds,
+					p.rank,
+					now,
+				);
+				this.award(p.user, now);
+			}
+			this.run(
+				"UPDATE rounds SET players=players+? WHERE room_code=? AND round=?",
+				fresh.size,
+				args.room,
+				args.round,
+			);
+			return fresh.size;
+		});
+		return { recorded };
+	}
+	async profileStats(ctx: Context) {
+		const { id } = await this.requireUser(ctx);
+		const listings = [...catalog, diagnosticModule];
+		return profileView(
+			this.db
+				.prepare(
+					"SELECT game_id,games,wins,seconds,best_rank,last_played FROM player_stats WHERE user_id=? ORDER BY last_played DESC,game_id",
+				)
+				.all(id)
+				.map((row) => {
+					const gameId = String(row.game_id);
+					return {
+						gameId,
+						title: listings.find((g) => g.id === gameId)?.title ?? gameId,
+						games: Number(row.games),
+						wins: Number(row.wins),
+						seconds: Number(row.seconds),
+						bestRank: epoch(row.best_rank),
+						lastPlayed: Number(row.last_played),
+					};
+				}),
+			this.db
+				.prepare("SELECT id,earned_at FROM achievements WHERE user_id=?")
+				.all(id)
+				.map((row) => ({ id: String(row.id), earnedAt: Number(row.earned_at) })),
+		);
+	}
+	private listings() {
+		return this.sdkFixture ? [...catalog, diagnosticModule] : catalog;
+	}
+	// Grants every achievement whose threshold the player's totals have crossed.
+	private award(user: string, now: number) {
+		const sum = this.get(
+			"SELECT coalesce(sum(games),0) AS g,coalesce(sum(wins),0) AS w,coalesce(sum(seconds),0) AS s,min(best_rank) AS r FROM player_stats WHERE user_id=?",
+			user,
+		);
+		const reached = {
+			games: Number(sum?.g),
+			wins: Number(sum?.w),
+			seconds: Number(sum?.s),
+			bestRank: epoch(sum?.r),
+		};
+		for (const a of achievements)
+			if (a.earned(reached))
+				this.run(
+					"INSERT INTO achievements(user_id,id,earned_at) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+					user,
+					a.id,
+					now,
+				);
+	}
+	private transaction<T>(work: () => T): T {
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			const result = work();
+			this.db.exec("COMMIT");
+			return result;
+		} catch (error) {
+			this.db.exec("ROLLBACK");
+			throw error;
+		}
 	}
 	private get(sql: string, ...params: SQLInputValue[]) {
 		return this.db.prepare(sql).get(...params);

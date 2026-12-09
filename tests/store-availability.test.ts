@@ -6,18 +6,20 @@ import { cards, gamePage, home } from "../apps/store/view.js";
 const lotomal = catalog.find((game) => game.id === "lotomal");
 if (!lotomal) throw Error("The published catalog must include Lotomal");
 
-test("the released local Lotomal package works with both catalog revisions", () => {
-	const legacy = { ...lotomal, version: "", description: "Установка станет доступна после проверки." };
-	const current = { ...lotomal, version: "0.1.1", description: "Лото для ведущего и игроков." };
-	for (const game of [legacy, current]) {
+test("Lotomal inside Showbase Host is offered with every catalog revision", () => {
+	const legacy = { ...lotomal, status: "development" as const, version: "", description: "Установка станет доступна после проверки." };
+	const local = { ...lotomal, status: "development" as const, version: "0.1.1", description: "Лото для ведущего и игроков." };
+	for (const game of [legacy, local, lotomal]) {
 		const page = gamePage(game, loggedOut());
-		expect(cards([game])).toContain("Локально в Host");
+		expect(cards([game])).toContain(game.status === "development" ? "Локально в Host" : "Доступно");
 		expect(page).toContain('href="#download">Скачать Showbase Host');
 		expect(page).toContain("Как играть");
-		expect(page).not.toContain("0.1.1");
+		expect(page).not.toContain(game.version || "0.");
 		expect(page).not.toContain("Установка станет доступна");
+		expect(page).not.toContain("Покупка пока недоступна");
 		expect(page).not.toContain('id="acquire"');
 	}
+	const current = lotomal;
 	expect(home([current])).not.toContain("Весь каталог");
 	expect(home([current])).not.toContain("Скачать Showbase Host");
 	expect(cards([current])).not.toContain("Скачать Showbase Host");
@@ -39,7 +41,7 @@ test("the public shelf retires the diagnostic and preserves the advertised wheel
 	if (!wheel) throw Error("Missing upcoming game");
 	const rows = storefrontGames([diagnosticModule, lotomal, {...wheel,title:"Wheel Show"}]);
 	expect(rows.map(row => [row.id,row.title,row.status])).toEqual([
-		["lotomal","Lotomal","development"], ["wheel-show","Поле чудес","soon"]
+		["lotomal","Lotomal","available"], ["wheel-show","Поле чудес","soon"]
 	]);
 	expect(gamePage(wheel, loggedOut())).not.toContain('class="purchase"');
 });

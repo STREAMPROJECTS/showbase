@@ -8,9 +8,33 @@ function moduleView(name: string) {
 // The storefront publishes the same identity files under the same paths, so both pages share one cache entry.
 const identity = (name: string, mime: string) =>
 	[`/identity/${name}`, [`apps/store/identity/${name}`, mime]] as const;
-// Lotomal art is copied from the original game; its look ships with the room page like its view.
-const lotomal = (name: string, mime: string) =>
-	[`/lotomal/${name}`, [`games/lotomal/assets/${name}`, mime]] as const;
+// The original Lotomal pages, styles, fonts and art. The page script talks to the Host through
+// /lotomal/local-session.js, which Showbase replaces with its own transport (showbase-session.js).
+const lotomalTypes: Record<string, string> = {
+	html: "text/html; charset=utf-8",
+	css: "text/css",
+	js: "text/javascript",
+	svg: "image/svg+xml",
+	webp: "image/webp",
+	woff2: "font/woff2",
+	mp3: "audio/mpeg",
+	txt: "text/plain; charset=utf-8",
+};
+const lotomalFiles = [
+	"index.html", "admin.html", "overlay.html", "appearance.html", "appearance.js", "draw-audio.js",
+	"pregame.css", "themes.css", "icons.svg", "lotomal-mark.svg", "broadcast.webp", "entry-felt.webp",
+	"entry-sticker.webp", "midnight.webp", "paper.webp", "spruce.webp", "sticker-broadcast.webp",
+	"sticker-midnight.webp", "sticker-spruce.webp", "sticker-tickets.webp", "inter-cyr.woff2",
+	"inter-lat.woff2", "playfair-cyr.woff2", "playfair-lat.woff2", "roboto-flex-cyr.woff2",
+	"roboto-flex-latin.woff2", "jubilee-sound.mp3", "Inter-OFL.txt", "Lucide-LICENSE.txt",
+	"Playfair-OFL.txt", "Roboto-Flex-OFL.txt",
+];
+const lotomal = (name: string) =>
+	[
+		name === "index.html" ? "/lotomal/" : `/lotomal/${name}`,
+		[`games/lotomal-original/public/${name}`, lotomalTypes[name.split(".").pop() ?? ""] ?? "application/octet-stream"],
+	] as const;
+export const lotomalSession = "/lotomal/local-session.js";
 // Only these public files are accessible over HTTP.
 export const assets = new Map<string, readonly [string, string]>([
 	["/", ["apps/web/index.html", "text/html; charset=utf-8"]],
@@ -20,7 +44,6 @@ export const assets = new Map<string, readonly [string, string]>([
 	["/strings.js", ["dist/apps/web/strings.js", "text/javascript"]],
 	["/registry.js", ["dist/apps/web/registry.js", "text/javascript"]],
 	["/games/test-game/ui.js", [moduleView("test-game"), "text/javascript"]],
-	["/games/lotomal/ui.js", [moduleView("lotomal"), "text/javascript"]],
 	["/brand.webp", ["apps/web/brand.webp", "image/webp"]],
 	["/tokens.css", ["apps/web/tokens.css", "text/css"]],
 	["/style.css", ["apps/web/style.css", "text/css"]],
@@ -33,10 +56,7 @@ export const assets = new Map<string, readonly [string, string]>([
 	// The SIL Open Font License travels with the bundled faces.
 	identity("licenses/roboto-flex.txt", "text/plain; charset=utf-8"),
 	identity("licenses/pixelify-sans.txt", "text/plain; charset=utf-8"),
-	lotomal("ui.css", "text/css"),
-	lotomal("lotomal-mark.svg", "image/svg+xml"),
-	lotomal("mark-heart.svg", "image/svg+xml"),
-	lotomal("sticker-barrels.webp", "image/webp"),
-	lotomal("sticker-tickets.webp", "image/webp"),
-	lotomal("sticker-broadcast.webp", "image/webp"),
+	...lotomalFiles.map(lotomal),
+	["/lotomal/index.html", ["games/lotomal-original/public/index.html", "text/html; charset=utf-8"]],
+	[lotomalSession, ["games/lotomal-original/showbase-session.js", "text/javascript"]],
 ]);

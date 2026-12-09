@@ -9,6 +9,8 @@ import {
 	friendAction,
 	PlatformError,
 	type PlatformStore,
+	playTicketInput,
+	roundResults,
 	squadAction,
 } from "./contracts.js";
 import { TwitchRoutes } from "./twitch-routes.js";
@@ -214,6 +216,10 @@ export function createPlatform(options: Options) {
 							limit(`social:${peer}`, 120);
 							result = await store.social(ctx);
 							break;
+						case "/api/profile-stats":
+							limit(`stats:${peer}`, 60);
+							result = await store.profileStats(ctx);
+							break;
 						default:
 							throw new PlatformError(404, "Страница не найдена.");
 					}
@@ -228,6 +234,9 @@ export function createPlatform(options: Options) {
 						limit(`${path}:${peer}`);
 					if (["/api/friends", "/api/squads"].includes(path))
 						limit(`social-change:${peer}`, 60);
+					if (path === "/api/play-ticket") limit(`play-ticket:${peer}`, 30);
+					// A round of up to 1000 players arrives as 13 batches; retries stay within budget.
+					if (path === "/api/results") limit(`results:${peer}`, 90);
 					const data = await body(req);
 					switch (path) {
 						case "/api/devices": {
@@ -312,6 +321,26 @@ export function createPlatform(options: Options) {
 							result = await store.friends(args, ctx);
 							break;
 						}
+						case "/api/play-ticket":
+							result = await store.issueTicket(
+								validate(
+									playTicketInput,
+									data,
+									"Укажите код комнаты из восьми символов.",
+								).room,
+								ctx,
+							);
+							break;
+						case "/api/results":
+							result = await store.recordResults(
+								validate(
+									roundResults,
+									data,
+									"Проверьте результаты раунда: комнату, устройство, игру, раунд и до 80 игроков.",
+								),
+								ctx,
+							);
+							break;
 						case "/api/squads": {
 							const action = actionOf(data);
 							result = await store.squads(

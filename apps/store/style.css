@@ -367,6 +367,39 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 .device-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 0; border-top:1.5px solid var(--line-soft) }
 .device-row small { display:block; color:var(--muted) }
 #logout { margin-top:24px }
+
+/* Player statistics in the profile */
+.stats h3 { display:flex; align-items:baseline; gap:10px; margin:24px 0 10px; font-size:16px }
+.stats h3 span { color:var(--muted); font:600 14px var(--ui) }
+.stats-note { margin-top:8px }
+.stats-note .textlink { color:var(--text); font-weight:680 }
+.stat-tiles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:14px 0 0 }
+.stat-tiles > div { display:grid; gap:4px; align-content:start; padding:14px 16px; border-radius:18px; background:var(--surface-2); border:1.5px solid var(--line-soft) }
+.stat-tiles dt { font-size:13px; font-weight:680; color:var(--muted) }
+.stat-tiles dd { margin:0; font:820 22px/1.15 var(--display); font-stretch:108%; color:var(--text); overflow-wrap:anywhere }
+.stat-tiles > div:first-child dd { color:var(--lime) }
+.stat-games,.achievements { margin:0; padding:0; list-style:none }
+.stat-games li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1.5px solid var(--line-soft) }
+.stat-games li > div { min-width:0 }
+.stat-games b { display:block; overflow-wrap:anywhere }
+.stat-games small { display:block; color:var(--muted) }
+.stat-game-time { flex:none; text-align:right }
+.achievements { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); gap:10px }
+.achievement { display:flex; align-items:flex-start; gap:12px; padding:14px; border-radius:18px; background:var(--surface-2); border:1.5px solid var(--line-soft) }
+.achievement[data-earned="false"] { background:transparent; border-style:dashed; border-color:var(--line) }
+.achievement-mark { display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:14px; background:var(--lime); color:var(--ink) }
+.achievement-mark svg { width:22px; height:22px }
+.achievement[data-earned="false"] .achievement-mark { background:var(--surface-3); color:var(--muted) }
+.achievement > div { min-width:0 }
+.achievement b { display:block; font-size:15px }
+.achievement p { margin:2px 0 4px; font-size:14px }
+.achievement small { color:var(--muted) }
+.achievement[data-earned="true"] small { color:var(--lime) }
+.stats time { white-space:nowrap }
+@media (max-width:640px) {
+ .stat-tiles > div { padding:12px 14px }
+ .stat-tiles dd { font-size:19px }
+}
 .auth-sheet { max-width:520px; margin:24px auto 0; text-align:center; display:grid; justify-items:center; gap:6px }
 .auth-sheet > img { width:72px; height:72px; margin-bottom:6px }
 .auth-sheet .page-title { justify-content:center; margin:0 0 18px }

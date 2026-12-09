@@ -1,5 +1,5 @@
 // Drives the built Showbase Host window (WebView2 client) through a local lobby round trip.
-// Usage: node scripts/client-host-test.mjs --exe <ShowbaseHost.exe> [--package <lotomal.showbase>]
+// Usage: node scripts/client-host-test.mjs --exe <ShowbaseHost.exe>
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -21,8 +21,7 @@ assert.ok(existsSync(join(app, "client", "index.html")), "Client files are missi
 for (const dll of ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"])
 	assert.ok(existsSync(join(app, dll)), `${dll} is missing next to Host`);
 const lotomal = JSON.parse(readFileSync(join(runtime, "packages", "manifest.json"), "utf8")).find((row) => row.id === "lotomal");
-const modulePackage = resolve(option("--package") ?? join("artifacts", lotomal.externalPackage.filename));
-assert.ok(existsSync(modulePackage), `Lotomal package missing: ${modulePackage}`);
+assert.ok(lotomal && !lotomal.externalPackage, "Lotomal must ship inside the Host");
 
 const root = resolve("dist", `client-host-${process.pid}-${Date.now().toString(36)}`);
 const profile = join(root, "profile");
@@ -82,7 +81,7 @@ async function preinstall() {
 			if (message.type === "done") ok();
 		});
 	});
-	child.stdin.write(`${JSON.stringify({ cmd: "install", value: modulePackage })}\n`);
+	child.stdin.write(`${JSON.stringify({ cmd: "install" })}\n`);
 	const timer = setTimeout(() => child.kill(), 30000);
 	await done;
 	clearTimeout(timer);
@@ -158,8 +157,9 @@ try {
 	page.on("requestfailed", (r) => problems.push(`${r.url()} ${r.failure()?.errorText}`));
 	assert.equal(new URL(page.url()).origin, "https://client.showbase.invalid");
 
-	const play = page.locator(".playbar .play-button");
-	await play.filter({ hasText: "Создать лобби" }).waitFor({ timeout: 30000 });
+	// Signed out, a lobby either waits for Twitch sign-in (internet players) or stays on this computer.
+	await page.locator(".playbar [data-act=start-signin]").filter({ hasText: "Войти и создать лобби" }).waitFor({ timeout: 30000 });
+	const play = page.locator(".playbar [data-act=start][data-where=local]");
 	assert.match(await page.locator(".playbar").innerText(), /Установлено · v/);
 
 	// The page is sandboxed: no network of its own, and the bridge refuses commands outside its allowlist.
@@ -199,19 +199,19 @@ try {
 	await page.locator("[data-act=link][data-role=local_owner]").click();
 	let roomPage;
 	for (const until = Date.now() + 30000; !roomPage; ) {
-		roomPage = context.pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\/\?room=[0-9A-F]{8}&role=owner/.test(p.url()));
+		roomPage = context.pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\/lotomal\/\?room=[0-9A-F]{8}&role=owner/.test(p.url()));
 		if (!roomPage && Date.now() > until) throw Error(`Organizer window did not open: ${context.pages().map((p) => p.url())}`);
 		if (!roomPage) await new Promise((ok) => setTimeout(ok, 500));
 	}
-	await roomPage.locator("#roleChip").filter({ hasText: "Организатор" }).waitFor({ timeout: 15000 });
-	assert.equal(await roomPage.locator("#role").isVisible(), false, "Role picker shown on the organizer screen");
-	assert.equal(await roomPage.locator("#rememberLabel").isVisible(), false, "Statistics checkbox shown to the organizer");
+	// The original Lotomal organizer screen opens straight in the room's lobby.
+	await roomPage.getByRole("button", { name: "Начать игру" }).waitFor({ timeout: 15000 });
 	assert.doesNotMatch(lobby, /\b[0-9A-F]{4}\s?[0-9A-F]{4}\b/, "Room code shown before the organiser reveals it");
 	assert.match(await page.locator("#top-actions").innerText(), /Лобби идёт/);
 
 	await page.locator("[data-act=stop]").click();
 	await page.locator("#modal button[type=submit]").click();
-	await page.locator("[data-act=start][data-cmd=recover]").first().waitFor({ timeout: 30000 });
+	await page.locator("#view [data-act=start][data-where=local]").first().waitFor({ timeout: 30000 });
+	assert.doesNotMatch(await page.locator("#view").innerText(), /Продолжить лобби|сохранённое лобби/);
 	assert.match(await page.locator("#top-actions").innerText(), /Host готов/);
 
 	await page.locator(".tabs [data-tab=store]").click();
@@ -220,7 +220,7 @@ try {
 	await page.locator("#view [data-act=mode]").first().waitFor({ timeout: 10000 });
 	// The deliberate fetch above is the only expected CSP report.
 	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
-	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, organizer window, stop and recover, store, settings");
+	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, original Lotomal organizer window, stop without resume, store, settings");
 } finally {
 	await browser?.close().catch(() => {});
 	stop(host?.pid);

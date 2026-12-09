@@ -1,17 +1,23 @@
 import { z } from "zod";
+import { profileView } from "./achievements.js";
 import { gameSchema, storefrontGames } from "./catalog.js";
 import { twitchImage } from "./twitch-streams.js";
 import {
 	type Context,
 	type FriendAction,
 	isSocialFailure,
+	isStatsFailure,
 	loggedOut,
 	PlatformError,
 	type PlatformStore,
+	type PlayTicket,
+	type RoundResults,
 	type SocialSnapshot,
 	type SquadAction,
 	socialError,
 	socialLimits,
+	statsError,
+	statsLimits,
 } from "./contracts.js";
 
 const authUser = z.object({
@@ -123,6 +129,37 @@ function socialFailure(status: number, body: unknown) {
 	const failure = raised.safeParse(body);
 	if (status === 400 && failure.success && isSocialFailure(failure.data.message))
 		return socialError(failure.data.message);
+	return undefined;
+}
+// stats.sql returns epoch milliseconds; this projection keeps only known fields.
+const statsView = z.object({
+	games: z
+		.array(
+			z.object({
+				gameId: z.string().regex(/^[a-z0-9.-]{1,80}$/),
+				title: z.string().min(1).max(100),
+				games: z.number().int().nonnegative(),
+				wins: z.number().int().nonnegative(),
+				seconds: z.number().int().nonnegative(),
+				bestRank: z.number().int().min(1).max(1000).nullable(),
+				lastPlayed: epochMs,
+			}),
+		)
+		.max(200),
+	achievements: z
+		.array(z.object({ id: z.string().max(40), earnedAt: epochMs }))
+		.max(50),
+});
+// Until the owner applies stats.sql, PostgREST answers 404 (PGRST202).
+function statsFailure(status: number, body: unknown) {
+	if (status === 404)
+		return new PlatformError(
+			503,
+			"Статистика появится после обновления сервера.",
+		);
+	const failure = raised.safeParse(body);
+	if (status === 400 && failure.success && isStatsFailure(failure.data.message))
+		return statsError(failure.data.message);
 	return undefined;
 }
 type ProviderOptions = { url: string; publishableKey: string };
@@ -592,6 +629,74 @@ export class SupabasePlatform implements PlatformStore {
 			},
 			ctx,
 		);
+	}
+	// Player statistics (ADR 0026): stats.sql owns validation, idempotency and limits.
+	private statsRpc(
+		name: "sb_issue_ticket" | "sb_record_results" | "sb_profile_stats",
+		payload: Record<string, unknown>,
+		ctx: Context,
+	) {
+		return this.call(
+			`/rest/v1/rpc/${name}`,
+			"POST",
+			payload,
+			ctx.tokens.access,
+			undefined,
+			statsFailure,
+		);
+	}
+	async issueTicket(room: string, ctx: Context): Promise<PlayTicket> {
+		const user = await this.requireUser(ctx);
+		const [ticket, profile] = await Promise.all([
+			this.statsRpc("sb_issue_ticket", { p_room: room }, ctx),
+			this.call(
+				`/rest/v1/sb_profiles?select=name&id=eq.${user.id}`,
+				"GET",
+				undefined,
+				ctx.tokens.access,
+			),
+		]);
+		const [row] = z.tuple([z.object({ name: z.string().max(40) })]).parse(profile);
+		return {
+			ticket: z.uuid().parse(ticket),
+			name: row.name,
+			avatar: twitchProfile(user, row.name)?.avatar || null,
+		};
+	}
+	async recordResults(args: RoundResults, ctx: Context) {
+		await this.requireUser(ctx);
+		const recorded = z
+			.number()
+			.int()
+			.min(0)
+			.max(statsLimits.playersPerRequest)
+			.parse(
+				await this.statsRpc(
+					"sb_record_results",
+					{
+						p_room: args.room,
+						p_device: args.device,
+						p_game: args.gameId,
+						p_round: args.round,
+						p_seconds: args.seconds,
+						p_players: args.players.map(({ ticket, won, rank, seconds }) => ({
+							ticket,
+							won,
+							rank,
+							seconds,
+						})),
+					},
+					ctx,
+				),
+			);
+		return { recorded };
+	}
+	async profileStats(ctx: Context) {
+		await this.requireUser(ctx);
+		const view = statsView.parse(
+			await this.statsRpc("sb_profile_stats", {}, ctx),
+		);
+		return profileView(view.games, view.achievements);
 	}
 	close() {}
 }

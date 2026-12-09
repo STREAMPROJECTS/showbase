@@ -1,6 +1,6 @@
 import { update } from "./updates.js";
 import type { Room } from "../../packages/host-runtime/index.js";
-import type { Actor } from "../../packages/sdk/index.js";
+import type { Actor, RoomApp } from "../../packages/sdk/index.js";
 import {
 	errorCode,
 	reject,
@@ -22,12 +22,16 @@ export class Participants<S, P> {
 			client: Client;
 			start: number;
 			count: number;
+			appStart: number;
+			appCount: number;
 			previous: ReturnType<Room<S, P>["snapshot"]> | undefined;
 		}
 	>();
 	private sessions = new Map<string, string>();
-	constructor(room: Room<S, P>) {
+	private app: RoomApp | undefined;
+	constructor(room: Room<S, P>, app?: RoomApp) {
 		this.room = room;
+		this.app = app;
 	}
 	guests() {
 		return [...this.peers.values()]
@@ -43,12 +47,14 @@ export class Participants<S, P> {
 		if (!peer || !entry || !this.room.removeGuest(id)) return false;
 		this.peers.delete(peer);
 		this.sessions.delete(id);
+		this.app?.disconnect(peer);
 		entry.client.drop("FORBIDDEN");
 		if (revision !== undefined && revision !== this.room.revision)
 			this.broadcast();
 		return true;
 	}
 	detach(peer: string) {
+		this.app?.disconnect(peer);
 		const entry = this.peers.get(peer);
 		this.peers.delete(peer);
 		if (entry && this.sessions.get(entry.actor.id) === peer) {
@@ -95,6 +101,7 @@ export class Participants<S, P> {
 			if (old && old !== peer) {
 				const replaced = this.peers.get(old);
 				this.peers.delete(old);
+				this.app?.disconnect(old);
 				replaced?.client.drop("REPLACED");
 			}
 			this.sessions.set(actor.id, peer);
@@ -104,9 +111,17 @@ export class Participants<S, P> {
 				client,
 				start: Date.now(),
 				count: 0,
+				appStart: Date.now(),
+				appCount: 0,
 				previous: req.delta ? snapshot : undefined,
 			});
 			client.deliver(snapshot);
+			this.app?.connect(
+				peer,
+				actor as Actor<unknown>,
+				(body) => client.deliver(body),
+				!peer.startsWith("local/"),
+			);
 			if (
 				(revision !== undefined && this.room.revision !== revision) ||
 				(!old && this.room.game.rosterRoles?.includes(actor.role))
@@ -124,6 +139,17 @@ export class Participants<S, P> {
 		try {
 			const entry = this.peers.get(peer);
 			if (!entry) return reject("UNAUTHENTICATED");
+			// Page requests and socket frames of a trusted room app; the app keeps its own receipts.
+			if (this.app && action.type === "command" && action.kind === "app") {
+				if (action.room !== this.room.code) reject("ROOM_NOT_FOUND");
+				if (Date.now() - entry.appStart >= 1000) {
+					entry.appStart = Date.now();
+					entry.appCount = 0;
+				}
+				if (++entry.appCount > 40) reject("RATE_LIMITED");
+				this.app.receive(peer, action.payload);
+				return;
+			}
 			if (Date.now() - entry.start >= 1000) {
 				entry.start = Date.now();
 				entry.count = 0;

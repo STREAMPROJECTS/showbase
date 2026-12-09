@@ -53,3 +53,25 @@ export interface GameModule<S, P> {
 		roster?: readonly { id: string; name: string; online?: boolean }[],
 	): Record<string, unknown>;
 }
+
+/**
+ * A trusted first-party game that keeps its own authoritative store and pages, e.g. the original Lotomal.
+ * The runtime still admits every seat (role, invitation, proof, kick); only "app" commands reach it.
+ * Third-party code never gets this interface: it runs inside the Host process.
+ */
+export interface RoomApp {
+	connect(
+		peer: string,
+		actor: Readonly<Actor<unknown>>,
+		out: (body: Record<string, unknown>) => void,
+		relay: boolean,
+	): void;
+	receive(peer: string, payload: unknown): void;
+	disconnect(peer: string): void;
+	close(): void;
+}
+export interface RoomAppOptions {
+	file: string;
+	link(kind: "player" | "admin" | "overlay"): string;
+	round(event: Record<string, unknown>): void;
+}

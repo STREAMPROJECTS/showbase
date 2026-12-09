@@ -51,11 +51,8 @@ const config = existsSync(prefs)
 if (fieldPilot) Object.assign(config, {
 	data: join(profile, "data"), selected: "lotomal", guests: false, listed: false, mode: "protected", publicPilot: true,
 });
-if (!config.statsScope) {config.statsScope = randomUUID(); atomic(prefs,config);}
 const catalog = json(join(bundle, "packages", "manifest.json"));
 const diagnostic = !fieldPilot && process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1";
-const journal = () => join(config.data, "recent-room.json");
-const recent = () => (existsSync(journal()) ? json(journal()) : null);
 // The diagnostic counter is for automated checks only; an old saved counter room no longer brings it into the library.
 const library = catalog.filter(row => row.id !== diagnosticModule.id || diagnostic);
 const preferred = config.selected ?? (diagnostic ? diagnosticModule.id : "lotomal");
@@ -67,10 +64,32 @@ const moduleBytes = (m) => m?.externalPackage?.bytes ??
 	(m?.files?.length && m.files.every(f => Number.isInteger(f.bytes)) ? m.files.reduce((n, f) => n + f.bytes, 0) : undefined);
 const hash = (file) =>
 	createHash("sha256").update(readFileSync(file)).digest("hex");
+// Module files may sit in one level of named folders (Lotomal keeps its original rules/ folder).
+// Files of an earlier version of the same module are recognised so an update can replace them.
+const moduleNames = () => [...game.files.map(f => f.name), ...(game.legacyFiles ?? [])];
+const moduleFolders = () => [...new Set(moduleNames().filter(n => n.includes("/")).map(n => n.slice(0, n.lastIndexOf("/"))))];
 function recognizedDirectory(dir) {
 	const info = lstatSync(dir, {throwIfNoEntry:false});
-	return info?.isDirectory() && !info.isSymbolicLink() &&
-		readdirSync(dir,{withFileTypes:true}).every(entry => entry.isFile() && game.files.some(f => f.name === entry.name));
+	if (!info?.isDirectory() || info.isSymbolicLink()) return false;
+	const known = new Set(moduleNames()), folders = new Set(moduleFolders());
+	const walk = (path, prefix) => readdirSync(path, {withFileTypes:true}).every(entry => {
+		const name = prefix + entry.name;
+		if (entry.isFile()) return known.has(name);
+		return entry.isDirectory() && !entry.isSymbolicLink() && folders.has(name) && walk(join(path, entry.name), name + "/");
+	});
+	return walk(dir, "");
+}
+function clearModule(dir, keep = false) {
+	if (!existsSync(dir)) return;
+	for (const name of moduleNames()) {
+		const file = join(dir, name);
+		if (existsSync(file)) unlinkSync(file);
+	}
+	for (const folder of moduleFolders().sort((a, b) => b.length - a.length)) {
+		const path = join(dir, folder);
+		if (existsSync(path) && !readdirSync(path).length) rmdirSync(path);
+	}
+	if (!keep) rmdirSync(dir);
 }
 const installed = () => recognizedDirectory(modulePath) === true && game.files.every(
 	f => existsSync(join(modulePath,f.name)) && hash(join(modulePath,f.name)) === f.sha256
@@ -80,11 +99,6 @@ function restoreInterruptedInstall() {
 	if (!existsSync(modulePath) && recognizedDirectory(old)) renameSync(old,modulePath);
 }
 restoreInterruptedInstall();
-function canRecover(saved) {
-	if (!saved || (saved.gameId ?? "showbase.test-game") !== game.id) return false;
-	if (fieldPilot && (saved.fieldScope !== deployment.scope || saved.guests !== false || saved.publicPilot !== true)) return false;
-	return saved.version === game.version || game.readableSaveVersions?.includes(saved.version) === true;
-}
 function roomDir(id) {
 	if (!/^[0-9a-f-]{36}$/.test(id))
 		throw Error("Некорректный идентификатор лобби");
@@ -116,14 +130,7 @@ async function install(packageFile) {
 	mkdirSync(parent, { recursive: true });
 	const old = `${modulePath}.previous`,
 		next = mkdtempSync(join(parent, "install-"));
-	const discard = (dir) => {
-		if (!existsSync(dir)) return;
-		for (const f of game.files) {
-			const file = join(dir, f.name);
-			if (existsSync(file)) unlinkSync(file);
-		}
-		rmdirSync(dir);
-	};
+	const discard = (dir) => clearModule(dir);
 	if (existsSync(old)) {
 		if (!existsSync(modulePath)) renameSync(old, modulePath);
 		else discard(old);
@@ -131,6 +138,7 @@ async function install(packageFile) {
 	try {
 		for (const f of game.files) {
 			const target = join(next, f.name);
+			mkdirSync(dirname(target), { recursive: true });
 			if (contents) writeFileSync(target, contents[f.name], {flag:"wx"});
 			else copyFileSync(join(bundle, "packages", game.directory, f.name), target);
 			if (hash(target) !== f.sha256) throw Error("Нарушена целостность пакета");
@@ -151,10 +159,7 @@ function remove() {
 	mayChange();
 	if (!lstatSync(modulePath,{throwIfNoEntry:false})) return;
 	if (!recognizedDirectory(modulePath)) throw Error("В папке модуля есть посторонние файлы");
-	for (const f of game.files) {
-		const file = join(modulePath, f.name);
-		if (existsSync(file)) unlinkSync(file);
-	}
+	clearModule(modulePath, true);
 }
 const { site: publicSite, relay: publicRelay } = deployment;
 let publicRoom = false,
@@ -170,15 +175,13 @@ let host,
 	links,
 	heartbeat,
 	shutting = false,
-	relayRetry;
+	relayRetry,
+	crashes = [];
 let queue = Promise.resolve();
 const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
-function presenceKey(saved) {
+function presenceKey() {
 	if (fieldPilot) return "";
-	const id =
-		active && publicRoom
-			? active
-			: (config.lastPublicRoom ?? (saved?.publicPilot ? saved.id : undefined));
+	const id = active && publicRoom ? active : config.lastPublicRoom;
 	if (!id) return "";
 	try {
 		const key = readFileSync(join(roomDir(id), "device.key"), "utf8").trim();
@@ -188,8 +191,7 @@ function presenceKey(saved) {
 	}
 }
 function readState() {
-	const saved = recent();
-	const key = presenceKey(saved);
+	const key = presenceKey();
 	let revision = null, hasRoomPassword = false;
 	if (active && localReady) {
 		let db;
@@ -215,6 +217,7 @@ function readState() {
 		platformReady,
 		participants,
 		running: Boolean(host),
+		room: host ? active : null,
 		online,
 		localReady,
 		code: links ? new URL(links.player).searchParams.get("room") : null,
@@ -223,11 +226,11 @@ function readState() {
 		mode: config.mode,
 		listed: config.listed,
 		data: config.data,
-		recover: canRecover(saved),
 		catalog: (diagnostic ? [diagnosticModule, ...publicCatalog] : publicCatalog).map(row => {
-			const module = catalog.find(entry => entry.id === row.id);
+			const module = library.find(entry => entry.id === row.id);
 			const sized = {...row, bytes: moduleBytes(module)};
-			return module?.externalPackage && (deployment.scope === "lotomal-lab" || module.externalPackage.releaseTag)
+			// A module bundled with this Host can be installed now, whatever the public catalogue says.
+			return module && (!module.externalPackage || deployment.scope === "lotomal-lab" || module.externalPackage.releaseTag)
 				? {...sized, status:"available",version:module.version,description:module.summary} : sized;
 		}),
 		games: library.map((m) => ({ id: m.id, title: m.title })),
@@ -281,10 +284,9 @@ function envFor(dir) {
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
 		SHOWBASE_GAME_ID: game.id,
 		SHOWBASE_LOTOMAL_FIELD: fieldPilot ? "1" : "0",
-		SHOWBASE_LOCAL_STATS_SCOPE: game.id === "lotomal" && !publicRoom ? config.statsScope : "",
-		SHOWBASE_EXPERIMENTAL_LOTOMAL: game.id === "lotomal" && !publicRoom ? "1" : "0",
-		SHOWBASE_TRANSPORT: config.mode,
-		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",
+		// The original Lotomal pages talk to Host over the protected relay; direct WebRTC is for Showbase room pages.
+		SHOWBASE_TRANSPORT: game.id === "lotomal" ? "protected" : config.mode,
+		SHOWBASE_ACCEPT_IP_EXPOSURE: game.id === "lotomal" || config.mode === "protected" ? "" : "yes",
 	};
 }
 function child(script, env, handler) {
@@ -389,26 +391,52 @@ async function startRelay(env) {
 	await wait(cp, "relay_ready");
 	return cp;
 }
-async function start(recover) {
+// Every lobby starts fresh: a lobby that stopped, or whose computer restarted, is not resumed.
+async function start() {
 	mayChange();
 	if (!installed()) throw Error("Установите проверенный модуль из магазина");
-	const saved = recent();
-	if (recover && !canRecover(saved))
-		throw Error("Нет сохранённого лобби этой версии");
-	const id = recover ? saved.id : randomUUID(),
+	const id = randomUUID(),
 		dir = roomDir(id);
 	mkdirSync(dir, { recursive: true });
 	active = id;
-	publicRoom = recover
-		? saved.publicPilot === true
-		: fieldPilot || (!game.externalPackage && config.publicPilot === true);
-	allowGuests = recover ? saved.guests !== false : config.guests !== false;
+	crashes = [];
+	publicRoom = fieldPilot || (!game.externalPackage && config.publicPilot === true);
+	// Lotomal has one player link for everyone; the lobby itself can carry a password.
+	allowGuests = (game.id === "lotomal" && !fieldPilot) || config.guests !== false;
 	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
-	port = await availablePort(recover ? saved.port : config.localGamePort ?? 4317);
+	port = await availablePort(config.localGamePort ?? 4317);
+	try {
+		await launch(id, dir);
+	} catch (e) {
+		await stop();
+		throw e;
+	}
+}
+// A Host process that exits during a lobby is started again on the same room data:
+// the code, seats, cards and marks come back and the pages reconnect by themselves.
+function relaunch(id, dir) {
+	if (active !== id || shutting) return;
+	const now = Date.now();
+	crashes = crashes.filter((t) => now - t < 60000);
+	if (crashes.length >= 3) {
+		emit({ type: "error", message: "Игра трижды за минуту завершилась с ошибкой. Лобби закрыто." });
+		return stop();
+	}
+	crashes.push(now);
+	clearInterval(heartbeat);
+	heartbeat = undefined;
+	online = false;
+	unpublish();
+	notify();
+	return new Promise((ok) => setTimeout(ok, 500))
+		.then(() => (active === id && !host && !shutting ? launch(id, dir) : undefined))
+		.catch(() => (active === id ? stop() : undefined));
+}
+async function launch(id, dir) {
 	const env = envFor(dir);
 	// The local device registry belongs to this desktop installation. Never send
 	// a device key to an already-running process occupying the preferred port.
-	try {
+	{
 		const init = child("scripts/setup.mjs", env);
 		const [exit] = await once(init, "exit");
 		if (exit !== 0) throw Error("Регистрация устройства отклонена");
@@ -416,22 +444,11 @@ async function start(recover) {
 			pairingId = createHash("sha256")
 				.update(readFileSync(join(dir, "device.key"), "utf8").trim())
 				.digest("hex");
-		} else await startRelay(env);
-		const remember = () =>
-			atomic(journal(), {
-				id,
-				port,
-				version: recover ? saved.version : game.version,
-				gameId: game.id,
-				guests: allowGuests,
-				publicPilot: publicRoom,
-				...(fieldPilot && {fieldScope: deployment.scope}),
-			});
+		} else if (!relay) await startRelay(env);
 		const cp = child("dist/apps/host-cli/main.js", env, (m) => {
 			if (m.event === "invites_ready") {
 				links = json(join(dir, "invites.json"));
 				localReady = true;
-				if (publicRoom) remember();
 				notify();
 			}
 			if (m.event === "room_online") {
@@ -441,9 +458,14 @@ async function start(recover) {
 				}
 				online = true;
 				if (!publicRoom && config.localGamePort !== port) {config.localGamePort = port; atomic(prefs,config);}
-				remember();
 				publish();
 				notify();
+			}
+			// Round results go to the organizer's client, which reports them with its own session.
+			if (m.event === "round_finished" && publicRoom && Array.isArray(m.players)) {
+				const players = m.players.filter(p => typeof p?.ticket === "string");
+				if (players.length) emit({ type: "round", room: m.room, device: pairingId, gameId: game.id,
+					round: m.round, seconds: m.seconds, players });
 			}
 			if (m.event === "registration_rejected" || m.event === "room_offline") {
 				online = false;
@@ -461,9 +483,9 @@ async function start(recover) {
 			if (m?.type === "kick") cp.emit(m.ok ? "app:kicked" : "app:kick_failed");
 		});
 		cp.once("exit", () => {
-			if (host === cp) {
-				stop().catch(() => {});
-			}
+			if (host !== cp) return;
+			host = undefined;
+			queue = queue.then(() => relaunch(id, dir)).catch(() => {});
 		});
 		await wait(cp, publicRoom ? "invites_ready" : "room_online");
 		heartbeat = setInterval(() => {
@@ -475,9 +497,6 @@ async function start(recover) {
 				emit({ type: "error", message: "Не удалось обновить состояние лобби" });
 			}
 		}, 3000);
-	} catch (e) {
-		await stop();
-		throw e;
 	}
 }
 let originalLab;
@@ -517,10 +536,15 @@ async function action(m) {
 			remove();
 			break;
 		case "start":
-			await start(false);
-			break;
-		case "recover":
-			await start(true);
+			// The client starts an internet lobby for a signed-in organizer and a local one otherwise.
+			if (m.value === "public" || m.value === "local") {
+				mayChange();
+				if (m.value === "public" && (deployment.scope === "lotomal-lab" || game.externalPackage))
+					throw Error("Эта сборка предназначена для локальных комнат");
+				if (!fieldPilot) config.publicPilot = m.value === "public";
+				atomic(prefs, config);
+			}
+			await start();
 			break;
 		case "stop":
 			await stop();
@@ -649,7 +673,7 @@ async function updatePresence(value) {
 		/[\r\n]/.test(value.cookie)
 	)
 		return false;
-	const device = presenceKey(recent());
+	const device = presenceKey();
 	if (
 		!device ||
 		(value.active && !(host ? publicRoom : config.publicPilot === true))

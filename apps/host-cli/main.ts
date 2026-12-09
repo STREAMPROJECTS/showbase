@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
 import { fieldPilot, loadGame } from "./first-party.js";
 import { Room } from "../../packages/host-runtime/index.js";
+import type { RoomApp } from "../../packages/sdk/index.js";
 import {
 	inbound,
 	errorCode,
@@ -36,9 +37,10 @@ const channels = new Map<
 	ReturnType<NonNullable<typeof rtc>["offer"]>
 >();
 const allowGuestCodes = process.env.SHOWBASE_ALLOW_GUEST_CODES !== "no";
+const loaded = await loadGame(process.env.SHOWBASE_GAME_ID);
 const room = new Room(
 	join(data, "room.sqlite"),
-	await loadGame(process.env.SHOWBASE_GAME_ID),
+	loaded.module,
 	fieldPilot ? 12 : Math.max(256, peerLimit + 16),
 	allowGuestCodes,
 	process.env.SHOWBASE_EXPERIMENTAL_LOTOMAL === "1" &&
@@ -48,9 +50,17 @@ const room = new Room(
 let listed = allowGuestCodes && process.env.SHOWBASE_PUBLIC_LISTING === "yes";
 let syncListing: (() => void) | undefined;
 const listing = () => (listed ? { gameId: room.game.manifest.id } : null);
-const participants = new Participants(room);
-const playerPath = new URL(origin).protocol === "https:" ? "/play.html" : "/";
+// The original Lotomal pages live under /lotomal/ on the site and on the local screen.
+const app = loaded.openApp !== undefined;
+const pages: Record<string, string> = app
+	? { player: "/lotomal/", owner: "/lotomal/", admin: "/lotomal/admin.html", overlay: "/lotomal/overlay.html", spectator: "/lotomal/" }
+	: {};
+const playerPath =
+	pages.player ?? (new URL(origin).protocol === "https:" ? "/play.html" : "/");
 const player = `${origin}${playerPath}?room=${room.code}`;
+// The local screen serves the room page at its root; the public site serves it at playerPath.
+const screen = (base: string, role: string) =>
+	`${base}${pages[role] ?? (base === origin ? playerPath : "/")}?room=${room.code}&role=${role}`;
 const portFile = join(data, "local-port");
 const localPort = Number(
 	process.env.SHOWBASE_LOCAL_PORT ??
@@ -58,7 +68,20 @@ const localPort = Number(
 );
 if (!Number.isInteger(localPort) || localPort < 0 || localPort > 65535)
 	throw Error("Invalid local port");
-const local = await localScreen(participants, localPort, room.code);
+const roomApp: RoomApp | undefined = loaded.openApp?.({
+	file: join(data, "lotomal.sqlite"),
+	link: (kind): string =>
+		kind === "player"
+			? player
+			: kind === "admin"
+				? `${screen(origin, "admin")}#${room.invite("admin")}`
+				: `${screen(local, "overlay")}#${room.invite("overlay", 300000, "local")}`,
+	// Results leave the Host only through the signed-in organizer's client.
+	round: (event) =>
+		console.log(JSON.stringify({ event: "round_finished", room: room.code, ...event })),
+});
+const participants: Participants<unknown, unknown> = new Participants(room, roomApp);
+const local: string = await localScreen(participants, localPort, room.code);
 writeFileSync(`${portFile}.tmp`, new URL(local).port);
 renameSync(`${portFile}.tmp`, portFile);
 let attempt = 0;
@@ -72,7 +95,7 @@ function invites(only?: string) {
 		"overlay",
 	] as const) {
 		if ((!only || only === role) && !(fieldPilot && (role === "owner" || role === "overlay"))) {
-			const base = role === "player" ? player : `${player}&role=${role}`;
+			const base = role === "player" ? player : screen(origin, role);
 			links[role] =
 				allowGuestCodes && (role === "player" || role === "spectator")
 					? base
@@ -83,7 +106,7 @@ function invites(only?: string) {
 			(!only || only === `local_${role}`)
 		) {
 			links[`local_${role}`] =
-				`${local}/?room=${room.code}&role=${role}#${room.invite(role, 300000, "local")}`;
+				`${screen(local, role)}#${room.invite(role, 300000, "local")}`;
 		}
 	}
 	const path = join(data, "invites.json");
@@ -289,6 +312,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		return;
 	}
 	if (line.trim() === "shutdown") {
+		roomApp?.close();
 		room.close();
 		process.exit(0);
 	}
