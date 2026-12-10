@@ -6,6 +6,8 @@
 **/invites.json*
 **/*.sqlite*
 dist/
+# The built SIGame table is part of the site (/quiz/); the site build does not run webpack.
+!games/sigame/web/dist/
 node_modules/
 artifacts/
 test-results/
