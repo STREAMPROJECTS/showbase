@@ -19,7 +19,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          # The exact SDK of global.json: the locked engine packages include the SDK's own ILLink version.
+          global-json-file: global.json
       # The original SIGame engine of «Своя игра» (games/sigame), run by the room tests and bundled with the Host.
       - run: dotnet build games/sigame/host -c Release -p:RestoreLockedMode=true
       - run: pnpm lint
