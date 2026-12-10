@@ -5,9 +5,8 @@
 **/device.key
 **/invites.json*
 **/*.sqlite*
-dist/
-# The built SIGame table is part of the site (/quiz/); the site build does not run webpack.
-!games/sigame/web/dist/
+# Only the root build output: games/sigame/web/dist (the built SIGame table, /quiz/) is part of the site.
+/dist/
 node_modules/
 artifacts/
 test-results/
