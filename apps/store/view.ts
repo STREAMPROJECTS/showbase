@@ -40,7 +40,7 @@ export function navigationLinks(path: string) {
   return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}><i class="nav-fill" aria-hidden="true"></i>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
  }).join("");
 }
-// Lotomal and «Своя кнопка» ship inside Showbase Host: older catalogs list Lotomal as "development",
+// Lotomal and «Своя игра» ship inside Showbase Host: older catalogs list Lotomal as "development",
 // newer as "available". Public availability stays server-owned.
 const bundledGames = new Set(["lotomal", "quiz-board"]);
 const bundled = (g: Game) => bundledGames.has(g.id) && g.status !== "soon";
@@ -142,12 +142,12 @@ export function home(games: Game[]) {
 }
 const guides: Record<string, {intro: string; steps: string[]}> = {
 	"quiz-board": {
-		intro: "Табло тем и цен, как в «Своей игре». Ведущий открывает вопрос — кто первым нажал кнопку, тот и отвечает.",
+		intro: "Оригинальная «Своя игра» Владимира Хиля. На табло темы и цены: ведущий открывает вопрос, кто первым нажал кнопку, тот и отвечает.",
 		steps: [
-			"Откройте приглашение ведущего и войдите через Twitch.",
-			"Сядьте за стол, если ведущий играет «Классику», — или просто отвечайте в режиме «Весь чат».",
-			"Жмите кнопку, когда ведущий дочитает вопрос: поспешите — получите паузу. Верный ответ приносит цену вопроса, неверный её отнимает.",
-			"В финале каждый делает ставку из своих очков и пишет ответ на последний вопрос.",
+			"Откройте приглашение ведущего и войдите через Twitch — место за столом достанется само, если оно свободно.",
+			"Выбирайте вопрос на табло, когда ваш ход, и жмите кнопку, когда ведущий дочитает вопрос.",
+			"Верный ответ приносит цену вопроса и право выбора, неверный её отнимает. Бывают вопросы со ставкой и кот в мешке.",
+			"В финале каждый убирает темы, делает ставку из своих очков и пишет ответ.",
 		],
 	},
 	lotomal: {

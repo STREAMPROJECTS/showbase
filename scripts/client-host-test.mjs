@@ -217,7 +217,8 @@ try {
 	await page.locator(".tabs [data-tab=store]").click();
 	await page.locator("#view .tile").first().waitFor({ timeout: 10000 });
 	await page.locator("#top-actions [data-tab=settings]").click();
-	await page.locator("#view [data-act=mode]").first().waitFor({ timeout: 10000 });
+	// One way to connect players, without a switch.
+	await page.locator("#view [data-part=connection]").getByText("Игроки подключаются напрямую к этому компьютеру").waitFor({ timeout: 10000 });
 	// The deliberate fetch above is the only expected CSP report.
 	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
 	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, original Lotomal organizer window, stop without resume, store, settings");

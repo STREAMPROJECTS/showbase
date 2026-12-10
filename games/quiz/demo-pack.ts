@@ -1,34 +1,31 @@
-// The built-in pack: a game is possible before anyone downloads anything.
-import type { Pack, PackQuestion, QuestionType } from "./model.js";
+// The built-in pack: a game is possible before anyone downloads anything. Written by Paracetamol.
+import type { QuestionType } from "./model.js";
+import type { Draft, DraftQuestion } from "./write.js";
 
 type Line = [
 	price: number,
 	text: string,
 	right: string[],
 	type?: QuestionType,
-	extra?: Partial<PackQuestion>,
+	extra?: Partial<DraftQuestion>,
 ];
 
 const theme = (name: string, lines: Line[]) => ({
 	name,
 	questions: lines.map(
-		([price, text, right, type = "simple", extra = {}]): PackQuestion => ({
+		([price, text, right, type = "simple", extra = {}]): DraftQuestion => ({
 			price,
 			type,
-			content: [{ kind: "text", text }],
-			answer: [],
+			text,
 			right,
-			wrong: [],
 			...extra,
 		}),
 	),
 });
 
-export const demoPack: Pack = {
-	id: "demo",
+export const demoPack: Draft = {
 	name: "Разминка от Paracetamol",
 	authors: ["Paracetamol"],
-	media: {},
 	rounds: [
 		{
 			name: "Разминка",
@@ -50,11 +47,7 @@ export const demoPack: Pack = {
 						"Как звали первого человека, полетевшего в космос?",
 						["Юрий Гагарин", "Гагарин"],
 						"secret",
-						{
-							theme: "Космос",
-							priceSet: { min: 300, max: 300, step: 0 },
-							selection: "exceptCurrent",
-						},
+						{ theme: "Космос", cost: 300 },
 					],
 					[
 						400,
@@ -137,11 +130,7 @@ export const demoPack: Pack = {
 						"Кто открыл закон всемирного тяготения?",
 						["Ньютон", "Исаак Ньютон"],
 						"secretPublicPrice",
-						{
-							theme: "Учёные",
-							priceSet: { min: 400, max: 1200, step: 400 },
-							selection: "any",
-						},
+						{ theme: "Учёные", cost: 800 },
 					],
 					[1000, "Какая планета ближе всех к Солнцу?", ["Меркурий"]],
 				]),

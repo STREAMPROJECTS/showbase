@@ -533,14 +533,19 @@ test("a clan holds 200 members, keeps a unique name and each user belongs to one
 		status: 409,
 		body: { error: "Такой клан уже есть. Придумайте другое название." },
 	});
-	// 198 members arrive straight in the disposable database; the last places go through the API.
-	for (let i = 0; i < 198; i++)
-		app.sql(
-			"INSERT INTO squad_members(user_id,squad_id,joined_at) VALUES(?,?,?)",
-			app.account(`Игрок ${i + 1}`).id,
-			squadId,
-			Date.now() + i + 1,
-		);
+	// 198 members arrive straight in the disposable database in two statements (a slow disk made 400
+	// separate writes outlast the server's keep-alive); the last places go through the API.
+	app.sql(
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<198)
+		INSERT INTO accounts(id,email,name,salt,digest)
+		SELECT printf('00000000-0000-4000-8000-%012d',i), printf('bulk-%d@example.invalid',i), 'Игрок ' || i, 'unused', 'unused' FROM n`,
+	);
+	app.sql(
+		`INSERT INTO squad_members(user_id,squad_id,joined_at)
+		SELECT id, ?, ? + CAST(substr(id, 25) AS INTEGER) FROM accounts WHERE email LIKE 'bulk-%@example.invalid'`,
+		squadId,
+		Date.now(),
+	);
 	snapshot(await leader.squads({ action: "invite", userId: joiner.id }));
 	snapshot(await leader.squads({ action: "invite", userId: last.id }));
 	snapshot(await joiner.squads({ action: "join", squadId }));

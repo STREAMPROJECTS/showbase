@@ -1,0 +1,14 @@
+<Project>
+	<!-- Vendored from https://github.com/VladimirKhil/SI at 5bf9de66301c08d9a8bb35726d741bf15f2b4cbc (MIT, see LICENSE). -->
+	<PropertyGroup>
+		<Authors>Vladimir Khil</Authors>
+		<Company>Khil-soft</Company>
+		<Copyright>Copyright © Khil-soft 2002 - 2026</Copyright>
+		<SIGameVersion>7.13.12</SIGameVersion>
+		<GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+		<NoWarn>$(NoWarn);CS1591;NU1603</NoWarn>
+		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+	</PropertyGroup>
+</Project>

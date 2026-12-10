@@ -125,7 +125,7 @@ test("existing local sessions persist with isolated libraries; new sessions requ
 		await rm(dir, { recursive: true, force: true });
 	});
 	const games = await app.api("catalog");
-	assert.deepEqual(games.body.games.map(row => [row.id,row.title]), [["lotomal","Lotomal"],["wheel-show","Поле чудес"],["quiz-board","Своя кнопка"]]);
+	assert.deepEqual(games.body.games.map(row => [row.id,row.title]), [["lotomal","Lotomal"],["wheel-show","Поле чудес"],["quiz-board","Своя игра"]]);
 	assert.deepEqual((await app.api("session")).body, { user: null, library: [] });
 	for (const path of ["register", "login", "confirm"]) {
 		const result = await app.api(path, { data: {} });

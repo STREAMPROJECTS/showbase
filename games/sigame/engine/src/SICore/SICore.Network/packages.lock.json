@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "notions": {
+        "type": "Project"
+      },
+      "sicore.connections": {
+        "type": "Project",
+        "dependencies": {
+          "SIData": "[7.13.12, )"
+        }
+      },
+      "sidata": {
+        "type": "Project"
+      },
+      "utils": {
+        "type": "Project"
+      }
+    }
+  }
+}

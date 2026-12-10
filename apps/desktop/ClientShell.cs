@@ -29,7 +29,7 @@ namespace Showbase
         const string Releases = "https://github.com/STREAMPROJECTS/showbase/releases";
         static readonly HashSet<string> BrokerCommands = new HashSet<string>
         {
-            "select", "install", "remove", "start", "stop", "mode", "public-pilot", "guests", "listed",
+            "select", "install", "remove", "start", "stop", "public-pilot", "guests", "listed",
             "link", "kick", "room-password", "original-lotomal"
         };
         static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
@@ -460,17 +460,6 @@ namespace Showbase
                 case "room-password":
                     command["value"] = ArgText(args, "value", 60);
                     break;
-                case "mode":
-                    {
-                        var mode = ArgText(args, "value", 20);
-                        if (mode != "protected" && mode != "direct-only" && mode != "prefer-direct")
-                            throw new ShellRefusal("Некорректный режим подключения.");
-                        // Direct transport reveals the organiser's addresses; the page must carry an explicit consent.
-                        if (mode != "protected" && !(args.ContainsKey("consent") && Object.Equals(args["consent"], true)))
-                            throw new ShellRefusal("Подтвердите раскрытие сетевого адреса.");
-                        command["value"] = mode;
-                        break;
-                    }
                 case "public-pilot":
                     {
                         var enabled = ArgBool(args, "value");

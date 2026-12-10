@@ -86,9 +86,8 @@ try {
 	assert.equal(state.version, game.version);
 	for (const name of game.legacyFiles) assert.equal(existsSync(join(modulePath, name)), false, "Old module file left: " + name);
 
-	// The organizer picks the direct connection: players reach this computer over WebRTC.
-	assert.equal(state.modeChosen, false);
-	await command("mode", "direct-only");
+	// One way to play: players reach this computer over WebRTC, with nothing to choose or agree to.
+	assert.equal(state.mode, "direct-only");
 	assert.equal(state.modeChosen, true);
 	await command("start", "local");
 	await until(() => state.running && state.localReady && state.online, "the local lobby");

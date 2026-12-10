@@ -1,15 +1,16 @@
-// «Своя кнопка»: reading SIQ packs (v4, v5), hostile archives, answer matching and the public file list.
+// «Своя игра»: unpacking SIQ packs (v4, v5) for the original engine, packs made in the lobby,
+// hostile archives and the public file list.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { quizFiles, quizPages, quizSession } from "../games/quiz/files.js";
-import { matches, normalize } from "../games/quiz/match.js";
-import type { Pack, PackItem } from "../games/quiz/model.js";
-import { importPack, PackError, parseContent } from "../games/quiz/siq.js";
+import { demoPack } from "../games/quiz/demo-pack.js";
+import { PackError, parseContent, storeContent, unpackPack } from "../games/quiz/siq.js";
+import { cleanDraft, contentXml, DraftError } from "../games/quiz/write.js";
 import { parseXml, XmlError } from "../games/quiz/xml.js";
-import { mp3, png, v4Pack, v4Xml, v5Pack } from "./fixtures/quiz-packs.js";
+import { mp3, png, v4Pack, v4Xml, v5Pack, v5Xml } from "./fixtures/quiz-packs.js";
 import { zip } from "./fixtures/quiz-zip.js";
 
 const dirs: string[] = [];
@@ -28,122 +29,42 @@ async function packFile(bytes: Buffer) {
 	await writeFile(file, bytes);
 	return { dir, file, media: join(dir, "media") };
 }
-const texts = (items: readonly PackItem[]) =>
-	items.flatMap((i) => (i.kind === "text" ? [i.text] : []));
-const kinds = (items: readonly PackItem[]) => items.map((i) => i.kind);
-const question = (pack: Pack, round: number, theme: number, index: number) => {
-	const q = pack.rounds[round]?.themes[theme]?.questions[index];
-	if (!q) throw new Error(`no question ${round}/${theme}/${index}`);
-	return q;
-};
-
-test("a v4 pack: types, costs, entities, markers and %-escaped media names", async () => {
-	const { file, media } = await packFile(v4Pack());
-	const pack = await importPack(file, media);
+test("a v4 pack is unpacked for the engine: content.xml, Texts/ and every media file by sha256", async () => {
+	const { dir, file, media } = await packFile(v4Pack());
+	const packs = join(dir, "packs");
+	const pack = await unpackPack(file, media, packs);
 	expect(pack.name).toBe("Пак четвёртой версии");
 	expect(pack.authors).toEqual(["Автор Один", "Автор Два"]);
 	expect(pack.publisher).toBe("Тестовое издательство");
 	expect(pack.id).toMatch(/^[0-9a-f]{64}$/);
-	expect(pack.rounds.map((r) => [r.name, r.final])).toEqual([
-		["Первый раунд", false],
-		["Финал", true],
-	]);
-	const first = pack.rounds[0]?.themes[0];
-	expect(first?.name).toBe("Разное & всякое");
-	expect(first?.comment).toBe("Комментарий темы");
-
-	const simple = question(pack, 0, 0, 0);
-	expect(simple.type).toBe("simple");
-	expect(texts(simple.content)).toEqual(["Простой вопрос про <скобки> и ёлку"]);
-	expect(simple.right).toEqual(["Ёлка", "Ель"]);
-	expect(texts(question(pack, 0, 0, 1).content)).toEqual([
-		"Вопрос со ставкой & <тегами>",
-	]);
-	expect(question(pack, 0, 0, 1).type).toBe("stake");
-
-	const cat = question(pack, 0, 0, 2);
-	expect(cat).toMatchObject({
-		type: "secret",
-		theme: "Кошачья тема",
-		selection: "exceptCurrent",
-		// cost 0: the smallest or the largest price of the round
-		priceSet: { min: 100, max: 500 },
-	});
-	const bag = question(pack, 0, 0, 3);
-	expect(bag).toMatchObject({
-		type: "secretPublicPrice",
-		selection: "any",
-		priceSet: { min: 100, max: 500, step: 200 },
-	});
-	const gift = question(pack, 0, 0, 4);
-	expect(gift).toMatchObject({
-		type: "secretNoQuestion",
-		priceSet: { min: 700, max: 700 },
-	});
-
-	const sponsored = question(pack, 0, 1, 0);
-	expect(sponsored.type).toBe("noRisk");
-	expect(kinds(sponsored.content)).toEqual(["text", "image"]);
-	expect(kinds(sponsored.answer)).toEqual(["audio"]);
-	expect(sponsored.wrong).toEqual(["Собака"]);
-	expect(sponsored.comment).toBe("Рыжий кот");
-	const image = sponsored.content[1];
-	const audio = sponsored.answer[0];
-	if (image?.kind !== "image" || audio?.kind !== "audio")
-		throw new Error("media");
-	expect(audio.duration).toBe(5000);
-	expect(pack.media[image.media]).toEqual({
-		kind: "image",
-		mime: "image/png",
-		bytes: png.length,
-	});
-	expect(pack.media[audio.media]?.mime).toBe("audio/mpeg");
-	expect(readFileSync(join(media, image.media))).toEqual(png);
-	expect(readFileSync(join(media, audio.media))).toEqual(mp3);
-
-	// An empty cell, a missing file, an outside link and an SVG never become media.
-	expect(question(pack, 0, 1, 1).content).toEqual([]);
-	expect(texts(question(pack, 0, 1, 2).content)[0]).toContain("нет файла");
-	expect(texts(question(pack, 0, 1, 3).content)[0]).toContain("внешней ссылке");
-	expect(texts(question(pack, 0, 1, 4).content)[0]).toContain(
-		"не показывается",
-	);
-	expect(Object.keys(pack.media)).toHaveLength(2);
-	// Only content-addressed files remain: no temporary parts.
-	expect(readdirSync(media).sort()).toEqual(Object.keys(pack.media).sort());
-	expect(question(pack, 1, 0, 0).price).toBe(0);
+	expect([pack.rounds, pack.questions]).toEqual([2, 12]);
+	expect(readFileSync(join(packs, pack.id, "content.xml"), "utf8")).toBe(v4Xml);
+	expect(readFileSync(join(packs, pack.id, "Texts", "authors.xml"), "utf8")).toBe("<authors/>");
+	// Archive names stay as SIGame wrote them (the engine matches escaped and plain names itself).
+	const image = pack.files[`Images/${encodeURIComponent("кот рыжий.png")}`] as string;
+	const audio = pack.files["Audio/мяу.mp3"] as string;
+	expect(Object.keys(pack.files).sort()).toEqual([`Images/${encodeURIComponent("кот рыжий.png")}`, "Audio/мяу.mp3"].sort());
+	expect(pack.media[image]).toEqual({ kind: "image", mime: "image/png", bytes: png.length });
+	expect(pack.media[audio]).toEqual({ kind: "audio", mime: "audio/mpeg", bytes: mp3.length });
+	expect(readFileSync(join(media, image))).toEqual(png);
+	expect(readFileSync(join(media, audio))).toEqual(mp3);
+	// An SVG is never served; no temporary parts remain.
+	expect(readdirSync(media).sort()).toEqual([image, audio].sort());
 });
 
-test("a v5 pack: params, numberSet, selection mode, placement, durations and unknown types", async () => {
-	const { file, media } = await packFile(v5Pack());
-	const pack = await importPack(file, media);
+test("a v5 pack: the counts for the library and the media of every kind", async () => {
+	const { dir, file, media } = await packFile(v5Pack());
+	const pack = await unpackPack(file, media, join(dir, "packs"));
 	expect(pack.name).toBe("Пак пятой версии");
-	const first = question(pack, 0, 0, 0);
-	expect(kinds(first.content)).toEqual(["text", "image", "audio", "video"]);
-	expect(first.content[1]).toMatchObject({ placement: "screen" });
-	expect(first.content[2]).toMatchObject({ duration: 5000 });
-	expect(kinds(first.answer)).toEqual(["image"]);
+	expect([pack.rounds, pack.questions]).toEqual([1, 8]);
+	expect(Object.keys(pack.files).sort()).toEqual(["Audio/звук.mp3", "Images/картинка.png", "Images/ответ.png", "Video/clip.mp4"]);
 	expect(
 		Object.values(pack.media)
 			.map((m) => m.mime)
 			.sort(),
 	).toEqual(["audio/mpeg", "image/png", "image/png", "video/mp4"]);
-	expect(question(pack, 0, 0, 1)).toMatchObject({
-		type: "secret",
-		theme: "Секретная тема",
-		selection: "any",
-		priceSet: { min: 100, max: 500, step: 200 },
-	});
-	expect(question(pack, 0, 0, 2).type).toBe("stake");
-	expect(question(pack, 0, 0, 3).type).toBe("forAll");
-	expect(question(pack, 0, 0, 4).type).toBe("noRisk");
-	expect(question(pack, 0, 0, 5)).toMatchObject({
-		type: "secretNoQuestion",
-		priceSet: { min: 600, max: 600 },
-	});
-	expect(question(pack, 0, 0, 6).type).toBe("simple");
-	expect(question(pack, 0, 0, 7).content).toEqual([]);
-	expect(question(pack, 0, 0, 8).price).toBe(-1);
+	const parsed = parseContent(v5Xml);
+	expect(parsed.rounds[0]?.themes[0]?.questions[1]).toMatchObject({ type: "secret", theme: "Секретная тема" });
 });
 
 test("the same media in two packs is stored once", async () => {
@@ -153,18 +74,74 @@ test("the same media in two packs is stored once", async () => {
 	const b = join(dir, "b.siq");
 	await writeFile(a, v5Pack());
 	await writeFile(b, v5Pack({ video: Buffer.alloc(1000, 9) }));
-	const first = await importPack(a, media);
-	const second = await importPack(b, media);
+	const first = await unpackPack(a, media, join(dir, "packs"));
+	const second = await unpackPack(b, media, join(dir, "packs"));
 	expect(first.id).not.toBe(second.id);
 	const shared = Object.keys(first.media).filter((k) => k in second.media);
 	expect(shared).toHaveLength(3);
 	expect(readdirSync(media)).toHaveLength(5);
 });
 
+test("a pack made in the lobby is written in format 5 and reads back", async () => {
+	const dir = await temp();
+	const draft = cleanDraft({
+		name: "  Мой   пак ",
+		authors: ["Paracetamol", ""],
+		rounds: [
+			{
+				name: "Первый",
+				themes: [
+					{
+						name: "Тема <1> & «кавычки»",
+						questions: [
+							{ price: 100, text: "Вопрос\u0001 с <тегом>", right: ["Ответ", " "], type: "simple" },
+							{ price: 200, text: "Кот", right: ["Мяу"], type: "secret", theme: "Секрет", cost: 300 },
+							{ price: 300, text: "", right: [] },
+						],
+					},
+					{ name: "", questions: [] },
+				],
+			},
+			{ name: "Финал", final: true, themes: [{ name: "Последняя", questions: [{ price: 500, text: "Финальный", right: ["Да"], type: "stake" }] }] },
+		],
+	});
+	expect(draft.name).toBe("Мой пак");
+	expect(draft.rounds[0]?.themes).toHaveLength(1);
+	expect(draft.rounds[0]?.themes[0]?.questions).toHaveLength(2);
+	// The final round has no prices or special questions.
+	expect(draft.rounds[1]?.themes[0]?.questions[0]).toMatchObject({ price: 0, type: "simple" });
+	const xml = contentXml(draft, new Date("2026-12-10T00:00:00Z"));
+	expect(xml).toContain('<package name="Мой пак" version="5" date="2026-12-10"');
+	expect(xml).toContain("Тема &lt;1&gt; &amp; «кавычки»");
+	expect(xml).not.toContain("\u0001");
+	expect(xml).toContain('<question price="200" type="secret"><params><param name="theme">Секрет</param><param name="price" type="numberSet"><numberSet minimum="300" maximum="300" /></param>');
+	const parsed = parseContent(xml);
+	expect(parsed.rounds.map((r) => [r.name, r.final])).toEqual([
+		["Первый", false],
+		["Финал", true],
+	]);
+	expect(parsed.rounds[0]?.themes[0]?.questions[1]).toMatchObject({ type: "secret", theme: "Секрет" });
+	const stored = await storeContent(xml, join(dir, "packs"));
+	expect([stored.rounds, stored.questions, stored.files, stored.media]).toEqual([2, 3, {}, {}]);
+	expect(readFileSync(join(dir, "packs", stored.id, "content.xml"), "utf8")).toBe(xml);
+	// What cannot be written is refused with a reason.
+	expect(() => cleanDraft({ name: "", rounds: [] })).toThrow(DraftError);
+	expect(() => cleanDraft({ name: "x", rounds: [{ themes: [{ name: "t", questions: [{ text: "без ответа", right: [] }] }] }] })).toThrow(/Нет ответа/);
+	expect(() => cleanDraft({ name: "x", rounds: [{ themes: [{ name: "", questions: [{ text: "q", right: ["a"] }] }] }] })).toThrow(/Назовите/);
+	expect(() => cleanDraft({ name: "x", rounds: Array.from({ length: 11 }, () => ({ themes: [] })) })).toThrow(/10 раундов/);
+});
+
+test("the built-in pack is a valid format-5 pack by Paracetamol", () => {
+	const parsed = parseContent(contentXml(demoPack));
+	expect(parsed.authors).toEqual(["Paracetamol"]);
+	expect(parsed.rounds.length).toBeGreaterThanOrEqual(2);
+	expect(parsed.rounds.at(-1)?.final).toBe(true);
+});
+
 test("broken and hostile packs are refused with a clear reason", async () => {
 	const refuse = async (bytes: Buffer, reason: RegExp) => {
 		const { file, media } = await packFile(bytes);
-		const error = await importPack(file, media).catch((e: unknown) => e);
+		const error = await unpackPack(file, media, join(media, "..", "packs")).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(PackError);
 		expect((error as Error).message).toMatch(reason);
 		if (existsSync(media))
@@ -256,7 +233,7 @@ test("pack limits: too many questions, themes, files", () => {
 	);
 	return (async () => {
 		const { file, media } = await packFile(many);
-		await expect(importPack(file, media)).rejects.toThrow(/много файлов/);
+		await expect(unpackPack(file, media, join(media, "..", "packs"))).rejects.toThrow(/много файлов/);
 	})();
 });
 
@@ -277,34 +254,26 @@ test("the XML reader skips declarations, never expands entities and refuses deep
 	});
 });
 
-test("answers match forgivingly but not too much", () => {
-	expect(normalize("  «Ёжик»  в тумане! ")).toBe("ежик в тумане");
-	expect(matches("ёлка", ["Ёлка"])).toBe(true);
-	expect(matches("Elka", ["Ёлка"])).toBe(false);
-	expect(matches("Матраскин", ["Матроскин"])).toBe(true);
-	expect(matches("Мотроскен", ["Матроскин"])).toBe(false);
-	expect(matches("пушкин", ["Александр Сергеевич Пушкин"])).toBe(true);
-	expect(matches("Алиса", ["Алиса в Стране чудес / Алиса"])).toBe(true);
-	expect(matches("париж", ["Париж (столица Франции)"])).toBe(true);
-	expect(matches("1961", ["1962"])).toBe(false);
-	expect(matches("9", ["Девять", "9"])).toBe(true);
-	expect(matches("", ["что угодно"])).toBe(false);
-	expect(matches("кот", ["Кит"])).toBe(false);
-});
-
 test("the public file list points at real sources and keeps the pages separate", () => {
 	expect(quizPages).toEqual({
 		player: "/quiz/",
 		spectator: "/quiz/",
 		owner: "/quiz/host.html",
 		admin: "/quiz/host.html",
-		overlay: "/quiz/overlay.html",
+		overlay: "/quiz/",
 	});
 	expect(quizSession).toBe("/quiz/session.js");
 	const urls = quizFiles.map(([url]) => url);
 	expect(new Set(urls).size).toBe(urls.length);
 	for (const page of Object.values(quizPages)) expect(urls).toContain(page);
 	expect(urls).toContain(quizSession);
+	// The table is the built SIGame client with its GPL license; it loads our session script first.
+	expect(urls).toEqual(expect.arrayContaining(["/quiz/LICENSE.txt", "/quiz/config.js", "/quiz/sigame-session.js"]));
+	expect(urls.filter((url) => /^\/quiz\/main\.[0-9a-f]+\.js$/.test(url))).toHaveLength(1);
+	const table = readFileSync("games/sigame/web/dist/index.html", "utf8");
+	const order = ['<script type="module" src="sigame-session.js"></script>', 'src="config.js"', 'src="main.'].map((s) => table.indexOf(s));
+	expect(order[0]).toBeGreaterThan(0);
+	expect(order).toEqual([...order].sort((a, b) => a - b));
 	for (const [url, source, mime] of quizFiles) {
 		expect(url.startsWith("/quiz/")).toBe(true);
 		if (source.startsWith("dist/")) {
@@ -327,7 +296,7 @@ test("the public file list points at real sources and keeps the pages separate",
 	expect(shim).toContain(
 		'const local = "__SHOWBASE_LOCAL__" as unknown as boolean',
 	);
-	for (const page of ["play", "host", "overlay", "ui", "session"]) {
+	for (const page of ["host", "ui", "session", "sigame-session"]) {
 		const source = readFileSync(`games/quiz/public/${page}.ts`, "utf8");
 		expect(source).not.toMatch(/\balert\(|\bconfirm\(|\bprompt\(/);
 		expect(source).not.toMatch(/innerHTML/);

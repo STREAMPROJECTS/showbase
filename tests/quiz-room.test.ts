@@ -1,517 +1,397 @@
-// «Своя кнопка» inside a room: acknowledgements and retries, restart, frame sizes, media access,
-// identities, the round report and the organizer's pack library.
+// «Своя игра» inside a room: the lobby, the pack library, the SIGame library, and a real game in the
+// original SIGame engine (games/sigame/host, built with `dotnet build games/sigame/host -c Release`).
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
-import type { AppFrame, ItemView } from "../games/quiz/model.js";
-import {
-	openQuiz,
-	parts,
-	profilePicture,
-	type QuizActor,
-	type QuizApp,
-} from "../games/quiz/showbase.js";
-import { importPack } from "../games/quiz/siq.js";
-import { PackLibrary } from "../games/quiz/store.js";
-import { mp4, png, v5Pack } from "./fixtures/quiz-packs.js";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, expect, test } from "vitest";
+import type { AppFrame } from "../games/quiz/model.js";
+import { openQuiz, parts, type QuizActor, type QuizApp, type QuizOptions } from "../games/quiz/showbase.js";
+import { Storage } from "../games/quiz/storage.js";
+import { png } from "./fixtures/quiz-packs.js";
 import { zip } from "./fixtures/quiz-zip.js";
 
+const engine = join(process.cwd(), "games/sigame/host/bin/Release/net10.0/win-x64/sigame-host.exe");
 const dirs: string[] = [];
 const apps: QuizApp[] = [];
 afterEach(async () => {
-	vi.useRealTimers();
 	for (const app of apps.splice(0)) app.close();
-	for (const dir of dirs.splice(0))
-		await rm(dir, { recursive: true, force: true });
+	await new Promise((done) => setTimeout(done, 300));
+	for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 async function temp() {
-	const dir = await mkdtemp(join(tmpdir(), "showbase-quiz-room-"));
+	const dir = await mkdtemp(join(tmpdir(), "showbase-sigame-room-"));
 	dirs.push(dir);
 	return dir;
 }
 const site = "https://showbase.example";
 const link = (kind: "player" | "admin" | "overlay") =>
-	kind === "player"
-		? `${site}/quiz/?room=ABC123`
-		: `http://127.0.0.1:47000/quiz/${kind}`;
+	kind === "player" ? `${site}/quiz/?room=ABC123` : `http://127.0.0.1:47000/quiz/${kind}`;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-function lobby(dir: string, data = "room") {
+function lobby(dir: string, extra: Partial<QuizOptions> = {}) {
 	const rounds: Record<string, unknown>[] = [];
 	const app = openQuiz({
-		data: join(dir, data),
+		data: join(dir, "room"),
 		library: join(dir, "library"),
 		link,
 		round: (event) => rounds.push(event),
-		host: { name: "Ведущий", avatar: "🎩" },
+		host: { name: "Ведущий" },
+		helper: { command: engine, args: [] },
+		grace: 200,
+		...extra,
 	});
 	apps.push(app);
 	return { app, rounds };
 }
-const flush = () => vi.advanceTimersByTime(300);
-const fake = () =>
-	vi.useFakeTimers({
-		toFake: ["setTimeout", "clearTimeout", "Date"],
-		now: new Date("2026-12-10T12:00:00Z"),
-	});
 
 let counter = 0;
-function screen(
-	app: QuizApp,
-	peer: string,
-	actor: QuizActor,
-	relay = !peer.startsWith("local/"),
-) {
-	const messages: AppFrame[] = [];
+function screen(app: QuizApp, peer: string, actor: QuizActor) {
+	const frames: AppFrame[] = [];
 	const oversize: number[] = [];
 	const pending = new Map<string, string[]>();
-	let raw = 0;
 	app.connect(
 		peer,
 		actor,
 		(body) => {
-			raw++;
 			const size = Buffer.byteLength(JSON.stringify(body));
 			if (size > 15000) oversize.push(size);
+			// Pages drop frames without the protocol version.
+			if (body.v !== 1) oversize.push(-1);
 			if (body.type === "app-part") {
-				const id = String(body.id);
-				const list = pending.get(id) ?? [];
+				const list = pending.get(String(body.id)) ?? [];
 				list[Number(body.i)] = String(body.s);
-				pending.set(id, list);
+				pending.set(String(body.id), list);
 				if (list.filter((x) => x !== undefined).length === Number(body.n)) {
-					pending.delete(id);
-					messages.push(JSON.parse(list.join("")) as AppFrame);
+					pending.delete(String(body.id));
+					frames.push(JSON.parse(list.join("")) as AppFrame);
 				}
-			} else messages.push(body as unknown as AppFrame);
+			} else frames.push(body as unknown as AppFrame);
 		},
-		relay,
+		!peer.startsWith("local/"),
 	);
-	const model = () => {
-		const out: Partial<AppFrame> = {};
-		for (const m of messages) {
-			if (m.view) out.view = m.view;
-			if (m.me !== undefined) out.me = m.me;
-			if (m.owner) out.owner = m.owner;
-			if (m.join) out.join = m.join;
-		}
-		return out;
-	};
+	const texts = () => frames.flatMap((f) => (f.si ?? []).map((m) => m.Text));
 	return {
-		messages,
+		frames,
 		oversize,
-		get raw() {
-			return raw;
-		},
-		model,
-		send(
-			op: string,
-			data: Record<string, unknown> = {},
-			cid = `c${++counter}`,
-		) {
+		texts,
+		lobby: () => [...frames].reverse().find((f) => f.lobby)?.lobby,
+		seat: () => [...frames].reverse().find((f) => f.seat)?.seat,
+		async send(op: string, data: Record<string, unknown> = {}, cid = `c${++counter}`) {
 			app.receive(peer, { op, cid, ...data });
-			return [...messages].reverse().find((m) => m.ack === cid);
+			for (let i = 0; i < 600; i++) {
+				const ack = [...frames].reverse().find((m) => m.ack === cid);
+				if (ack) return ack;
+				await wait(20);
+			}
+			throw Error(`no answer to ${op}`);
 		},
 		media(id: string, offset = 0) {
-			const before = messages.length;
+			const before = frames.length;
 			app.receive(peer, { op: "media", id, offset });
-			return messages.slice(before).find((m) => m.media)?.media;
+			return frames.slice(before).find((m) => m.media)?.media;
 		},
 	};
 }
-const ownerActor: QuizActor = {
-	id: "owner-seat",
-	role: "owner",
-	name: "Ведущий",
-};
-const playerActor = (id: string, name = id): QuizActor => ({
-	id,
-	role: "player",
-	name,
-});
-
-test("commands are acknowledged once; a retry repeats the answer without repeating the effect", async () => {
-	const dir = await temp();
-	fake();
-	const { app } = lobby(dir);
-	const owner = screen(app, "local/owner", ownerActor);
-	const a = screen(app, "peer-a", playerActor("a", "Аня"));
-	screen(app, "peer-b", playerActor("b", "Боря"));
-	flush();
-	expect(owner.model().join).toEqual({
-		url: `${site}/quiz/?room=ABC123`,
-		site: "showbase.example",
-		code: "ABC123",
-	});
-	expect(owner.model().view?.table.map((p) => p.name)).toEqual(["Аня", "Боря"]);
-	expect(owner.model().view?.host).toEqual({ name: "Ведущий", avatar: "🎩" });
-	expect(owner.send("start", {}, "start-1")).toMatchObject({ ok: true });
-	expect(owner.send("next", {}, "next-1")).toMatchObject({ ok: true });
-	flush();
-	expect(owner.model().view?.phase).toBe("board");
-	// The same cid again: the same answer, the game does not restart.
-	expect(owner.send("start", {}, "start-1")).toMatchObject({ ok: true });
-	flush();
-	expect(owner.model().view?.phase).toBe("board");
-	// A refusal is remembered too.
-	expect(a.send("press", {}, "press-1")).toMatchObject({
-		ok: false,
-		code: "NOT_NOW",
-	});
-	expect(a.send("press", {}, "press-1")).toMatchObject({
-		ok: false,
-		code: "NOT_NOW",
-	});
-	// Players cannot run the show; broken requests get no answer and break nothing.
-	expect(a.send("start")).toMatchObject({ ok: false, code: "INVALID_PAYLOAD" });
-	expect(a.send("upload-token")).toMatchObject({
-		ok: false,
-		code: "FORBIDDEN",
-	});
-	expect(a.send("delete-pack", { pack: "x" })).toMatchObject({
-		ok: false,
-		code: "FORBIDDEN",
-	});
-	const count = a.messages.length;
-	app.receive("peer-a", { op: "press", cid: "bad cid with spaces" });
-	app.receive("peer-a", "not an object");
-	app.receive("peer-a", null);
-	app.receive("nobody", { op: "start", cid: "x" });
-	expect(a.messages.length).toBe(count);
-	const spectator = screen(app, "peer-v", {
-		id: "v",
-		role: "spectator",
-		name: "Зритель",
-	});
-	expect(spectator.send("press")).toMatchObject({
-		ok: false,
-		code: "FORBIDDEN",
-	});
-	flush();
-	expect(spectator.model().me).toBeUndefined();
-	expect(spectator.model().owner).toBeUndefined();
-	expect(a.model().owner).toBeUndefined();
-	expect(a.model().me).toMatchObject({ id: "a", seated: true });
-	// hello: the page lost its copy, the room sends everything again.
-	const before = a.messages.length;
-	app.receive("peer-a", { op: "hello" });
-	flush();
-	expect(a.messages.slice(before).some((m) => m.view && m.me)).toBe(true);
-});
-
-test("a restarted lobby resumes the same game, paused, with players and answers", async () => {
-	const dir = await temp();
-	fake();
-	let { app } = lobby(dir);
-	let owner = screen(app, "local/owner", ownerActor);
-	const a = screen(app, "peer-a", playerActor("a"));
-	screen(app, "peer-b", playerActor("b"));
-	owner.send("start");
-	owner.send("next");
-	// Equal scores: the room draws who chooses first. The showman hands the turn to a.
-	expect(owner.send("chooser", { player: "a" })).toMatchObject({ ok: true });
-	// a chooses «Котики 200»: the demo board, the first theme, question index 1.
-	expect(a.send("pick", { theme: 0, question: 1 })).toMatchObject({ ok: true });
-	// The question is read, then the button opens.
-	vi.advanceTimersByTime(5000);
-	flush();
-	expect(owner.model().view?.phase).toBe("buzz");
-	expect(a.send("press")).toMatchObject({ ok: true });
-	expect(a.send("answer", { text: "девять" })).toMatchObject({ ok: true });
-	flush();
-	expect(owner.model().owner?.typed).toBe("девять");
-	app.close();
-	apps.splice(apps.indexOf(app), 1);
-	vi.advanceTimersByTime(60000);
-
-	({ app } = lobby(dir));
-	owner = screen(app, "local/owner", ownerActor);
-	flush();
-	const view = owner.model().view;
-	expect(view?.phase).toBe("judging");
-	expect(view?.table.map((p) => p.id)).toEqual(["a", "b"]);
-	expect(owner.model().owner?.typed).toBe("девять");
-	// Judging has no clock: nothing to pause. A question with a clock resumes paused.
-	expect(owner.send("judge", { right: true })).toMatchObject({ ok: true });
-	flush();
-	expect(owner.model().view?.table.find((p) => p.id === "a")?.score).toBe(200);
-	owner.send("next");
-	const b = screen(app, "peer-b", playerActor("b"));
-	expect(b.send("pick", { theme: 1, question: 0 })).toMatchObject({
-		ok: false,
-	});
-	const a2 = screen(app, "peer-a2", playerActor("a"));
-	expect(a2.send("pick", { theme: 1, question: 0 })).toMatchObject({
-		ok: true,
-	});
-	app.close();
-	apps.splice(apps.indexOf(app), 1);
-	vi.advanceTimersByTime(3_600_000);
-	({ app } = lobby(dir));
-	owner = screen(app, "local/owner", ownerActor);
-	flush();
-	expect(owner.model().view).toMatchObject({ phase: "reading", paused: true });
-	expect(owner.model().view?.deadline).toBeUndefined();
-	expect(owner.send("resume")).toMatchObject({ ok: true });
-	flush();
-	expect(owner.model().view?.paused).toBe(false);
-	expect(owner.model().view?.deadline).toBeGreaterThan(Date.now());
-});
-
-test("every frame fits the relay, however many people came", async () => {
-	const dir = await temp();
-	fake();
-	const { app } = lobby(dir);
-	const owner = screen(app, "local/owner", ownerActor);
-	owner.send("settings", { settings: { mode: "hall" } });
-	const people = Array.from({ length: 400 }, (_, i) =>
-		screen(
-			app,
-			`peer-${i}`,
-			playerActor(`p${i}`, `Очень длинное имя зрителя номер ${i} 🙂🙂`),
-		),
-	);
-	flush();
-	owner.send("start");
-	owner.send("next");
-	owner.send("pick", { theme: 0, question: 0 });
-	for (const [i, p] of people.entries())
-		p.send("answer", { text: `ответ номер ${i} ${"ё".repeat(80)}` });
-	flush();
-	const model = owner.model();
-	expect(model.owner?.players).toHaveLength(300);
-	expect(model.owner?.playersTotal).toBe(400);
-	expect(model.owner?.groups).toHaveLength(60);
-	expect(model.view?.lobby.total).toBe(400);
-	expect(owner.oversize).toEqual([]);
-	for (const p of people.slice(0, 5)) expect(p.oversize).toEqual([]);
-	const frame = parts({ type: "app", text: "😀".repeat(20000) });
-	expect(frame.length).toBeGreaterThan(1);
-	for (const f of frame)
-		expect(Buffer.byteLength(JSON.stringify(f))).toBeLessThanOrEqual(15000);
-	expect(JSON.parse(frame.map((f) => f.s).join(""))).toEqual({
-		type: "app",
-		text: "😀".repeat(20000),
-	});
-});
-
-test("media: phones get what is on screen, video only the stream and the showman, in small chunks", async () => {
-	const dir = await temp();
-	const file = join(dir, "v5.siq");
-	await writeFile(file, v5Pack());
-	const pack = await importPack(file, join(dir, "library", "media"));
-	const library = new PackLibrary(join(dir, "library", "packs.sqlite"));
-	library.addPack({ ...pack }, pack.bytes, Date.now());
-	library.close();
-	fake();
-	const { app } = lobby(dir);
-	const owner = screen(app, "local/owner", ownerActor);
-	const a = screen(app, "peer-a", playerActor("a"));
-	const spectator = screen(app, "peer-v", {
-		id: "v",
-		role: "spectator",
-		name: "v",
-	});
-	const overlay = screen(app, "peer-o", {
-		id: "o",
-		role: "overlay",
-		name: "OBS",
-	});
-	expect(owner.send("pack", { pack: pack.id })).toMatchObject({ ok: true });
-	expect(owner.send("pack", { pack: "f".repeat(64) })).toMatchObject({
-		ok: false,
-		code: "BAD_PACK",
-	});
-	const first = pack.rounds[0]?.themes[0]?.questions[0];
-	const id = (kind: string) => {
-		const item = first?.content.find((i) => i.kind === kind);
-		if (!item || item.kind === "text") throw new Error(kind);
-		return item.media;
-	};
-	const answerImage = first?.answer[0];
-	if (!answerImage || answerImage.kind === "text") throw new Error("answer");
-	// Before the question, nothing.
-	expect(a.media(id("image"))).toMatchObject({ error: "denied" });
-	expect(overlay.media(id("video"))).toMatchObject({ error: "denied" });
-	// The showman may preview anything of the chosen pack.
-	expect(owner.media(id("video"))).toMatchObject({
-		offset: 0,
-		total: mp4.length,
-	});
-	expect(app.media(id("image"))).toMatchObject({
-		mime: "image/png",
-		bytes: png.length,
-	});
-	expect(app.media("0".repeat(64))).toBeUndefined();
-	expect(app.media("../../secret")).toBeUndefined();
-	owner.send("start");
-	owner.send("next");
-	expect(a.send("pick", { theme: 0, question: 0 })).toMatchObject({ ok: true });
-	flush();
-	const content = a.model().view?.question?.content as ItemView[];
-	expect(
-		content.map((i) =>
-			i.kind === "text" ? "text" : `${i.kind}:${i.available}`,
-		),
-	).toEqual(["text", "image:true", "audio:true", "video:false"]);
-	const image = a.media(id("image"));
-	expect(Buffer.from(image?.data ?? "", "base64")).toEqual(png);
-	expect(spectator.media(id("audio"))).toMatchObject({ offset: 0 });
-	expect(a.media(id("video"))).toMatchObject({ error: "denied" });
-	expect(a.media(answerImage.media)).toMatchObject({ error: "denied" });
-	expect(a.media(id("image"), -5)).toMatchObject({ error: "denied" });
-	expect(a.media("not-a-hash")).toBeUndefined();
-	// The video in 48 KB chunks, each split to fit the relay.
-	const chunks: Buffer[] = [];
-	for (let offset = 0; offset < mp4.length; ) {
-		const chunk = overlay.media(id("video"), offset);
-		const data = Buffer.from(chunk?.data ?? "", "base64");
-		expect(data.length).toBeGreaterThan(0);
-		expect(data.length).toBeLessThanOrEqual(48 * 1024);
-		chunks.push(data);
-		offset += data.length;
+async function until<T>(what: string, check: () => T | undefined | false, ms = 30_000): Promise<T> {
+	const end = Date.now() + ms;
+	for (;;) {
+		const value = check();
+		if (value) return value;
+		if (Date.now() > end) throw Error(`timed out waiting for ${what}`);
+		await wait(50);
 	}
-	expect(Buffer.concat(chunks)).toEqual(mp4);
-	expect(chunks.length).toBe(2);
-	expect(overlay.oversize).toEqual([]);
-	expect(owner.oversize).toEqual([]);
-	// The answer's picture opens with the answer.
-	owner.send("skip");
-	expect(a.media(answerImage.media)).toMatchObject({ offset: 0 });
+}
+const owner: QuizActor = { id: "owner-seat", role: "owner", name: "Ведущий" };
+const player = (id: string, name = id): QuizActor => ({ id, role: "player", name });
+
+/** A pack with one image question: one picture is the question, another the answer. */
+function imagePack() {
+	const answer = Buffer.concat([png, Buffer.from([7])]);
+	const xml = `<?xml version="1.0" encoding="utf-8"?>
+<package name="Картинки" version="5" date="2026-12-10" xmlns="https://github.com/VladimirKhil/SI/blob/master/assets/siq_5.xsd">
+<info><authors><author>Paracetamol</author></authors></info>
+<rounds><round name="Один"><themes><theme name="Звери"><questions>
+<question price="100"><params><param name="question" type="content"><item type="image" isRef="True">кот.png</item></param>
+<param name="answer" type="content"><item type="image" isRef="True">ответ.png</item></param></params><right><answer>Кот</answer></right></question>
+</questions></theme></themes></round></rounds></package>`;
+	return zip([
+		{ name: "content.xml", data: xml },
+		{ name: `Images/${encodeURIComponent("кот.png")}`, data: png },
+		{ name: "Images/ответ.png", data: answer },
+	]);
+}
+
+test("the engine is built for these tests", () => {
+	expect(existsSync(engine), "run: dotnet build games/sigame/host -c Release").toBe(true);
 });
 
-test("identities: Twitch, emoji and site avatars only; the round report carries tickets and the organizer", async () => {
+test("a game in the original engine: seats, the table, media only once shown, chat and the end", async () => {
 	const dir = await temp();
-	fake();
-	const { app, rounds } = lobby(dir);
-	const owner = screen(app, "local/owner", ownerActor);
-	const a = screen(app, "peer-a", playerActor("a", "a"));
-	const b = screen(app, "peer-b", playerActor("b", "b"));
-	const ticket = "123e4567-e89b-42d3-a456-426614174000";
-	app.receive("peer-a", {
-		op: "identify",
-		ticket,
-		name: "  Анна   Каренина ",
-		avatar:
-			"https://static-cdn.jtvnw.net/jtv_user_pictures/abc-profile_image-300x300.png",
+	const { app } = lobby(dir);
+	const host = screen(app, "local/owner", owner);
+	const anya = screen(app, "a", player("a", "Аня"));
+	const borya = screen(app, "b", player("b", "Аня"));
+	const late = screen(app, "c", player("c", "Вера"));
+	const watcher = screen(app, "w", { id: "w", role: "spectator", name: "Зритель" });
+	const obs = screen(app, "local/obs", { id: "obs", role: "overlay", name: "OBS" });
+	expect(anya.lobby()).toMatchObject({ running: false });
+	// The organizer sees who is waiting at the table page; players do not.
+	await until("the waiting players", () => host.lobby()?.waiting?.length === 3);
+	expect(host.lobby()?.waiting).toEqual(["Аня", "Аня", "Вера"]);
+	expect(anya.lobby()?.waiting).toBeUndefined();
+	// Organizer pages see the settings and the library; players do not.
+	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	expect(anya.lobby()?.packs).toBeUndefined();
+
+	expect(await anya.send("settings", { players: 2 })).toMatchObject({ ok: false, code: "FORBIDDEN" });
+	expect(await anya.send("si", { text: "START" })).toMatchObject({ ok: false, code: "NOT_SEATED" });
+	const file = join(dir, "pictures.siq");
+	await writeFile(file, imagePack());
+	const token = (await host.send("upload-token")).token as string;
+	const uploaded = await app.upload(token, file, imagePack().length);
+	expect(uploaded).toMatchObject({ status: 200, body: { ok: true, pack: { name: "Картинки", questions: 1, media: 2 } } });
+	const packId = (uploaded.body.pack as { id: string }).id;
+	await until("the chosen pack", () => host.lobby()?.packId === packId);
+	expect(await host.send("settings", { players: 2, mode: "Classic", oral: false })).toMatchObject({ ok: true });
+	expect(await host.send("start")).toMatchObject({ ok: true });
+	expect(await host.send("start")).toMatchObject({ ok: false, code: "RUNNING" });
+
+	// Seats: the organizer is the showman, two players at the table, the rest watch.
+	await until("seats", () => [host, anya, borya, late, watcher, obs].every((s) => s.seat()?.result === "Success"));
+	expect(host.seat()).toMatchObject({ role: "Showman", name: "Ведущий", view: "table" });
+	expect(anya.seat()).toMatchObject({ role: "Player", name: "Аня" });
+	expect(borya.seat()).toMatchObject({ role: "Player", name: "Аня 2" });
+	expect(late.seat()).toMatchObject({ role: "Viewer", name: "Вера" });
+	expect(watcher.seat()).toMatchObject({ role: "Viewer" });
+	expect(obs.seat()).toMatchObject({ role: "Viewer", view: "overlay" });
+	await until("persons", () => anya.frames.some((f) => f.persons?.some((p) => p.Name === "Аня 2" && p.IsOnline)));
+
+	// Media of the pack: nobody but the showman before it is on screen.
+	const ids = readdirSync(join(dir, "library", "media")).filter((f) => /^[0-9a-f]{64}$/.test(f));
+	expect(ids).toHaveLength(2);
+	for (const id of ids) {
+		expect(anya.media(id)).toMatchObject({ id, error: "denied" });
+		expect(host.media(id)).toMatchObject({ id, offset: 0 });
+	}
+
+	// The showman drives the original engine with MOVE until the question is on screen.
+	expect(await host.send("si", { text: "START" })).toMatchObject({ ok: true });
+	const shown = await until(
+		"the question",
+		() => {
+			app.receive("local/owner", { op: "si", cid: `m${++counter}`, text: "MOVE\n1" });
+			return anya.texts().find((t) => t.includes("https://sbm.invalid/"));
+		},
+		60_000,
+	);
+	const question = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/.exec(shown)?.[1] as string;
+	const answer = ids.find((id) => id !== question) as string;
+	const frame = anya.frames.find((f) => f.si?.some((m) => m.Text === shown));
+	expect(frame?.mime?.[question]).toBe("image/png");
+	expect(anya.media(question)).toMatchObject({ id: question, offset: 0, total: png.length, mime: "image/png" });
+	expect(Buffer.from(anya.media(question)?.data ?? "", "base64")).toEqual(png);
+	expect(anya.media(answer)).toMatchObject({ error: "denied" });
+	expect(watcher.media(question)).toMatchObject({ offset: 0 });
+	expect(anya.media(question, 10_000)).toMatchObject({ error: "denied" });
+	expect(anya.media("../../etc")).toBeUndefined();
+	expect(app.media(question)).toMatchObject({ mime: "image/png", bytes: png.length });
+
+	// Chat reaches the table, not the OBS scene; spam is slowed down.
+	expect(await anya.send("say", { text: "  привет\u0007 всем  " })).toMatchObject({ ok: true });
+	await until("chat", () => borya.frames.some((f) => f.si?.some((m) => !m.IsSystem && m.Text === "привет  всем" && m.Sender === "Аня")));
+	expect(obs.frames.some((f) => f.si?.some((m) => !m.IsSystem))).toBe(false);
+	for (let i = 0; i < 7; i++) await anya.send("say", { text: `спам ${i}` });
+	expect(await anya.send("say", { text: "ещё" })).toMatchObject({ ok: false, code: "TOO_FAST" });
+
+	// Engine-internal messages never pass for a person.
+	const before = host.texts().length;
+	await anya.send("si", { text: "CONNECT\nfake" });
+	await wait(300);
+	expect(host.texts().slice(before).some((t) => t.includes("fake"))).toBe(false);
+
+	// Nothing a person receives is over the relay frame size.
+	expect([host, anya, borya, late, watcher, obs].flatMap((s) => s.oversize)).toEqual([]);
+
+	// The organizer ends the game: every table hears why, the lobby is open again.
+	expect(await host.send("stop")).toMatchObject({ ok: true });
+	expect([...anya.frames].reverse().find((f) => f.closed)?.closed).toBe("Ведущий закончил игру.");
+	await until("lobby", () => host.lobby()?.running === false);
+	expect(anya.media(question)).toMatchObject({ error: "denied" });
+}, 120_000);
+
+test("a person who drops out keeps the seat for a moment, then the seat is free", async () => {
+	const dir = await temp();
+	const { app } = lobby(dir, { grace: 1500 });
+	const host = screen(app, "local/owner", owner);
+	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	screen(app, "a1", player("a", "Аня"));
+	// Four seats chosen, one player came: one seat, so no question goes to an empty place.
+	expect(await host.send("settings", { players: 4 })).toMatchObject({ ok: true });
+	expect(await host.send("start")).toMatchObject({ ok: true });
+	await until("persons", () => host.frames.some((f) => f.persons?.some((p) => p.Name === "Аня" && p.IsOnline)));
+	const seated = [...host.frames].reverse().find((f) => f.persons)?.persons ?? [];
+	expect(seated.filter((p) => p.Role === "Player")).toHaveLength(1);
+	app.disconnect("a1");
+	await wait(300);
+	const back = screen(app, "a2", player("a", "Аня"));
+	expect(back.seat()).toMatchObject({ result: "Success", role: "Player", name: "Аня" });
+	app.disconnect("a2");
+	await until(
+		"the seat to free",
+		() => [...host.frames].reverse().find((f) => f.persons)?.persons?.some((p) => p.Role === "Player" && !p.IsOnline),
+		10_000,
+	);
+	const other = screen(app, "b", player("b", "Боря"));
+	await until("the new player", () => other.seat()?.role === "Player");
+}, 60_000);
+
+test("the lobby without an engine, the restart notice and frame parts", async () => {
+	const dir = await temp();
+	const { app } = lobby(dir, { helper: null });
+	const host = screen(app, "local/owner", owner);
+	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	expect(host.lobby()?.engine).toBe(false);
+	expect(await host.send("start")).toMatchObject({ ok: false, code: "NO_ENGINE" });
+	expect(await host.send("settings", { players: 40, mode: "Quiz", oral: true })).toMatchObject({ ok: true });
+	expect(host.lobby()).toMatchObject({ players: 12, mode: "Quiz", oral: true });
+	expect(await host.send("settings", { mode: "Казино" })).toMatchObject({ ok: true });
+	expect(host.lobby()?.mode).toBe("Quiz");
+	expect(await host.send("pack", { pack: "f".repeat(64) })).toMatchObject({ ok: false, code: "BAD_PACK" });
+	const demo = host.lobby()?.packs?.find((p) => p.demo)?.id as string;
+	expect(await host.send("delete-pack", { pack: demo })).toMatchObject({ ok: false, code: "BAD_PACK" });
+	app.close();
+	apps.splice(apps.indexOf(app), 1);
+
+	// A game the Host lost on restart is reported once in the lobby.
+	const db = new DatabaseSync(join(dir, "room", "quiz.sqlite"));
+	const row = db.prepare("SELECT json FROM lobby").get() as { json: string };
+	db.prepare("UPDATE lobby SET json=?").run(JSON.stringify({ ...JSON.parse(row.json), running: true }));
+	db.close();
+	const again = lobby(dir, { helper: null }).app;
+	const next = screen(again, "local/owner", owner);
+	expect(next.lobby()).toMatchObject({ running: false, notice: expect.stringMatching(/перезапускал/) });
+
+	const big = parts({
+		type: "app",
+		si: Array.from({ length: 300 }, (_, i) => ({ IsSystem: true, Sender: "@", Text: `ТЕКСТ ${i} ${"ё".repeat(100)}` })),
 	});
-	app.receive("peer-b", {
-		op: "identify",
-		ticket: "not-a-ticket",
-		name: "Борис",
-		avatar: "https://evil.example/tracker.png",
-	});
-	flush();
-	const players = owner.model().owner?.players ?? [];
-	expect(players.map((p) => [p.name, p.avatar])).toEqual([
-		[
-			"Анна Каренина",
-			"https://static-cdn.jtvnw.net/jtv_user_pictures/abc-profile_image-300x300.png",
-		],
-		["Борис", ""],
-	]);
-	expect(
-		profilePicture(
-			`${site}/api/avatar/123e4567-e89b-42d3-a456-426614174000?v=3`,
-			site,
-		),
-	).toBeDefined();
-	expect(
-		profilePicture(`${site}/api/avatar/../../x?v=3`, site),
-	).toBeUndefined();
-	expect(profilePicture("🦊", site)).toBe("🦊");
-	expect(profilePicture("javascript:alert(1)", site)).toBeUndefined();
-	expect(
-		profilePicture("http://static-cdn.jtvnw.net/x.png", site),
-	).toBeUndefined();
-	owner.send("start");
-	owner.send("next");
-	owner.send("chooser", { player: "a" });
-	expect(a.send("pick", { theme: 0, question: 0 })).toMatchObject({ ok: true });
-	owner.send("open");
-	a.send("press");
-	a.send("answer", { text: "котёнок" });
-	owner.send("judge", { right: true });
-	vi.advanceTimersByTime(90_000);
-	expect(owner.send("end")).toMatchObject({ ok: true });
-	expect(rounds).toHaveLength(1);
-	expect(rounds[0]).toMatchObject({ seconds: 90, drawn: 1 });
-	expect(String(rounds[0]?.round)).toMatch(/^\d+\/1$/);
-	expect(rounds[0]?.players).toEqual([
-		{ ticket, won: true, rank: 1, seconds: 90 },
-		{ organizer: true, won: false, rank: null, seconds: 90 },
-	]);
-	// Ending again reports nothing new.
-	expect(owner.send("end")).toMatchObject({ ok: false, code: "NOT_NOW" });
-	expect(rounds).toHaveLength(1);
-	flush();
-	expect(b.model().view?.winners).toEqual(["a"]);
+	expect(big.length).toBeGreaterThan(1);
+	for (const part of big) expect(Buffer.byteLength(JSON.stringify(part))).toBeLessThanOrEqual(15000);
+	expect(JSON.parse(big.map((p) => p.s).join("")).si).toHaveLength(300);
 });
 
-test("the pack library: upload once, offered in the next lobby, deleted with its media", async () => {
+test("the pack library: an own pack from the editor, choosing, deleting with its media", async () => {
 	const dir = await temp();
-	const first = lobby(dir, "lobby-1");
-	const owner = screen(first.app, "local/owner", ownerActor);
-	const upload = async (bytes: Buffer, token?: string, size = bytes.length) => {
-		const file = join(dir, `upload-${++counter}.part`);
-		await writeFile(file, bytes);
-		const t = token ?? (owner.send("upload-token")?.token as string);
-		const result = await first.app.upload(t, file, size);
-		expect(existsSync(file)).toBe(false);
-		return result;
-	};
-	const token = owner.send("upload-token")?.token as string;
-	expect(token).toMatch(/^[0-9a-f]{64}$/);
-	expect(first.app.uploadAllowed(token)).toBe(500 * 1024 * 1024);
-	expect(first.app.uploadAllowed("nope")).toBeUndefined();
-	const ok = await upload(v5Pack(), token);
-	expect(ok).toMatchObject({
-		status: 200,
-		body: { ok: true, pack: { name: "Пак пятой версии", questions: 7 } },
-	});
-	// A token works once.
-	expect(await upload(v5Pack(), token)).toMatchObject({ status: 403 });
-	expect(await upload(v5Pack(), "f".repeat(64))).toMatchObject({ status: 403 });
-	expect(await upload(v5Pack(), undefined, 10)).toMatchObject({ status: 400 });
-	expect(await upload(v5Pack(), undefined, 600 * 1024 * 1024)).toMatchObject({
-		status: 413,
-	});
-	const broken = await upload(zip([{ name: "content.xml", data: "<oops" }]));
-	expect(broken).toMatchObject({ status: 400, body: { ok: false } });
-	expect(String(broken.body.message)).toMatch(/повреждено/);
-	await new Promise((r) => setTimeout(r, 300));
-	const model = owner.model().owner;
-	const id = model?.packId as string;
-	expect(id).toMatch(/^[0-9a-f]{64}$/);
-	expect(model?.packs.map((p) => p.name)).toEqual([
-		"Разминка от Paracetamol",
-		"Пак пятой версии",
-	]);
-	const mediaDir = join(dir, "library", "media");
-	expect(readdirSync(mediaDir)).toHaveLength(4);
-	// The lobby's own state stays in its folder; the packs live in the library.
-	expect(statSync(join(dir, "lobby-1", "quiz.sqlite")).isFile()).toBe(true);
-	expect(existsSync(join(dir, "lobby-1", "media"))).toBe(false);
-	first.app.close();
-	apps.splice(apps.indexOf(first.app), 1);
+	const { app } = lobby(dir, { helper: null });
+	const host = screen(app, "local/owner", owner);
+	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	const draftFile = join(dir, "draft.json");
+	await writeFile(
+		draftFile,
+		JSON.stringify({
+			name: "Мой пак",
+			authors: ["Paracetamol"],
+			rounds: [{ name: "Р", themes: [{ name: "Т", questions: [{ price: 100, text: "Вопрос?", right: ["Ответ"] }] }] }],
+		}),
+	);
+	const token = (await host.send("draft-token")).token as string;
+	expect(app.uploadAllowed(token)).toBe(4 * 1024 * 1024);
+	const saved = await app.upload(token, draftFile, statSync(draftFile).size);
+	expect(saved).toMatchObject({ status: 200, body: { ok: true, pack: { name: "Мой пак", questions: 1, source: "editor" } } });
+	const mine = (saved.body.pack as { id: string }).id;
+	await until("the chosen pack", () => host.lobby()?.packId === mine);
+	await host.send("draft", { pack: mine });
+	expect(host.frames.find((f) => f.draft)?.draft).toMatchObject({ pack: mine, draft: { name: "Мой пак" } });
+	// A used token does not work twice; a broken draft is refused with a reason.
+	expect(app.uploadAllowed(token)).toBeUndefined();
+	const bad = join(dir, "bad.json");
+	await writeFile(bad, JSON.stringify({ name: "x", rounds: [{ themes: [{ name: "t", questions: [{ text: "q", right: [] }] }] }] }));
+	const token2 = (await host.send("draft-token")).token as string;
+	expect(await app.upload(token2, bad, 80)).toMatchObject({ status: 400 });
+	await writeFile(bad, JSON.stringify({ name: "x", rounds: [{ themes: [{ name: "t", questions: [{ text: "q", right: [] }] }] }] }));
+	const token3 = (await host.send("draft-token")).token as string;
+	expect(await app.upload(token3, bad, statSync(bad).size)).toMatchObject({ status: 400, body: { message: expect.stringMatching(/Нет ответа/) } });
 
-	const second = lobby(dir, "lobby-2");
-	const host = screen(second.app, "local/owner", ownerActor);
-	await new Promise((r) => setTimeout(r, 300));
-	expect(host.model().owner?.packId).toBe("demo");
-	expect(host.model().owner?.packs.map((p) => p.id)).toEqual(["demo", id]);
-	expect(host.send("pack", { pack: id })).toMatchObject({ ok: true });
-	expect(host.send("delete-pack", { pack: id })).toMatchObject({
+	// An uploaded pack with media; deleting it removes its files, the choice falls back to the built-in pack.
+	const file = join(dir, "pictures.siq");
+	await writeFile(file, imagePack());
+	const token4 = (await host.send("upload-token")).token as string;
+	const uploaded = await app.upload(token4, file, imagePack().length);
+	const pictures = (uploaded.body.pack as { id: string }).id;
+	expect(readdirSync(join(dir, "library", "media"))).toHaveLength(2);
+	expect(await host.send("delete-pack", { pack: pictures })).toMatchObject({ ok: true });
+	expect(readdirSync(join(dir, "library", "media"))).toHaveLength(0);
+	expect(existsSync(join(dir, "library", "packs", pictures))).toBe(false);
+	expect(host.lobby()?.packs?.find((p) => p.demo)?.id).toBe(host.lobby()?.packId);
+	// Another lobby of this organizer sees the same library.
+	const other = openQuiz({ data: join(dir, "room2"), library: join(dir, "library"), link, helper: null });
+	apps.push(other);
+	const second = screen(other, "local/owner2", owner);
+	await until("library", () => second.lobby()?.packs?.some((p) => p.id === mine));
+});
+
+test("the SIGame library: the list once an hour, a download into the library, honest errors", async () => {
+	const dir = await temp();
+	const calls: string[] = [];
+	const siq = imagePack();
+	const id = "3a9676c8-d697-4c43-94dc-3f87c73747c7";
+	const fetcher = (async (input: string | URL | Request) => {
+		const url = String(input);
+		calls.push(url);
+		const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+		if (url.includes("facets/authors")) return json([{ id: 6, name: "SYLAR" }]);
+		if (url.includes("facets/tags")) return json([{ id: 41, name: "Кино" }]);
+		if (url.includes("facets/restrictions")) return json([{ id: 2, name: "Age", value: "12+" }]);
+		if (url.includes("facets/")) return json([]);
+		if (url.includes("packages?"))
+			return json({
+				packages: [
+					{
+						id,
+						name: "Кинопак",
+						authorIds: [6],
+						tagIds: [41],
+						restrictionIds: [2],
+						questionCount: 1,
+						size: siq.length,
+						rounds: [{ name: "Один" }],
+						contentTypeStatistic: { text: 1, image: 2 },
+						downloadCount: 5,
+						directContentUri: `https://vladimirkhil.com/sistorage/packages/${id}.siq`,
+					},
+					{ id: "00000000-0000-4000-8000-000000000001", name: "Чужая ссылка", directContentUri: "https://evil.example/pack.siq" },
+				],
+				total: 2,
+			});
+		if (url.endsWith(`${id}.siq`)) return new Response(new Uint8Array(siq));
+		return new Response("", { status: 404 });
+	}) as typeof fetch;
+	const { app } = lobby(dir, { helper: null, storage: new Storage(fetcher) });
+	const host = screen(app, "local/owner", owner);
+	const anya = screen(app, "a", player("a"));
+	expect(await anya.send("storage-list")).toMatchObject({ ok: false, code: "FORBIDDEN" });
+	expect(await host.send("storage-list")).toMatchObject({ ok: true });
+	const list = host.frames.find((f) => f.storage)?.storage;
+	// A pack whose file is not on SIStorage itself is not offered.
+	expect(list).toEqual([expect.objectContaining({ id, name: "Кинопак", authors: ["SYLAR"], tags: ["Кино"], age: "12+", media: ["image"] })]);
+	await host.send("storage-list");
+	expect(calls.filter((c) => c.includes("packages?"))).toHaveLength(1);
+	expect(await host.send("storage-get", { id })).toMatchObject({ ok: true });
+	await until("the downloaded pack", () => host.lobby()?.packs?.find((p) => p.name === "Картинки"));
+	const stored = host.lobby()?.packs?.find((p) => p.name === "Картинки");
+	expect(stored).toMatchObject({ source: "storage", media: 2 });
+	expect(host.lobby()?.packId).toBe(stored?.id);
+	expect(await host.send("storage-get", { id: "00000000-0000-4000-8000-000000000002" })).toMatchObject({
 		ok: false,
-		code: "PACK_IN_USE",
+		code: "PACK",
+		message: expect.stringMatching(/нет в библиотеке/),
 	});
-	expect(host.send("delete-pack", { pack: "demo" })).toMatchObject({
-		ok: false,
-		code: "BAD_PACK",
-	});
-	host.send("pack", { pack: "demo" });
-	expect(host.send("delete-pack", { pack: id })).toMatchObject({ ok: true });
-	await new Promise((r) => setTimeout(r, 300));
-	expect(host.model().owner?.packs.map((p) => p.id)).toEqual(["demo"]);
-	expect(readdirSync(mediaDir)).toEqual([]);
+	expect(await host.send("storage-get", { id: "../x" })).toMatchObject({ ok: false, code: "BAD_PACK" });
+	// Offline: the organizer hears it plainly.
+	const offline = new Storage((async () => {
+		throw new TypeError("fetch failed");
+	}) as typeof fetch);
+	await expect(offline.packs()).rejects.toThrow(/недоступна/);
 });

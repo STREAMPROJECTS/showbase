@@ -1,947 +1,631 @@
-// The showman's screen: pack, mode, players, judging and the flow of the game.
-import type {
-	OwnerView,
-	PublicView,
-	QuestionView,
-	Settings,
-} from "../model.js";
+// The organizer's lobby of «Своя игра»: the pack (own, uploaded, made here or from the SIGame
+// library), the table settings, start and stop. The game itself is played at the table page,
+// where the organizer sits as the showman in the original SIGame client.
+import type { AppFrame, LobbyView, PackSummary, StorageView } from "../model.js";
+import type { Draft, DraftQuestion, DraftRound } from "../write.js";
 import { openSession } from "./session.js";
-import {
-	act,
-	askDialog,
-	avatar,
-	count,
-	board,
-	byId,
-	confirmDialog,
-	content,
-	h,
-	type Model,
-	merge,
-	modeNames,
-	phaseLine,
-	points,
-	present,
-	priceChoices,
-	questionHead,
-	rulesBox,
-	signed,
-	statusBanner,
-	timerBar,
-	timers,
-	toast,
-	typeNames,
-} from "./ui.js";
+import { act, byId, confirmDialog, count, h, present, rebuild, statusBanner, toast } from "./ui.js";
 
 const session = openSession();
-const model: Model = {};
-document.body.dataset.role = "owner";
+const params = new URLSearchParams(location.search);
+const role = params.get("role") === "admin" ? "admin" : "owner";
 statusBanner(session);
-timers(session);
-byId("rules").replaceWith(rulesBox());
-const setup = byId("setup");
-const center = byId("center");
-const side = byId("side");
-const top = byId("top-actions");
+const gameBox = byId("game");
+const packsBox = byId("packs");
+const peopleBox = byId("people");
 const roomBox = byId("room");
-const packName = byId("pack");
+const packLine = byId("pack");
 
-let setupKey = "";
-let questionKey = "";
-let uploading: { name: string; share: number } | undefined;
+type Pack = PackSummary & { source: string; demo: boolean };
+let lobby: LobbyView | undefined;
+let tab: "mine" | "storage" | "editor" = "mine";
+let library: StorageView[] | undefined;
+let libraryLoading = false;
+let query = "";
+let tag = "";
+let shown = 30;
+let uploading: number | undefined;
+const editorKey = "showbase/quiz/draft";
 
-const inGame = (view: PublicView) =>
-	view.phase !== "lobby" && view.phase !== "end";
-const questionPhases = [
-	"special",
-	"bidding",
-	"giving",
-	"pricing",
-	"staking",
-	"reading",
-	"buzz",
-	"answering",
-	"judging",
-	"writing",
-	"review",
-];
-const name = (id: string | undefined) => {
-	if (!id) return "";
-	return (
-		model.owner?.players.find((p) => p.id === id)?.name ??
-		model.view?.table.find((p) => p.id === id)?.name ??
-		"Игрок"
-	);
-};
+const tableLink = () => `./?room=${encodeURIComponent(session.room)}&role=${role}`;
 const megabytes = (n: number) =>
-	!n
-		? "встроенный"
-		: n < 1024 * 1024
-			? "меньше 1 МБ"
-			: `${(n / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`;
+	n < 1024 * 1024 ? "меньше 1 МБ" : `${(n / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`;
+const sourceNames: Record<string, string> = {
+	demo: "встроенный",
+	upload: "загружен",
+	editor: "создан здесь",
+	storage: "из библиотеки SIGame",
+};
+
+session.onStatus((status) => {
+	if (status.state === "online") void session.send("hello", { page: "lobby" });
+});
+session.onFrame((frame: AppFrame) => {
+	if (frame.lobby) {
+		lobby = frame.lobby;
+		paint();
+	}
+	if (frame.storage) {
+		library = frame.storage;
+		libraryLoading = false;
+		if (tab === "storage") paintPacks();
+	}
+	if (frame.draft) {
+		if (frame.draft.draft) {
+			draft = frame.draft.draft as Draft;
+			saveDraft();
+			tab = "editor";
+			paintPacks(true);
+		} else toast("Этот пак можно только заменить новым: исходник не сохранился.", "error");
+	}
+});
+
+function paint() {
+	paintGame();
+	paintPeople();
+	if (tab !== "editor") paintPacks();
+	const pack = lobby?.pack;
+	packLine.textContent = pack ? pack.name : "";
+	const join = lobby?.join;
+	roomBox.replaceChildren(
+		...(join
+			? [
+					h("span", { class: "quiet", text: "Код лобби" }),
+					h("b", { text: join.code }),
+					h("button", {
+						type: "button",
+						text: "Скопировать ссылку",
+						onclick: () =>
+							void navigator.clipboard.writeText(join.url).then(
+								() => toast("Ссылка для игроков скопирована."),
+								() => toast(join.url),
+							),
+					}),
+				]
+			: []),
+	);
+}
+
+// ---------- the game ----------
+
+function stageLine(stage: LobbyView["stage"]) {
+	if (!stage) return "Игроки садятся за стол. Начните игру за столом ведущего.";
+	if (stage.stage === "Round" || stage.stage === "Final")
+		return `${stage.stage === "Final" ? "Финал" : "Раунд"} «${stage.name}»${stage.total ? ` · ${stage.current} из ${stage.total}` : ""}`;
+	if (stage.stage === "After") return "Игра окончена.";
+	return "Игра начинается.";
+}
+
+function paintGame() {
+	if (!lobby) return;
+	const l = lobby;
+	if (l.running) {
+		rebuild(gameBox, () => [
+			h("h2", { text: "Идёт игра" }),
+			h("p", { text: stageLine(l.stage) }),
+			l.ready ? null : h("p", { class: "quiet loading", text: "Запускаем движок игры…" }),
+			h(
+				"div",
+				{ class: "row-buttons" },
+				h("a", { class: "button primary", href: tableLink(), text: "Открыть стол ведущего" }),
+				h("button", {
+					type: "button",
+					class: "danger",
+					text: "Закончить игру",
+					onclick: async () => {
+						if (await confirmDialog({ title: "Закончить игру?", text: "Счёт этой игры не сохранится.", action: "Закончить", danger: true }))
+							await act(session, "stop");
+					},
+				}),
+			),
+		]);
+		return;
+	}
+	const modes = l.modes ?? [];
+	rebuild(gameBox, () => [
+		h("h2", { text: "Новая игра" }),
+		l.notice ? h("p", { class: "notice-inline", text: l.notice }) : null,
+		l.engine === false
+			? h("p", { class: "notice-inline", text: "Движок игры не найден на этом компьютере. Переустановите Showbase." })
+			: null,
+		h(
+			"div",
+			{ class: "settings" },
+			h(
+				"label",
+				{ class: "field" },
+				h("span", { text: "Мест за столом, не больше" }),
+				select(
+					Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)]),
+					String(l.players ?? 4),
+					(value) => void act(session, "settings", { players: Number(value) }),
+				),
+			),
+			h(
+				"label",
+				{ class: "field" },
+				h("span", { text: "Правила" }),
+				select(
+					modes.map((m) => [m.id, m.name]),
+					l.mode ?? "Classic",
+					(value) => void act(session, "settings", { mode: value }),
+				),
+			),
+			h(
+				"label",
+				{ class: "field inline" },
+				h("input", {
+					type: "checkbox",
+					checked: l.oral === true,
+					onchange: (event: Event) => void act(session, "settings", { oral: (event.target as HTMLInputElement).checked }),
+				}),
+				h("span", { text: "Ответы вслух: игроки говорят ответ в эфире, вы отмечаете верно или нет" }),
+			),
+		),
+		h(
+			"p",
+			{ class: "quiet" },
+			"Пак: ",
+			h("b", { text: l.pack?.name ?? "не выбран" }),
+			l.pack?.authors.length ? ` · ${l.pack.authors.join(", ")}` : "",
+		),
+		h("button", {
+			type: "button",
+			class: "primary big",
+			disabled: !l.pack || l.engine === false || Boolean(l.busy),
+			text: "Начать игру",
+			onclick: async () => {
+				const ack = await act(session, "start");
+				if (ack.ok) location.href = tableLink();
+			},
+		}),
+		h("p", { class: "quiet", text: "Игра идёт по правилам оригинальной «Своей игры» Владимира Хиля: вы — ведущий за столом, игроки входят по ссылке." }),
+	]);
+}
+
+function select(options: string[][], value: string, change: (value: string) => void) {
+	const el = h("select", { onchange: (event: Event) => change((event.target as HTMLSelectElement).value) });
+	for (const [id, label] of options) el.append(h("option", { value: id, text: label ?? id, selected: id === value }));
+	return el;
+}
+
+function paintPeople() {
+	if (!lobby) return;
+	const waiting = lobby.waiting ?? [];
+	const persons = lobby.persons ?? [];
+	const players = persons.filter((p) => p.Role === "Player");
+	const viewers = persons.filter((p) => p.Role === "Viewer" && p.Name);
+	rebuild(peopleBox, () => [
+		h("h2", { text: "За столом" }),
+		!lobby?.running
+			? waiting.length
+				? h(
+						"div",
+						{},
+						h("p", { class: "quiet", text: `Ждут игры: ${count(waiting.length, "игрок", "игрока", "игроков")}. Мест будет столько, сколько пришло, но не больше выбранного.` }),
+						h("ul", { class: "people" }, ...waiting.map((name) => h("li", {}, h("b", { text: name })))),
+					)
+				: h("p", { class: "quiet", text: "Пока никто не зашёл. Отправьте игрокам ссылку — вверху. Они сядут за стол, когда начнётся игра." })
+			: h(
+					"ul",
+					{ class: "people" },
+					...players.map((p) =>
+						h("li", { class: p.IsOnline ? "" : "away" }, h("b", { text: p.Name || "свободное место" }), p.Name && !p.IsOnline ? h("small", { text: "не в сети" }) : null),
+					),
+				),
+		viewers.length ? h("p", { class: "quiet", text: `Смотрят: ${count(viewers.length, "зритель", "зрителя", "зрителей")}` }) : null,
+	]);
+}
 
 // ---------- packs ----------
 
-async function upload(file: File) {
-	if (!/\.siq$/i.test(file.name))
-		return toast("Нужен файл пака с расширением .siq.", "error");
-	if (file.size > 500 * 1024 * 1024)
-		return toast("Пак больше 500 МБ — такой не поместится.", "error");
-	const ack = await act(session, "upload-token");
-	if (!ack.ok || !ack.token) return;
-	uploading = { name: file.name, share: 0 };
-	setupKey = "";
-	paint();
-	const xhr = new XMLHttpRequest();
-	xhr.open("POST", "/app/upload");
-	xhr.setRequestHeader("X-Showbase-Upload", ack.token);
-	xhr.setRequestHeader("Content-Type", "application/octet-stream");
-	xhr.upload.onprogress = (event) => {
-		if (!uploading || !event.lengthComputable) return;
-		uploading.share = event.loaded / event.total;
-		const bar = setup.querySelector<HTMLElement>(".upload-progress");
-		bar?.style.setProperty("--left", uploading.share.toFixed(3));
-		const label = setup.querySelector<HTMLElement>(".upload-label");
-		if (label)
-			label.textContent =
-				uploading.share >= 1
-					? "Распаковываем вопросы и картинки…"
-					: `Загружаем ${Math.round(uploading.share * 100)}%`;
-	};
-	const finish = (message: string, ok: boolean) => {
-		uploading = undefined;
-		setupKey = "";
-		toast(message, ok ? "info" : "error");
-		paint();
-	};
-	xhr.onload = () => {
-		let body: {
-			ok?: boolean;
-			message?: string;
-			pack?: { name: string; questions: number };
-		} = {};
-		try {
-			body = JSON.parse(xhr.responseText) as typeof body;
-		} catch {}
-		if (xhr.status === 200 && body.ok && body.pack)
-			finish(
-				`Пак «${body.pack.name}» готов: ${count(body.pack.questions, "вопрос", "вопроса", "вопросов")}.`,
-				true,
-			);
-		else finish(body.message ?? "Не удалось загрузить пак.", false);
-	};
-	xhr.onerror = () =>
-		finish("Связь с Showbase прервалась во время загрузки.", false);
-	xhr.send(file);
+function paintPacks(force = false) {
+	if (!lobby) return;
+	if (tab === "editor" && !force) return;
+	const tabs = h(
+		"div",
+		{ class: "tabs", role: "tablist" },
+		...(
+			[
+				["mine", "Мои паки"],
+				["storage", "Библиотека SIGame"],
+				["editor", "Создать пак"],
+			] as const
+		).map(([id, label]) =>
+			h("button", {
+				type: "button",
+				role: "tab",
+				"aria-selected": String(tab === id),
+				class: tab === id ? "active" : "",
+				text: label,
+				onclick: () => {
+					tab = id;
+					if (id === "storage" && !library && !libraryLoading) loadLibrary();
+					paintPacks(true);
+				},
+			}),
+		),
+	);
+	const busy = lobby.busy ? h("p", { class: "quiet loading", text: lobby.busy }) : null;
+	const body = tab === "mine" ? minePanel() : tab === "storage" ? storagePanel() : editorPanel();
+	packsBox.replaceChildren(...([tabs, busy, ...body].filter(present) as Node[]));
 }
 
-function packsPanel(owner: OwnerView, lobby: boolean) {
+function minePanel(): (Node | null)[] {
+	const l = lobby as LobbyView;
+	const local = session.local;
 	const picker = h("input", { type: "file", accept: ".siq", hidden: true });
 	picker.addEventListener("change", () => {
 		const file = picker.files?.[0];
-		picker.value = "";
 		if (file) void upload(file);
 	});
-	const list = h("div", { class: "packs" });
-	for (const pack of owner.packs) {
-		const chosen = pack.id === owner.packId;
-		list.append(
+	return [
+		local
+			? h(
+					"div",
+					{ class: "row-buttons" },
+					picker,
+					h("button", { type: "button", text: uploading !== undefined ? `Загружаем ${Math.round(uploading * 100)}%` : "Загрузить пак .siq", disabled: uploading !== undefined || Boolean(l.busy), onclick: () => picker.click() }),
+				)
+			: h("p", { class: "quiet", text: "Загружать и создавать паки можно на компьютере ведущего." }),
+		h(
+			"ul",
+			{ class: "packs" },
+			...(l.packs ?? []).map((p) => packCard(p, l)),
+		),
+	];
+}
+
+function packCard(p: Pack, l: LobbyView) {
+	const chosen = p.id === l.packId;
+	return h(
+		"li",
+		{ class: chosen ? "chosen" : "" },
+		h("div", null, h("b", { text: p.name }), h("small", { text: [p.authors.join(", "), sourceNames[p.source] ?? ""].filter(Boolean).join(" · ") })),
+		h(
+			"small",
+			{ class: "quiet" },
+			[count(p.rounds, "раунд", "раунда", "раундов"), count(p.questions, "вопрос", "вопроса", "вопросов"), p.media ? count(p.media, "файл", "файла", "файлов") : "", p.demo ? "" : megabytes(p.bytes)]
+				.filter(Boolean)
+				.join(" · "),
+		),
+		h(
+			"div",
+			{ class: "row-buttons" },
+			chosen
+				? h("span", { class: "chip good", text: "Выбран" })
+				: h("button", { type: "button", text: "Выбрать", disabled: l.running, onclick: () => void act(session, "pack", { pack: p.id }) }),
+			p.source === "editor" && session.local ? h("button", { type: "button", text: "Изменить", onclick: () => void act(session, "draft", { pack: p.id }) }) : null,
+			p.demo
+				? null
+				: h("button", {
+						type: "button",
+						class: "ghost",
+						text: "Удалить",
+						disabled: chosen && l.running,
+						onclick: async () => {
+							if (await confirmDialog({ title: `Удалить «${p.name}»?`, text: "Пак и его файлы удалятся с этого компьютера.", action: "Удалить", danger: true }))
+								await act(session, "delete-pack", { pack: p.id });
+						},
+					}),
+		),
+	);
+}
+
+async function upload(file: File) {
+	if (!/\.siq$/i.test(file.name)) return toast("Нужен файл пака с расширением .siq.", "error");
+	if (file.size > 500 * 1024 * 1024) return toast("Пак больше 500 МБ — такой не поместится.", "error");
+	const ack = await act(session, "upload-token");
+	if (!ack.ok || !ack.token) return;
+	uploading = 0;
+	paintPacks();
+	const result = await post(ack.token, file, "application/octet-stream", (share) => {
+		uploading = share;
+		const button = packsBox.querySelector<HTMLButtonElement>(".row-buttons button");
+		if (button) button.textContent = share >= 1 ? "Распаковываем…" : `Загружаем ${Math.round(share * 100)}%`;
+	});
+	uploading = undefined;
+	paintPacks();
+	if (result.ok && result.pack) toast(`Пак «${result.pack.name}» готов: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
+	else toast(result.message ?? "Не удалось загрузить пак.", "error");
+}
+
+function post(token: string, body: Blob, type: string, progress?: (share: number) => void) {
+	return new Promise<{ ok?: boolean; message?: string; pack?: { name: string; questions: number } }>((resolve) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open("POST", "/app/upload");
+		xhr.setRequestHeader("X-Showbase-Upload", token);
+		xhr.setRequestHeader("Content-Type", type);
+		xhr.upload.onprogress = (event) => {
+			if (event.lengthComputable) progress?.(event.loaded / event.total);
+		};
+		xhr.onload = () => {
+			try {
+				resolve(JSON.parse(xhr.responseText));
+			} catch {
+				resolve({ ok: false });
+			}
+		};
+		xhr.onerror = () => resolve({ ok: false, message: "Связь с Showbase прервалась во время загрузки." });
+		xhr.send(body);
+	});
+}
+
+// ---------- the SIGame library ----------
+
+function loadLibrary() {
+	libraryLoading = true;
+	void act(session, "storage-list").then((ack) => {
+		if (!ack.ok) libraryLoading = false;
+		if (tab === "storage") paintPacks(true);
+	});
+}
+
+function storagePanel(): (Node | null)[] {
+	const attribution = h(
+		"p",
+		{ class: "quiet small" },
+		"Готовые паки — из открытой библиотеки SIGame (",
+		h("a", { href: "https://sigame.vladimirkhil.com/", target: "_blank", rel: "noopener noreferrer", text: "sigame.vladimirkhil.com" }),
+		"). Их написали авторы, указанные у каждого пака. Пак скачивается на этот компьютер, когда вы его выбираете.",
+	);
+	if (!library)
+		return [
+			libraryLoading
+				? h("p", { class: "quiet loading", text: "Загружаем список паков…" })
+				: h("button", { type: "button", text: "Показать паки", onclick: loadLibrary }),
+			attribution,
+		];
+	const tags = [...new Set(library.flatMap((p) => p.tags))].sort((a, b) => a.localeCompare(b, "ru"));
+	const search = h("input", {
+		type: "search",
+		placeholder: "Название, автор или тема",
+		value: query,
+		"aria-label": "Поиск паков",
+		"data-keep": "search",
+	});
+	search.addEventListener("input", () => {
+		query = search.value;
+		shown = 30;
+		const list = packsBox.querySelector(".packs");
+		list?.replaceWith(storageList(currentFound()));
+	});
+	const currentFound = () => {
+		const w = query.toLowerCase().split(/\s+/).filter(Boolean);
+		return (library ?? [])
+			.filter((p) => !tag || p.tags.includes(tag))
+			.filter((p) => w.every((x) => [p.name, ...p.authors, ...p.tags, p.publisher ?? ""].join(" ").toLowerCase().includes(x)))
+			.sort((a, b) => b.downloads - a.downloads);
+	};
+	const found = currentFound();
+	return [
+		h(
+			"div",
+			{ class: "filters" },
+			search,
+			select([["", "Все темы"], ...tags.map((t) => [t, t])], tag, (value) => {
+				tag = value;
+				shown = 30;
+				paintPacks(true);
+			}),
+		),
+		storageList(found),
+		attribution,
+	];
+}
+
+function storageList(found: StorageView[]) {
+	const busy = Boolean(lobby?.busy) || Boolean(lobby?.running);
+	return h(
+		"ul",
+		{ class: "packs" },
+		...found.slice(0, shown).map((p) =>
 			h(
-				"article",
-				{ class: chosen ? "pack chosen" : "pack" },
-				h("b", { text: pack.name }),
-				h("small", {
-					text: [
-						pack.authors.length ? pack.authors.join(", ") : "",
-						`${count(pack.rounds, "раунд", "раунда", "раундов")} · ${count(pack.questions, "вопрос", "вопроса", "вопросов")}`,
-						megabytes(pack.bytes),
+				"li",
+				null,
+				h("div", null, h("b", { text: p.name }), p.age ? h("span", { class: "chip", text: p.age }) : null, h("small", { text: [p.authors.join(", "), p.publisher].filter(Boolean).join(" · ") })),
+				h(
+					"small",
+					{ class: "quiet" },
+					[
+						count(p.rounds.length, "раунд", "раунда", "раундов"),
+						count(p.questions, "вопрос", "вопроса", "вопросов"),
+						p.media.length ? `есть ${p.media.map((m) => ({ image: "картинки", audio: "звук", video: "видео", html: "веб" })[m] ?? m).join(", ")}` : "только текст",
+						megabytes(p.bytes),
+						p.tags.join(", "),
 					]
 						.filter(Boolean)
 						.join(" · "),
+				),
+				h("button", {
+					type: "button",
+					text: "Скачать и выбрать",
+					disabled: busy,
+					onclick: async () => {
+						const ack = await act(session, "storage-get", { id: p.id });
+						if (ack.ok) {
+							toast(`Пак «${p.name}» скачан и выбран.`);
+							tab = "mine";
+							paintPacks(true);
+						}
+					},
 				}),
+			),
+		),
+		found.length > shown
+			? h("li", null, h("button", { type: "button", class: "ghost", text: `Показать ещё (${found.length - shown})`, onclick: () => { shown += 30; paintPacks(true); } }))
+			: null,
+		found.length ? null : h("li", { class: "quiet", text: "Ничего не нашлось." }),
+	);
+}
+
+// ---------- making a pack ----------
+
+const blankQuestion = (price: number): DraftQuestion => ({ price, text: "", right: [""], type: "simple" });
+const blankRound = (n: number): DraftRound => ({
+	name: `Раунд ${n}`,
+	themes: [{ name: "", questions: [1, 2, 3, 4, 5].map((i) => blankQuestion(i * 100 * n)) }],
+});
+let draft: Draft = loadDraft();
+function loadDraft(): Draft {
+	try {
+		const saved = JSON.parse(localStorage.getItem(editorKey) ?? "null") as Draft | null;
+		if (saved && Array.isArray(saved.rounds)) return saved;
+	} catch {}
+	return { name: "", authors: [], rounds: [blankRound(1)] };
+}
+function saveDraft() {
+	try {
+		localStorage.setItem(editorKey, JSON.stringify(draft));
+	} catch {}
+}
+
+const typeOptions = [
+	["simple", "Обычный"],
+	["stake", "Со ставкой"],
+	["secret", "Кот в мешке"],
+	["noRisk", "Без риска"],
+	["forAll", "Для всех"],
+];
+
+function input(value: string, label: string, change: (value: string) => void, props: Record<string, string | number> = {}) {
+	const el = h("input", { type: "text", value, "aria-label": label, placeholder: label, ...props });
+	el.addEventListener("input", () => {
+		change(el.value);
+		saveDraft();
+	});
+	return el;
+}
+
+function editorPanel(): (Node | null)[] {
+	if (!session.local) return [h("p", { class: "quiet", text: "Создавать паки можно на компьютере ведущего." })];
+	const rounds = draft.rounds.map((round, r) =>
+		h(
+			"fieldset",
+			{ class: "round-edit" },
+			h(
+				"legend",
+				null,
+				input(round.name, "Название раунда", (v) => (round.name = v)),
+				h(
+					"label",
+					{ class: "field inline" },
+					h("input", {
+						type: "checkbox",
+						checked: round.final === true,
+						onchange: (e: Event) => {
+							round.final = (e.target as HTMLInputElement).checked;
+							saveDraft();
+							paintPacks(true);
+						},
+					}),
+					h("span", { text: "Финал" }),
+				),
+				draft.rounds.length > 1
+					? h("button", { type: "button", class: "ghost", text: "Убрать раунд", onclick: () => { draft.rounds.splice(r, 1); saveDraft(); paintPacks(true); } })
+					: null,
+			),
+			...round.themes.map((theme, t) =>
 				h(
 					"div",
-					{ class: "row-buttons" },
-					chosen
-						? h("span", { class: "chip", text: "Выбран" })
-						: h("button", {
-								type: "button",
-								disabled: !lobby,
-								text: "Играть этим паком",
-								onclick: () => void act(session, "pack", { pack: pack.id }),
-							}),
-					pack.id !== "demo" && !chosen
+					{ class: "theme-edit" },
+					h(
+						"div",
+						{ class: "row-buttons" },
+						input(theme.name, "Тема", (v) => (theme.name = v)),
+						round.themes.length > 1 ? h("button", { type: "button", class: "ghost", text: "Убрать тему", onclick: () => { round.themes.splice(t, 1); saveDraft(); paintPacks(true); } }) : null,
+					),
+					...theme.questions.map((q, i) =>
+						h(
+							"div",
+							{ class: "question-edit" },
+							round.final ? null : input(String(q.price), "Цена", (v) => (q.price = Math.max(0, Math.min(1_000_000, Number.parseInt(v, 10) || 0))), { inputmode: "numeric", class: "price" }),
+							(() => {
+								const text = h("textarea", { rows: 2, placeholder: "Вопрос", "aria-label": "Вопрос", maxlength: 2000 });
+								text.value = q.text;
+								text.addEventListener("input", () => {
+									q.text = text.value;
+									saveDraft();
+								});
+								return text;
+							})(),
+							input(q.right.join("; "), "Ответ (варианты через ;)", (v) => (q.right = v.split(";").map((x) => x.trim()))),
+							round.final
+								? null
+								: select(typeOptions, q.type ?? "simple", (v) => {
+										q.type = v as DraftQuestion["type"];
+										saveDraft();
+									}),
+							h("button", { type: "button", class: "ghost", "aria-label": "Убрать вопрос", text: "×", onclick: () => { theme.questions.splice(i, 1); saveDraft(); paintPacks(true); } }),
+						),
+					),
+					theme.questions.length < 10
 						? h("button", {
 								type: "button",
 								class: "ghost",
-								text: "Удалить",
-								onclick: async () => {
-									if (
-										await confirmDialog({
-											title: "Удалить пак?",
-											text: `«${pack.name}» и его картинки пропадут с этого компьютера.`,
-											action: "Удалить",
-											danger: true,
-										})
-									)
-										await act(session, "delete-pack", { pack: pack.id });
+								text: "+ вопрос",
+								onclick: () => {
+									const last = theme.questions.at(-1)?.price ?? 0;
+									theme.questions.push(blankQuestion(round.final ? 0 : last + 100 * (r + 1)));
+									saveDraft();
+									paintPacks(true);
 								},
 							})
 						: null,
 				),
 			),
-		);
-	}
-	return h(
-		"section",
-		{ class: "card" },
-		h("h2", { text: "Пак вопросов" }),
-		h("p", {
-			class: "quiet",
-			text: "Подходят паки SIGame в формате .siq. Загруженные паки остаются на этом компьютере — в следующем лобби их не придётся искать.",
-		}),
-		list,
-		session.local
-			? uploading
-				? h(
-						"div",
-						{ class: "upload" },
-						h("span", {
-							class: "upload-label",
-							text: `Загружаем ${Math.round(uploading.share * 100)}%`,
-						}),
-						h("div", { class: "timer upload-progress" }, h("i")),
-					)
-				: h(
-						"button",
-						{
-							type: "button",
-							class: "primary",
-							disabled: !lobby,
-							text: "Загрузить пак .siq",
-							onclick: () => picker.click(),
+			round.themes.length < 12
+				? h("button", {
+						type: "button",
+						text: "+ тема",
+						onclick: () => {
+							round.themes.push({ name: "", questions: round.final ? [blankQuestion(0)] : [1, 2, 3, 4, 5].map((i) => blankQuestion(i * 100 * (r + 1))) });
+							saveDraft();
+							paintPacks(true);
 						},
-						picker,
-					)
-			: h("p", {
-					class: "quiet",
-					text: "Паки загружаются с компьютера ведущего: откройте экран ведущего в Showbase.",
-				}),
-	);
-}
-
-function switchRow(
-	label: string,
-	key: keyof Settings,
-	value: boolean,
-	hint?: string,
-) {
-	return h(
-		"label",
-		{ class: "switch" },
-		h("input", {
-			type: "checkbox",
-			checked: value,
-			onchange: (event: Event) =>
-				void act(session, "settings", {
-					settings: { [key]: (event.target as HTMLInputElement).checked },
-				}),
-		}),
-		h(
-			"span",
-			null,
-			h("b", { text: label }),
-			hint ? h("small", { text: hint }) : null,
-		),
-	);
-}
-function secondsRow(
-	label: string,
-	key: "answerSeconds" | "hallSeconds",
-	value: number,
-	options: number[],
-) {
-	const select = h("select", {
-		onchange: (event: Event) =>
-			void act(session, "settings", {
-				settings: { [key]: Number((event.target as HTMLSelectElement).value) },
-			}),
-	});
-	for (const n of options)
-		select.append(
-			h("option", { value: n, selected: n === value, text: `${n} секунд` }),
-		);
-	return h("label", { class: "field" }, h("span", { text: label }), select);
-}
-
-function setupPanel(view: PublicView, owner: OwnerView) {
-	const lobby = view.phase === "lobby";
-	const s = view.settings;
-	const modes = (["classic", "hall", "blitz"] as const).map((mode) =>
-		h(
-			"button",
-			{
-				type: "button",
-				role: "radio",
-				class: "mode",
-				"aria-checked": String(s.mode === mode),
-				disabled: !lobby,
-				onclick: () => void act(session, "settings", { settings: { mode } }),
-			},
-			h("b", { text: modeNames[mode] }),
-			h("small", {
-				text:
-					mode === "classic"
-						? "До 8 игроков за столом, кнопка, вы судите."
-						: mode === "hall"
-							? "Отвечают все зрители, проверка сама, вы спорные засчитываете."
-							: "Вопросы подряд, 10 секунд, проверка автоматическая.",
-			}),
+					})
+				: null,
 		),
 	);
 	return [
-		packsPanel(owner, lobby),
+		h("p", { class: "quiet", text: "Пак сохраняется на этом компьютере в формате SIGame (.siq) и сразу появляется в «Моих паках»." }),
 		h(
-			"section",
-			{ class: "card" },
-			h("h2", { text: "Режим" }),
-			h(
-				"div",
-				{ class: "modes", role: "radiogroup", "aria-label": "Режим игры" },
-				...modes,
-			),
-			s.mode === "hall"
-				? switchRow(
-						"Штраф за ошибку",
-						"hallPenalty",
-						s.hallPenalty,
-						"Неверный ответ отнимает цену вопроса.",
-					)
-				: switchRow(
-						"Штраф за ошибку",
-						"penalty",
-						s.penalty,
-						"Неверный ответ отнимает цену вопроса.",
-					),
-			s.mode !== "hall"
-				? switchRow(
-						"Фальстарт",
-						"falseStart",
-						s.falseStart,
-						"Нажал до конца чтения — кнопка засыпает на секунду.",
-					)
-				: null,
-			switchRow(
-				"Картинки и звук на телефонах",
-				"phones",
-				s.phones,
-				"Выключите, если игроков много: медиа останутся на трансляции.",
-			),
-			s.mode === "classic"
-				? secondsRow(
-						"Время на ответ",
-						"answerSeconds",
-						s.answerSeconds,
-						[10, 15, 20, 30, 45, 60],
-					)
-				: null,
-			s.mode === "hall"
-				? secondsRow(
-						"Время на ответ",
-						"hallSeconds",
-						s.hallSeconds,
-						[15, 20, 25, 30, 45, 60],
-					)
-				: null,
+			"div",
+			{ class: "settings" },
+			h("label", { class: "field" }, h("span", { text: "Название пака" }), input(draft.name, "Название пака", (v) => (draft.name = v), { maxlength: 200 })),
+			h("label", { class: "field" }, h("span", { text: "Автор" }), input(draft.authors.join(", "), "Автор", (v) => (draft.authors = v.split(",").map((x) => x.trim()).filter(Boolean)), { maxlength: 200 })),
 		),
+		...rounds,
 		h(
-			"section",
-			{ class: "card start" },
-			view.phase === "end"
-				? h(
-						"div",
-						{ class: "row-buttons" },
-						h("button", {
-							type: "button",
-							class: "primary",
-							text: "Сыграть ещё раз",
-							onclick: () => void act(session, "start"),
-						}),
-						h("button", {
-							type: "button",
-							text: "Вернуться в лобби",
-							onclick: () => void act(session, "reset"),
-						}),
-					)
-				: h("button", {
-						type: "button",
-						class: "primary big",
-						text: "Начать игру",
-						onclick: () => void act(session, "start"),
-					}),
-			view.mode !== "hall"
-				? h("p", {
-						class: "quiet",
-						text: `За столом ${view.table.length} из 8. Остальные — зрители в зале.`,
-					})
-				: h("p", {
-						class: "quiet",
-						text: `Игроков в лобби: ${view.lobby.total}.`,
-					}),
-		),
-	];
-}
-
-// ---------- the game ----------
-
-function controlBar(view: PublicView, owner: OwnerView) {
-	const q = view.question;
-	const buttons: (HTMLElement | null)[] = [];
-	const add = (text: string, op: string, primary = false) =>
-		buttons.push(
-			h("button", {
-				type: "button",
-				class: primary ? "primary" : "",
-				text,
-				onclick: () => void act(session, op),
-			}),
-		);
-	if (
-		view.phase === "intro" ||
-		view.phase === "special" ||
-		view.phase === "reveal"
-	)
-		add("Дальше", "next", true);
-	if (view.phase === "reading")
-		add(q?.alone ? "Хватит читать" : "Открыть кнопку", "open", true);
-	if (view.phase === "writing") add("Закончить приём ответов", "close");
-	if (view.phase === "staking") add("Закрыть ставки", "close");
-	if (view.phase === "review" && view.mode === "hall")
-		add("Подвести итог", "close", true);
-	if (view.phase === "review" && view.mode !== "hall")
-		add("Засчитать по подсказкам", "auto");
-	if (questionPhases.includes(view.phase))
-		buttons.push(
+			"div",
+			{ class: "row-buttons" },
+			draft.rounds.length < 10
+				? h("button", { type: "button", text: "+ раунд", onclick: () => { draft.rounds.push(blankRound(draft.rounds.length + 1)); saveDraft(); paintPacks(true); } })
+				: null,
+			h("button", { type: "button", class: "primary", text: "Сохранить пак", disabled: Boolean(lobby?.busy), onclick: () => void saveToLibrary() }),
 			h("button", {
 				type: "button",
 				class: "ghost",
-				text: "Пропустить вопрос",
-				onclick: () => void act(session, "skip"),
+				text: "Начать заново",
+				onclick: async () => {
+					if (await confirmDialog({ title: "Очистить редактор?", text: "Несохранённые вопросы пропадут.", action: "Очистить", danger: true })) {
+						draft = { name: "", authors: [], rounds: [blankRound(1)] };
+						saveDraft();
+						paintPacks(true);
+					}
+				},
 			}),
-		);
-	const rounds = h("select", { "aria-label": "Перейти к раунду" });
-	for (const [i, r] of owner.rounds.entries())
-		rounds.append(
-			h("option", { value: i, selected: i === view.round?.index, text: r }),
-		);
-	rounds.addEventListener("change", async () => {
-		const index = Number(rounds.value);
-		if (
-			await confirmDialog({
-				title: "Перейти к другому раунду?",
-				text: `Текущий вопрос закончится, начнётся «${owner.rounds[index]}».`,
-				action: "Перейти",
-			})
-		)
-			await act(session, "round", { round: index });
-		else paint(true);
-	});
-	return h(
-		"div",
-		{ class: "controls" },
-		...buttons,
-		h("label", { class: "field inline" }, h("span", { text: "Раунд" }), rounds),
-	);
-}
-
-function judging(view: PublicView, owner: OwnerView, q: QuestionView) {
-	const out: (HTMLElement | null)[] = [];
-	if ((view.phase === "answering" || view.phase === "judging") && q.answerer) {
-		out.push(
-			h(
-				"section",
-				{ class: "judge" },
-				h("span", { class: "label", text: `Отвечает ${name(q.answerer)}` }),
-				h("strong", { class: "typed", text: owner.typed ?? "пишет ответ…" }),
-				owner.typed !== undefined
-					? h("span", {
-							class: owner.hint ? "chip good" : "chip",
-							text: owner.hint
-								? "Похоже на правильный"
-								: "Не совпадает с ответами пака",
-						})
-					: null,
-				h(
-					"div",
-					{ class: "row-buttons" },
-					h("button", {
-						type: "button",
-						class: "primary good",
-						text: "Верно",
-						onclick: () => void act(session, "judge", { right: true }),
-					}),
-					h("button", {
-						type: "button",
-						class: "danger",
-						text: "Неверно",
-						onclick: () => void act(session, "judge", { right: false }),
-					}),
-				),
-			),
-		);
-	}
-	if (view.phase === "bidding" && q.bid) {
-		const bid = q.bid;
-		out.push(
-			h("p", {
-				class: "info",
-				text: bid.opened
-					? `Ставка ${points(bid.stake)}${bid.allIn ? " (ва-банк)" : ""} — ${name(bid.leader)}. Пас: ${bid.passed.map(name).join(", ") || "пока никто"}.`
-					: `Номинал ${points(bid.nominal)}. Первым ставит ${name(bid.turn)}.`,
-			}),
-		);
-	}
-	if (view.phase === "giving") {
-		const receivers = view.table.filter(
-			(p) =>
-				q.selection !== "exceptCurrent" ||
-				p.id !== q.giver ||
-				view.table.length === 1,
-		);
-		out.push(
-			h(
-				"div",
-				{ class: "row-buttons" },
-				h("span", { class: "label", text: "Отдать за игрока:" }),
-				...receivers.map((p) =>
-					h("button", {
-						type: "button",
-						text: p.name,
-						onclick: () => void act(session, "give", { to: p.id }),
-					}),
-				),
-			),
-		);
-	}
-	if (view.phase === "pricing" && q.priceSet)
-		out.push(
-			h("p", {
-				class: "info",
-				text: `Цены на выбор: ${priceChoices(q.priceSet).map(points).join(", ")}.`,
-			}),
-		);
-	if (view.phase === "staking" || Object.keys(owner.stakes).length)
-		out.push(
-			h(
-				"ul",
-				{ class: "answers" },
-				...Object.entries(owner.stakes).map(([id, stake]) =>
-					h(
-						"li",
-						null,
-						h("b", { text: name(id) }),
-						h("span", { text: `ставка ${points(stake)}` }),
-					),
-				),
-			),
-		);
-	if (
-		(view.phase === "writing" || view.phase === "review") &&
-		view.mode !== "hall"
-	) {
-		out.push(
-			h(
-				"ul",
-				{ class: "answers" },
-				...owner.answers.map((a) =>
-					h(
-						"li",
-						{
-							class:
-								a.verdict === undefined ? "" : a.verdict ? "right" : "wrong",
-						},
-						h("b", { text: a.name }),
-						a.stake !== undefined
-							? h("small", { text: `ставка ${points(a.stake)}` })
-							: null,
-						h("span", {
-							class: "said",
-							text: a.text
-								? `«${a.text}»`
-								: view.phase === "writing"
-									? "пишет…"
-									: "без ответа",
-						}),
-						a.text
-							? h("span", {
-									class: a.hint ? "chip good" : "chip",
-									text: a.hint ? "похоже" : "не совпадает",
-								})
-							: null,
-						view.phase === "review" && a.verdict === undefined
-							? h(
-									"span",
-									{ class: "row-buttons" },
-									h("button", {
-										type: "button",
-										class: "good",
-										text: "Верно",
-										onclick: () =>
-											void act(session, "verdict", {
-												player: a.player,
-												right: true,
-											}),
-									}),
-									h("button", {
-										type: "button",
-										class: "danger",
-										text: "Неверно",
-										onclick: () =>
-											void act(session, "verdict", {
-												player: a.player,
-												right: false,
-											}),
-									}),
-								)
-							: null,
-					),
-				),
-			),
-		);
-	}
-	if (
-		(view.phase === "writing" || view.phase === "review") &&
-		view.mode === "hall"
-	) {
-		out.push(
-			h("p", {
-				class: "info",
-				text: `Разных ответов: ${owner.groups.length}${owner.silent ? ` · молчат: ${owner.silent}` : ""}`,
-			}),
-			h(
-				"ul",
-				{ class: "answers groups" },
-				...owner.groups.map((g) => {
-					const verdict = g.verdict ?? g.hint;
-					return h(
-						"li",
-						{ class: verdict ? "right" : "wrong" },
-						h("span", { class: "said", text: `«${g.text}»` }),
-						h("small", { text: `× ${g.count}` }),
-						g.verdict === undefined
-							? h("span", {
-									class: "chip",
-									text: g.hint ? "засчитается" : "не засчитается",
-								})
-							: null,
-						view.phase === "review"
-							? h("button", {
-									type: "button",
-									class: verdict ? "danger" : "good",
-									text: verdict ? "Не засчитывать" : "Засчитать",
-									onclick: () =>
-										void act(session, "group", { key: g.key, right: !verdict }),
-								})
-							: null,
-					);
-				}),
-			),
-		);
-	}
-	if (view.phase === "reveal" && q.results.length) {
-		out.push(
-			h(
-				"ul",
-				{ class: "answers" },
-				...q.results.map((r) =>
-					h(
-						"li",
-						{ class: r.right ? "right" : "wrong" },
-						h("b", { text: r.name }),
-						r.text ? h("span", { class: "said", text: `«${r.text}»` }) : null,
-						h("span", { class: "delta", text: signed(r.delta) }),
-						h("button", {
-							type: "button",
-							class: "ghost",
-							text: r.right ? "Не засчитывать" : "Засчитать",
-							onclick: () =>
-								void act(session, "overrule", {
-									player: r.player,
-									right: !r.right,
-								}),
-						}),
-					),
-				),
-			),
-		);
-	}
-	return out;
-}
-
-function gamePanel(view: PublicView, owner: OwnerView) {
-	const q = view.question;
-	const parts: (HTMLElement | null)[] = [
-		controlBar(view, owner),
-		h("p", { class: "phase", text: phaseLine(view, undefined, owner) }),
-		timerBar(view),
-	];
-	const onBoard =
-		["intro", "board", "removing"].includes(view.phase) ||
-		(view.phase === "special" && !q);
-	if (view.round && (onBoard || !q))
-		parts.push(
-			board(view.round, {
-				pick:
-					view.phase === "board"
-						? (theme, question) =>
-								void act(session, "pick", { theme, question })
-						: undefined,
-				remove:
-					view.phase === "removing"
-						? (theme) => void act(session, "remove", { theme })
-						: undefined,
-				marks: owner.board,
-			}),
-		);
-	if (q && !onBoard) {
-		let card = center.querySelector<HTMLElement>(".question");
-		const key = `${q.key}:${owner.content.length}`;
-		if (!card || key !== questionKey) {
-			questionKey = key;
-			card = h(
-				"article",
-				{ class: `question owner ${q.type}` },
-				questionHead(q),
-				q.type !== "simple"
-					? h("p", { class: "special small", text: typeNames[q.type] })
-					: null,
-				content(owner.content, session),
-				h(
-					"section",
-					{ class: "key" },
-					h("span", { class: "label", text: "Ответ" }),
-					h("strong", { text: owner.right.join(" / ") || "в паке не указан" }),
-					owner.wrong.length
-						? h("small", { text: `Не принимать: ${owner.wrong.join(", ")}` })
-						: null,
-					owner.comment ? h("small", { text: owner.comment }) : null,
-					owner.answer.length ? content(owner.answer, session) : null,
-				),
-			);
-		}
-		parts.push(card, ...judging(view, owner, q));
-	}
-	return parts;
-}
-
-function endPanel(view: PublicView, owner: OwnerView) {
-	const ranked = [...owner.players]
-		.filter((p) => view.mode === "hall" || p.seated)
-		.sort((a, b) => b.score - a.score);
-	return [
-		h("h2", {
-			text: view.winners?.length
-				? `Победа: ${view.winners.map(name).join(", ")}`
-				: "Игра окончена",
-		}),
-		h(
-			"ol",
-			{ class: "standings" },
-			...ranked
-				.slice(0, 20)
-				.map((p) =>
-					h(
-						"li",
-						null,
-						avatar(p),
-						h("b", { class: "name", text: p.name }),
-						h("span", { class: "score", text: points(p.score) }),
-					),
-				),
 		),
 	];
 }
 
-function playersPanel(view: PublicView, owner: OwnerView) {
-	const table = view.mode !== "hall";
-	const busy = questionPhases.includes(view.phase);
-	return [
-		h("h2", { text: `Игроки · ${owner.playersTotal}` }),
-		table
-			? h("p", {
-					class: "quiet",
-					text: "За столом до 8 человек. Остальные смотрят из зала.",
-				})
-			: null,
-		owner.players.length
-			? h(
-					"ul",
-					{ class: "people" },
-					...owner.players.map((p) =>
-						h(
-							"li",
-							{
-								class: [
-									p.seated && table ? "seated" : "",
-									p.online ? "" : "away",
-								]
-									.join(" ")
-									.trim(),
-							},
-							avatar(p),
-							h(
-								"span",
-								{ class: "who" },
-								h("b", { text: p.name }),
-								h("small", {
-									text: p.online
-										? p.seated && table
-											? "за столом"
-											: "в зале"
-										: "не в сети",
-								}),
-							),
-							h("button", {
-								type: "button",
-								class: "score",
-								title: "Изменить счёт",
-								text: points(p.score),
-								onclick: async () => {
-									const value = await askDialog({
-										title: `Счёт: ${p.name}`,
-										label: "Новый счёт",
-										value: String(p.score),
-										type: "number",
-										action: "Сохранить",
-									});
-									if (value === null) return;
-									const n = Math.round(Number(value));
-									if (!Number.isFinite(n))
-										return toast("Нужно число.", "error");
-									await act(session, "score", { player: p.id, value: n });
-								},
-							}),
-							table
-								? h("button", {
-										type: "button",
-										class: "ghost",
-										disabled: busy,
-										text: p.seated ? "В зал" : "За стол",
-										onclick: () =>
-											void act(session, "seat", {
-												player: p.id,
-												on: !p.seated,
-											}),
-									})
-								: null,
-							table &&
-								p.seated &&
-								(view.phase === "board" ||
-									view.phase === "intro" ||
-									view.phase === "reveal") &&
-								view.chooser !== p.id
-								? h("button", {
-										type: "button",
-										class: "ghost",
-										text: "Выбирает",
-										onclick: () =>
-											void act(session, "chooser", { player: p.id }),
-									})
-								: null,
-						),
-					),
-				)
-			: h("p", {
-					class: "quiet",
-					text: "Пока никого. Отправьте зрителям ссылку — и стол заполнится быстрее, чем остынет чай.",
-				}),
-	];
+async function saveToLibrary() {
+	const ack = await act(session, "draft-token");
+	if (!ack.ok || !ack.token) return;
+	const result = await post(ack.token, new Blob([JSON.stringify(draft)], { type: "application/json" }), "application/json");
+	if (result.ok && result.pack) {
+		toast(`Пак «${result.pack.name}» сохранён и выбран: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
+		tab = "mine";
+		paintPacks(true);
+	} else toast(result.message ?? "Не удалось сохранить пак.", "error");
 }
-
-function paint(force = false) {
-	const view = model.view;
-	const owner = model.owner;
-	if (!view || !owner) return;
-	packName.textContent = view.pack?.name ?? "";
-	roomBox.replaceChildren(
-		...(model.join?.code
-			? [
-					h("span", { class: "label", text: "Код" }),
-					h("b", { text: model.join.code }),
-				]
-			: []),
-	);
-	top.replaceChildren(
-		...[
-			inGame(view)
-				? h("button", {
-						type: "button",
-						text: view.paused ? "Продолжить" : "Пауза",
-						onclick: () => void act(session, view.paused ? "resume" : "pause"),
-					})
-				: null,
-			inGame(view)
-				? h("button", {
-						type: "button",
-						class: "ghost",
-						text: "Завершить игру",
-						onclick: async () => {
-							if (
-								await confirmDialog({
-									title: "Завершить игру?",
-									text: "Счёт зафиксируется, победители — по текущим очкам.",
-									action: "Завершить",
-								})
-							)
-								await act(session, "end");
-						},
-					})
-				: null,
-		].filter(present),
-	);
-	const lobby = !inGame(view);
-	setup.hidden = !lobby;
-	if (lobby) {
-		const key = JSON.stringify([
-			owner.packs,
-			owner.packId,
-			view.settings,
-			view.phase,
-			view.table.length,
-			view.lobby.total,
-			Boolean(uploading),
-		]);
-		if (key !== setupKey || force) {
-			setupKey = key;
-			setup.replaceChildren(...setupPanel(view, owner));
-		}
-		questionKey = "";
-		center.replaceChildren(
-			...(view.phase === "end"
-				? endPanel(view, owner)
-				: [
-						h("h2", { text: "Лобби" }),
-						h("p", {
-							text: `${modeNames[view.mode]} · «${view.pack?.name ?? ""}»`,
-						}),
-						h("p", {
-							class: "quiet",
-							text: model.join
-								? `Игроки заходят на ${model.join.site} с кодом ${model.join.code}.`
-								: "",
-						}),
-					]),
-		);
-	} else {
-		setupKey = "";
-		const parts = gamePanel(view, owner).filter(present);
-		// The question card keeps its media elements between updates.
-		center.replaceChildren(...parts);
-	}
-	side.replaceChildren(...playersPanel(view, owner).filter(present));
-}
-
-session.onFrame((frame) => {
-	merge(model, frame);
-	paint();
-});

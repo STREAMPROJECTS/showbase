@@ -1,19 +1,16 @@
 // Packs in the open SIQ format (a ZIP with content.xml and media folders), versions 4 and 5.
-// Our own reader: it keeps only what «Своя кнопка» plays and refuses anything oversized.
+// Our own reader: it keeps only what «Своя игра» plays and refuses anything oversized.
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
 	MediaKind,
-	Pack,
-	PackItem,
-	PackMedia,
 	PackQuestion,
-	PackRound,
 	Placement,
 	PriceSet,
 	QuestionType,
+	StoredPack,
 } from "./model.js";
 import {
 	child,
@@ -496,17 +493,32 @@ async function fileHash(path: string) {
 	return hash.digest("hex");
 }
 
+/** Counts of a parsed pack for the library list. */
+function counts(parsed: ReturnType<typeof parseContent>) {
+	let questions = 0;
+	for (const round of parsed.rounds)
+		for (const theme of round.themes)
+			questions += theme.questions.filter((q) => q.price >= 0).length;
+	return { rounds: parsed.rounds.length, questions };
+}
+
+async function writeNew(path: string, data: Buffer | string) {
+	const temp = `${path}.${randomUUID()}.part`;
+	await writeFile(temp, data);
+	await rename(temp, path);
+}
+
 /**
- * Reads a pack file and stores its referenced media as `<mediaDir>/<sha256>`.
- * The archive itself is left where it is; the caller deletes it.
+ * Unpacks a pack for the original SIGame engine: content.xml (and Texts/) into `<packsDir>/<sha256>/`,
+ * every media file into `<mediaDir>/<sha256 of the file>`. The archive is left where it is.
  */
-export async function importPack(
+export async function unpackPack(
 	path: string,
 	mediaDir: string,
-): Promise<Pack & { bytes: number }> {
+	packsDir: string,
+): Promise<StoredPack> {
 	const info = await stat(path);
-	if (info.size > packLimits.packBytes)
-		throw new PackError("Пак больше 500 МБ");
+	if (info.size > packLimits.packBytes) throw new PackError("Пак больше 500 МБ");
 	let directory: Awaited<ReturnType<typeof readDirectory>>;
 	try {
 		directory = await readDirectory(path, {
@@ -514,116 +526,84 @@ export async function importPack(
 			directoryBytes: 8 * 1024 * 1024,
 		});
 	} catch (error) {
-		throw new PackError(
-			error instanceof ZipError ? error.message : "Это не архив пака",
-		);
+		throw new PackError(error instanceof ZipError ? error.message : "Это не архив пака");
 	}
-	const content = directory.entries.find(
-		(e) => e.name.toLowerCase() === "content.xml",
-	);
-	if (!content)
-		throw new PackError("В архиве нет content.xml — это не пак вопросов");
-	let xml: string;
+	const content = directory.entries.find((e) => e.name.toLowerCase() === "content.xml");
+	if (!content) throw new PackError("В архиве нет content.xml — это не пак вопросов");
+	let xml: Buffer;
 	try {
-		xml = (await readEntry(path, content, packLimits.contentBytes)).toString(
-			"utf8",
-		);
+		xml = await readEntry(path, content, packLimits.contentBytes);
 	} catch (error) {
-		throw new PackError(
-			error instanceof ZipError
-				? error.message
-				: "Не удалось прочитать content.xml",
-		);
+		throw new PackError(error instanceof ZipError ? error.message : "Не удалось прочитать content.xml");
 	}
-	const parsed = parseContent(xml);
-	const find = mediaIndex(directory.entries);
+	const parsed = parseContent(xml.toString("utf8"));
+	const id = await fileHash(path);
+	const folder = join(packsDir, id);
+	await mkdir(join(folder, "Texts"), { recursive: true });
 	await mkdir(mediaDir, { recursive: true });
-	const stored = new Map<ZipEntry, { id: string; media: PackMedia } | null>();
-	const media: Record<string, PackMedia> = {};
-	async function resolve(item: RawItem): Promise<PackItem> {
-		if (item.kind === "text") return item;
-		const entry = find(item.kind, item.ref);
-		const mime =
-			mimeOf(item.kind, item.ref) ??
-			(entry ? mimeOf(item.kind, entry.name) : undefined);
-		if (!entry)
-			return {
-				kind: "text",
-				text: `(в паке нет файла «${clip(safeDecode(item.ref), 80)}»)`,
-			};
-		if (!mime)
-			return {
-				kind: "text",
-				text: `(файл «${clip(safeDecode(item.ref), 80)}» в этом формате не показывается)`,
-			};
-		let saved = stored.get(entry);
-		if (saved === undefined) {
-			if (entry.size > packLimits.mediaBytes) {
-				saved = null;
-			} else {
-				const temp = join(mediaDir, `.${randomUUID()}.part`);
-				const handle = await open(temp, "wx");
-				try {
-					const { sha256, bytes } = await streamEntry(
-						path,
-						entry,
-						packLimits.mediaBytes,
-						async (chunk) => {
-							await handle.write(chunk);
-						},
-					);
-					await handle.close();
-					const target = join(mediaDir, sha256);
-					// Identical files share one copy; an existing copy already has these bytes.
-					await rename(temp, target).catch(async () =>
-						rm(temp, { force: true }),
-					);
-					saved = { id: sha256, media: { kind: item.kind, mime, bytes } };
-				} catch (error) {
-					await handle.close().catch(() => {});
-					await rm(temp, { force: true });
-					throw new PackError(
-						error instanceof ZipError
-							? error.message
-							: "Не удалось распаковать файл пака",
-					);
-				}
-			}
-			stored.set(entry, saved);
-		}
-		if (!saved)
-			return { kind: "text", text: "(файл больше 100 МБ не показывается)" };
-		media[saved.id] = saved.media;
-		return {
-			kind: item.kind,
-			media: saved.id,
-			placement: item.placement,
-			duration: item.duration,
-		};
+	await writeNew(join(folder, "content.xml"), xml);
+	for (const entry of directory.entries) {
+		const name = entry.name.toLowerCase();
+		if ((name === "texts/authors.xml" || name === "texts/sources.xml") && entry.size <= 1024 * 1024)
+			await writeNew(join(folder, "Texts", name === "texts/authors.xml" ? "authors.xml" : "sources.xml"), await readEntry(path, entry, 1024 * 1024));
 	}
-	const rounds: PackRound[] = [];
-	for (const round of parsed.rounds) {
-		const themes = [];
-		for (const theme of round.themes) {
-			const questions: PackQuestion[] = [];
-			for (const q of theme.questions) {
-				const out: PackQuestion = { ...q, content: [], answer: [] };
-				for (const item of q.content) out.content.push(await resolve(item));
-				for (const item of q.answer) out.answer.push(await resolve(item));
-				questions.push(out);
-			}
-			themes.push({ name: theme.name, comment: theme.comment, questions });
+	const files: Record<string, string> = {};
+	const media: StoredPack["media"] = {};
+	for (const entry of directory.entries) {
+		const slash = entry.name.indexOf("/");
+		if (slash < 1 || entry.name.endsWith("/")) continue;
+		const folderName = entry.name.slice(0, slash).toLowerCase();
+		const kind = (Object.keys(folders) as MediaKind[]).find((k) => folders[k] === folderName);
+		const file = entry.name.slice(slash + 1);
+		if (!kind || !file || file.includes("/") || entry.size > packLimits.mediaBytes) continue;
+		const mime = mimeOf(kind, file) ?? mimeOf(kind, safeDecode(file));
+		if (!mime) continue;
+		const temp = join(mediaDir, `.${randomUUID()}.part`);
+		const handle = await open(temp, "wx");
+		try {
+			const { sha256, bytes } = await streamEntry(path, entry, packLimits.mediaBytes, async (chunk) => {
+				await handle.write(chunk);
+			});
+			await handle.close();
+			await rename(temp, join(mediaDir, sha256)).catch(async () => rm(temp, { force: true }));
+			const canonical = { image: "Images", audio: "Audio", video: "Video" }[kind];
+			files[`${canonical}/${file}`] = sha256;
+			media[sha256] = { kind, mime, bytes };
+		} catch (error) {
+			await handle.close().catch(() => {});
+			await rm(temp, { force: true });
+			throw new PackError(error instanceof ZipError ? error.message : "Не удалось распаковать файл пака");
 		}
-		rounds.push({ name: round.name, final: round.final, themes });
 	}
 	return {
-		id: await fileHash(path),
+		id,
 		name: parsed.name,
 		authors: parsed.authors,
 		date: parsed.date,
 		publisher: parsed.publisher,
-		rounds,
-		media,
+		...counts(parsed),
 		bytes: info.size,
+		files,
+		media,
+	};
+}
+
+/** Stores a pack written in the lobby (content.xml only) under `<packsDir>/<sha256 of the text>/`. */
+export async function storeContent(xml: string, packsDir: string): Promise<StoredPack> {
+	const parsed = parseContent(xml);
+	const id = createHash("sha256").update(xml).digest("hex");
+	const folder = join(packsDir, id);
+	await mkdir(folder, { recursive: true });
+	await writeNew(join(folder, "content.xml"), xml);
+	return {
+		id,
+		name: parsed.name,
+		authors: parsed.authors,
+		date: parsed.date,
+		publisher: parsed.publisher,
+		...counts(parsed),
+		bytes: Buffer.byteLength(xml),
+		files: {},
+		media: {},
 	};
 }

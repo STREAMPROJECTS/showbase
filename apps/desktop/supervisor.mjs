@@ -51,11 +51,11 @@ const config = existsSync(prefs)
 if (fieldPilot) Object.assign(config, {
 	data: join(profile, "data"), selected: "lotomal", guests: false, listed: false, mode: "protected", publicPilot: true,
 });
-// Players connect straight to the organizer's computer (ADR 0030). The other transports stay for the closed
-// field pilot and the network checks. Consent given for the old direct modes carries over; the protected mode asks once.
-if (!fieldPilot && config.mode !== "direct-only") {
-	config.modeChosen = config.mode === "prefer-direct" && config.modeChosen === true;
+// Players connect straight to the organizer's computer (ADR 0030): the one way to play, chosen by the owner,
+// with nothing to agree to. The other transports stay for the closed field pilot and the network checks.
+if (!fieldPilot) {
 	config.mode = "direct-only";
+	config.modeChosen = true;
 }
 const catalog = json(join(bundle, "packages", "manifest.json"));
 // Games with one player link for everyone: the room itself decides who plays.
@@ -479,7 +479,6 @@ async function start() {
 	publicRoom = fieldPilot || (!game.externalPackage && config.publicPilot === true);
 	// Lotomal has one player link for everyone; the lobby itself can carry a password.
 	allowGuests = (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false;
-	if (publicRoom && !fieldPilot && !config.modeChosen) throw Error("Сначала разрешите прямое подключение игроков к этому компьютеру");
 	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(config.localGamePort ?? 4317);
 	try {

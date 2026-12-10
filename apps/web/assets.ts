@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 
 // The native bundle keeps browser assets available when a game is uninstalled.
 function moduleView(name: string) {
@@ -35,14 +35,38 @@ const lotomal = (name: string) =>
 		[`games/lotomal-original/public/${name}`, lotomalTypes[name.split(".").pop() ?? ""] ?? "application/octet-stream"],
 	] as const;
 export const lotomalSession = "/lotomal/local-session.js";
-// «Своя кнопка»: pages, style and mark from the source, page scripts compiled from games/quiz/public.
-// The desktop runtime keeps the scripts under dist/apps/web/quiz, outside the installable module folder.
+// «Своя игра»: the table is the original SIGame web client (GPL-3.0 fork in games/sigame/web, built into
+// dist/ with hashed names, so the folder is the list); the organizer's lobby, style and mark come from
+// games/quiz/public, its page scripts compiled from there. The desktop runtime keeps the scripts under
+// dist/apps/web/quiz, outside the installable module folder.
 // The same list is games/quiz/files.ts (tests/room-pages.test.ts compares them).
 const quizScript = (name: string) => {
 	const packaged = `dist/apps/web/quiz/${name}.js`;
 	return [`/quiz/${name}.js`, [existsSync(packaged) ? packaged : `dist/games/quiz/public/${name}.js`, "text/javascript"]] as const;
 };
 const quizSource = (url: string, name: string, mime: string) => [url, [`games/quiz/public/${name}`, mime]] as const;
+const sigameClient = "games/sigame/web/dist";
+const sigameTypes: Record<string, string> = {
+	html: "text/html; charset=utf-8",
+	js: "text/javascript",
+	css: "text/css",
+	txt: "text/plain; charset=utf-8",
+	png: "image/png",
+	jpg: "image/jpeg",
+	svg: "image/svg+xml",
+	ico: "image/x-icon",
+	mp3: "audio/mpeg",
+	ttf: "font/ttf",
+	woff: "font/woff",
+	woff2: "font/woff2",
+	eot: "application/vnd.ms-fontobject",
+};
+const sigameFiles = existsSync(sigameClient)
+	? readdirSync(sigameClient)
+			.filter((name) => /^[\w.-]+$/.test(name) && sigameTypes[name.split(".").pop() ?? ""])
+			.sort()
+			.map((name) => [`/quiz/${name}`, [`${sigameClient}/${name}`, sigameTypes[name.split(".").pop() ?? ""] as string]] as const)
+	: [];
 // Room app pages reach the Host through these scripts; the server fills in the transport endpoint.
 export const quizSession = "/quiz/session.js";
 export const sessionShims = new Set([lotomalSession, quizSession]);
@@ -70,11 +94,11 @@ export const assets = new Map<string, readonly [string, string]>([
 	...lotomalFiles.map(lotomal),
 	["/lotomal/index.html", ["games/lotomal-original/public/index.html", "text/html; charset=utf-8"]],
 	[lotomalSession, ["games/lotomal-original/showbase-session.js", "text/javascript"]],
-	quizSource("/quiz/", "index.html", "text/html; charset=utf-8"),
-	quizSource("/quiz/index.html", "index.html", "text/html; charset=utf-8"),
+	["/quiz/", [`${sigameClient}/index.html`, "text/html; charset=utf-8"]],
+	...sigameFiles,
+	["/quiz/LICENSE.txt", ["games/sigame/web/LICENSE", "text/plain; charset=utf-8"]],
 	quizSource("/quiz/host.html", "host.html", "text/html; charset=utf-8"),
-	quizSource("/quiz/overlay.html", "overlay.html", "text/html; charset=utf-8"),
 	quizSource("/quiz/quiz.css", "quiz.css", "text/css"),
 	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),
-	...["session", "ui", "play", "host", "overlay"].map(quizScript),
+	...["session", "ui", "host", "sigame-session"].map(quizScript),
 ]);

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Ensure.That": {
+        "type": "Transitive",
+        "resolved": "10.1.0",
+        "contentHash": "rzTMSs0lQnu0WsesvTjs/zDzqiZXb9r5dv+wFQcPg/iIZqXb5BzwpIWEwi8Q3HA0TS4ytRcY129aSek6IzuOmA=="
+      },
+      "VKhil.ZipUtils": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "uKDs/snaKBnBjOqpaeph0WBJsaMUSWwduplBQOYBilgEmabC+qDFGc9bL4LXdcbLFvXtS9OehEid+wqd8j+k3Q=="
+      },
+      "notions": {
+        "type": "Project"
+      },
+      "si.contracts": {
+        "type": "Project"
+      },
+      "sicore.connections": {
+        "type": "Project",
+        "dependencies": {
+          "SIData": "[7.13.12, )"
+        }
+      },
+      "sicore.network": {
+        "type": "Project",
+        "dependencies": {
+          "Notions": "[7.13.12, )",
+          "SICore.Connections": "[7.13.12, )",
+          "Utils": "[1.0.0, )"
+        }
+      },
+      "sidata": {
+        "type": "Project"
+      },
+      "siengine": {
+        "type": "Project",
+        "dependencies": {
+          "SIEngine.Core": "[7.13.12, )",
+          "SIPackages": "[7.13.12, )"
+        }
+      },
+      "siengine.core": {
+        "type": "Project",
+        "dependencies": {
+          "SIPackages": "[7.13.12, )"
+        }
+      },
+      "sipackages": {
+        "type": "Project",
+        "dependencies": {
+          "Ensure.That": "[10.1.0, )",
+          "VKhil.ZipUtils": "[1.1.1, )"
+        }
+      },
+      "siui.model": {
+        "type": "Project"
+      },
+      "utils": {
+        "type": "Project"
+      }
+    }
+  }
+}

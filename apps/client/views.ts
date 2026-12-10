@@ -571,14 +571,13 @@ function profileEditor(m: Model, look: Look) {
 function settings(m: Model) {
 	const r = m.runtime;
 	const ready = idle(m) && !r.running;
-	const consent = r.closedFieldPilot
-		? `<p class="quiet">Закрытый пилот: игроки подключаются через сервер Showbase, адрес этого компьютера скрыт.</p>`
-		: `<p class="quiet">Игроки подключаются напрямую к этому компьютеру, сайт Showbase только знакомит их с лобби. Игрок, который разбирается в сетях, может узнать IP-адрес вашего интернета.</p>
-			${r.modeChosen ? `<span class="meta-chip">${icon("check")}Согласие дано</span>` : `<div class="button-row"><button class="pill lime" type="button" data-act="mode"${dis(!ready)}>Разрешить прямое подключение</button></div>`}`;
+	const connection = r.closedFieldPilot
+		? `<p class="quiet">Закрытый пилот: игроки подключаются через сервер Showbase.</p>`
+		: `<p class="quiet">Игроки подключаются напрямую к этому компьютеру, сайт Showbase только знакомит их с лобби.</p>`;
 	return `<div class="page-head"><div><span class="eyebrow">Showbase Host ${esc(m.host.version)}</span><h1>Настройки</h1></div></div>
 	${r.running ? `<p class="notice">${icon("warning")}Пока лобби запущено, параметры комнат менять нельзя.</p>` : ""}
 	<div class="settings-grid">
-		<section class="page-card"><h2>Подключение игроков</h2>${consent}</section>
+		<section class="page-card" data-part="connection"><h2>Подключение игроков</h2>${connection}</section>
 		<section class="page-card"><h2>Комнаты</h2>
 			${switchControl("Вход по коду в новые комнаты", Boolean(r.guestOpen), "guests", !ready, "Без кода новому игроку нужна одноразовая ссылка на 5 минут.")}
 			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}

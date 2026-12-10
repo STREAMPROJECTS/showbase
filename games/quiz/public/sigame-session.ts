@@ -1,0 +1,242 @@
+// The table page of «Своя игра»: the original SIGame web client (games/sigame/web) plays inside a
+// Showbase room. This script comes first and gives the client `window.showbaseSigame`: the seat
+// the room gave this person, the engine messages for them (with pack media made loadable here),
+// and the commands back to the engine on the organizer's computer.
+import type { AppFrame, EngineMessage, LobbyView, PersonInfo, SeatView } from "../model.js";
+import { openSession, type Status } from "./session.js";
+
+type Listener<T> = (value: T) => void;
+interface ShowbaseStatus {
+	state: "online" | "connecting" | "offline" | "failed";
+	text?: string;
+}
+
+const session = openSession();
+const address = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/g;
+const messageListeners: Listener<EngineMessage>[] = [];
+const personListeners: Listener<PersonInfo[]>[] = [];
+const statusListeners: Listener<ShowbaseStatus>[] = [];
+const closedListeners: Listener<string>[] = [];
+let lobby: LobbyView | undefined;
+let seat: SeatView | undefined;
+let persons: PersonInfo[] = [];
+let seatWaiters: Listener<SeatView>[] = [];
+let backlog: EngineMessage[] = [];
+let delivering: Promise<void> = Promise.resolve();
+let lastStatus: ShowbaseStatus = { state: "connecting" };
+let ended = false;
+
+// ---- the waiting screen, until the engine seats this person ----
+const screen = document.createElement("div");
+screen.className = "si-wait";
+screen.setAttribute("role", "status");
+screen.setAttribute("aria-live", "polite");
+const style = document.createElement("link");
+style.rel = "stylesheet";
+style.href = "quiz.css";
+function paint(text: string, detail = "") {
+	screen.replaceChildren();
+	const box = document.createElement("div");
+	const mark = document.createElement("img");
+	mark.src = "mark.svg";
+	mark.alt = "";
+	mark.width = 56;
+	mark.height = 56;
+	const title = document.createElement("strong");
+	title.textContent = "Своя игра";
+	const line = document.createElement("p");
+	line.textContent = text;
+	box.append(mark, title, line);
+	if (detail) {
+		const small = document.createElement("small");
+		small.textContent = detail;
+		box.append(small);
+	}
+	screen.append(box);
+	screen.hidden = false;
+}
+function mount() {
+	document.head.append(style);
+	document.body.append(screen);
+}
+if (document.body) mount();
+else document.addEventListener("DOMContentLoaded", mount, { once: true });
+paint("Подключаемся к ведущему…");
+
+function waitingText() {
+	if (lastStatus.state === "failed" || lastStatus.state === "offline") return lastStatus.text ?? "Нет связи с ведущим.";
+	if (!lobby) return "Подключаемся к ведущему…";
+	if (lobby.notice && !lobby.running) return lobby.notice;
+	if (!lobby.running) return "Ведущий ещё выбирает пак. Игра начнётся здесь сама.";
+	if (seat && seat.result !== "Success") return refusal(seat.result);
+	return "Садимся за стол…";
+}
+function refusal(result: string) {
+	switch (result) {
+		case "Forbidden":
+			return "Ведущий закрыл вход в игру.";
+		case "ForbiddenRole":
+			return "Сейчас можно только смотреть.";
+		default:
+			return "Не получилось сесть за стол. Обновите страницу.";
+	}
+}
+function repaint() {
+	if (ended) return;
+	if (seat?.result === "Success") {
+		screen.hidden = true;
+		return;
+	}
+	const pack = lobby?.pack;
+	paint(waitingText(), pack ? `Пак: ${pack.name}${pack.authors.length ? ` · ${pack.authors.join(", ")}` : ""}` : "");
+}
+
+// ---- pack media: the engine names them by sha256, this page turns them into local addresses ----
+async function loadable(message: EngineMessage, mime: Record<string, string>) {
+	const ids = [...new Set([...message.Text.matchAll(address)].map((m) => m[1] as string))];
+	if (!ids.length) return message;
+	let text = message.Text;
+	for (const id of ids) {
+		let url = "";
+		try {
+			url = await session.media(id, mime[id] ?? "application/octet-stream");
+		} catch {
+			// The file did not arrive: the client shows an empty frame instead of a broken address.
+		}
+		text = text.split(`https://sbm.invalid/${id}`).join(url);
+	}
+	return { ...message, Text: text };
+}
+function deliver(messages: EngineMessage[], mime: Record<string, string>) {
+	for (const message of messages) {
+		delivering = delivering.then(async () => {
+			const ready = await loadable(message, mime);
+			if (seat?.result !== "Success") return;
+			if (messageListeners.length) for (const listener of messageListeners) listener(ready);
+			else backlog.push(ready);
+		});
+	}
+}
+
+// ---- the room ----
+function statusOf(status: Status): ShowbaseStatus {
+	switch (status.state) {
+		case "online":
+			return { state: "online" };
+		case "connecting":
+			return { state: "connecting" };
+		case "signin":
+			return { state: "failed", text: "Войдите на сайте, чтобы играть." };
+		default:
+			return { state: status.state, text: status.text };
+	}
+}
+session.onStatus((status) => {
+	lastStatus = statusOf(status);
+	for (const listener of statusListeners) listener(lastStatus);
+	repaint();
+});
+session.onFrame((frame: AppFrame) => {
+	if (frame.lobby) {
+		lobby = frame.lobby;
+		repaint();
+	}
+	// People first: the client asks for the table as soon as it is seated.
+	if (frame.persons) {
+		persons = frame.persons;
+		for (const listener of personListeners) listener(persons);
+	}
+	if (frame.seat) {
+		seat = frame.seat;
+		const waiters = seatWaiters;
+		seatWaiters = [];
+		for (const waiter of waiters) waiter(frame.seat);
+		repaint();
+	}
+	if (frame.si) deliver(frame.si, frame.mime ?? {});
+	if (typeof frame.closed === "string") {
+		ended = true;
+		seat = undefined;
+		for (const listener of closedListeners) listener(frame.closed);
+		paint(frame.closed, "Следующая игра откроется здесь же.");
+		// The client keeps the old table: the next game starts from a clean page.
+		setTimeout(() => location.reload(), 4000);
+	}
+});
+
+function gameInfo() {
+	return {
+		HostUri: "",
+		GameID: 1,
+		GameName: "Своя игра",
+		Language: "ru-RU",
+		Mode: 1,
+		Owner: persons.find((p) => p.Role === "Showman")?.Name ?? "",
+		PackageName: lobby?.pack?.name ?? "",
+		PasswordRequired: false,
+		Persons: persons.map((p) => ({ ...p, AuthSource: 0, UserId: "" })),
+		ProgressCurrent: 0,
+		ProgressTotal: 0,
+		RealStartTime: "",
+		Rules: "",
+		Stage: 1,
+		StageName: "",
+		Started: true,
+		StartTime: "",
+	};
+}
+
+const api = {
+	join(): Promise<SeatView> {
+		if (seat) {
+			void session.send("hello");
+			return Promise.resolve(seat);
+		}
+		return new Promise<SeatView>((resolve) => seatWaiters.push(resolve));
+	},
+	async send(text: string) {
+		if (typeof text !== "string" || !text) return false;
+		return (await session.send("si", { text })).ok;
+	},
+	async say(text: string) {
+		if (typeof text !== "string" || !text.trim()) return false;
+		return (await session.send("say", { text })).ok;
+	},
+	gameInfo,
+	onMessage(listener: Listener<EngineMessage>) {
+		messageListeners.push(listener);
+		const waiting = backlog;
+		backlog = [];
+		for (const message of waiting) listener(message);
+	},
+	onPersons(listener: Listener<PersonInfo[]>) {
+		personListeners.push(listener);
+		if (persons.length) listener(persons);
+	},
+	onStatus(listener: Listener<ShowbaseStatus>) {
+		statusListeners.push(listener);
+		listener(lastStatus);
+	},
+	onClosed(listener: Listener<string>) {
+		closedListeners.push(listener);
+	},
+	async leave() {
+		const params = new URLSearchParams(location.search);
+		const role = params.get("role");
+		if (role === "owner" || role === "admin") {
+			location.href = `host.html?room=${encodeURIComponent(session.room)}&role=${role}`;
+			return;
+		}
+		// Leaving the page frees the seat after the usual short wait, as a lost connection would.
+		ended = true;
+		paint("Вы вышли из игры.");
+		location.href = "/";
+	},
+};
+
+declare global {
+	interface Window {
+		showbaseSigame: typeof api;
+	}
+}
+window.showbaseSigame = api;

@@ -94,27 +94,6 @@ function ask(options: { title: string; label: string; action: string; value?: st
 
 // Players always connect straight to this computer (ADR 0030). Before the first internet lobby the organizer
 // agrees once that players can learn the address of this internet connection.
-async function transportReady(where: "public" | "local") {
-	if (where === "local" || model?.runtime.modeChosen || model?.runtime.closedFieldPilot) return true;
-	if (!(await directConsent("Понятно, создать лобби"))) return false;
-	try {
-		await call("broker", { cmd: "mode", value: "direct-only", consent: true });
-		return true;
-	} catch (error) {
-		toast(failure(error), "error");
-		return false;
-	}
-}
-function directConsent(action = "Понятно, разрешить") {
-	return dialog<boolean>(
-		`<form class="modal-card"><h2>Игра пойдёт с вашего компьютера</h2>
-		<p>Игроки подключаются напрямую к этому компьютеру, сайт Showbase только знакомит их с лобби. Так игра не зависит от чужих серверов, но игрок, который разбирается в сетях, может узнать IP-адрес вашего интернета.</p>
-		<p class="quiet">Согласие спросим один раз.</p>
-		<div class="modal-actions"><button class="pill" type="button" data-cancel>Отмена</button><button class="pill lime" type="submit">${action}</button></div></form>`,
-		() => true,
-		false,
-	);
-}
 
 // ---------- Rendering ----------
 
@@ -254,7 +233,6 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
 		const where = el.dataset.where === "local" ? "local" : "public";
-		if (!(await transportReady(where))) return;
 		await broker("start", { value: where });
 		navigate({ tab: "lobby", sub: "mine" });
 	},
@@ -263,7 +241,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 			toast(failure(error), "error");
 			return false;
 		});
-		if (!signedIn || !(await transportReady("public"))) return;
+		if (!signedIn) return;
 		await broker("start", { value: "public" });
 		navigate({ tab: "lobby", sub: "mine" });
 	},
@@ -296,9 +274,6 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	"room-password": async () => {
 		const value = await ask({ title: "Пароль для новых игроков", label: "Общий пароль (пустой — отключить)", action: "Сохранить", max: 60, password: true });
 		if (value !== null) await broker("room-password", { value });
-	},
-	mode: async () => {
-		if (await directConsent()) await broker("mode", { value: "direct-only", consent: true });
 	},
 	"public-pilot": (el) => broker("public-pilot", { value: el.dataset.value === "true" }),
 	guests: (el) => broker("guests", { value: el.dataset.value === "true" }),

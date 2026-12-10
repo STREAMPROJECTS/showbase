@@ -1,0 +1,67 @@
+/* Showbase OBS scene: 16:9, solid background, table on top and players' scores below. */
+
+.showbaseOverlay {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: #04071B;
+	overflow: hidden;
+}
+
+.showbaseOverlay__frame {
+	width: min(100vw, calc(100vh * 16 / 9));
+	height: min(100vh, calc(100vw * 9 / 16));
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.showbaseOverlay__table {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	position: relative;
+}
+
+.showbaseOverlay__players {
+	flex: 0 0 20%;
+	min-height: 0;
+	display: flex;
+}
+
+.showbaseOverlay .playersPanel {
+	flex: 1 1 auto !important;
+	display: flex;
+}
+
+.showbaseOverlay .gamePlayers {
+	flex-direction: row;
+	justify-content: center;
+	flex-wrap: nowrap;
+}
+
+.showbaseOverlay .gamePlayers li {
+	max-width: 22%;
+	cursor: default;
+}
+
+/* Names and scores readable on the stream: smaller avatars, larger name and score */
+.showbaseOverlay .gamePlayers .playerAvatar {
+	flex: 1 1 0 !important;
+}
+
+.showbaseOverlay .gamePlayers .playerInfo {
+	flex: 1.2 1 0 !important;
+}
+
+/* No controls on the stream */
+.showbaseOverlay button,
+.showbaseOverlay .censorButton,
+.showbaseOverlay .volumeContainer,
+.showbaseOverlay .mediaTimer,
+.showbaseOverlay .table-welcome__buttons {
+	display: none !important;
+}

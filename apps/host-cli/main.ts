@@ -50,7 +50,7 @@ const room = new Room(
 let listed = allowGuestCodes && process.env.SHOWBASE_PUBLIC_LISTING === "yes";
 let syncListing: (() => void) | undefined;
 const listing = () => (listed ? { gameId: room.game.manifest.id } : null);
-// A room app's pages (the original Lotomal under /lotomal/, «Своя кнопка» under /quiz/) live on the site
+// A room app's pages (the original Lotomal under /lotomal/, «Своя игра» under /quiz/) live on the site
 // and on the local screen; other games use the generic room page.
 const pages: Record<string, string> = { ...loaded.pages };
 const playerPath =

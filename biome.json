@@ -5,6 +5,10 @@
       "api/**",
       "deploy/cloudflare/worker.mjs",
       "games/**",
+      "!games/sigame/web",
+      "!games/sigame/engine",
+      "!games/sigame/host/bin",
+      "!games/sigame/host/obj",
       "packages/**",
       "scripts/**",
       "tests/**"

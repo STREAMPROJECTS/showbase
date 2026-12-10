@@ -1186,15 +1186,8 @@ namespace Showbase
                 body.Controls.Add(publicPilot);
                 Line("Для первой публичной комнаты войдите в аккаунт Showbase, создайте лобби и нажмите «Разрешить устройство».", 10, 44, Muted);
                 Line("Подключение игроков", 15, 38, Ink, true);
-                // One way to play: players connect straight to this computer. The organizer agrees once that
-                // players can learn the address of this internet connection (ADR 0030).
-                Line(LotomalField ? "Через сервер Showbase: закрытый пилот скрывает адрес Host." : "Напрямую к этому компьютеру. Сайт Showbase только знакомит игроков с Host, игра идёт между ними и этим компьютером.", 10, 54, Muted);
-                if (!LotomalField && !Flag("modeChosen"))
-                    Row(Button("Разрешить прямое подключение", 260, delegate
-                    {
-                        if (MessageBox.Show(this, "Игроки подключаются напрямую к этому компьютеру и могут узнать IP-адрес вашего интернета. Разрешить?", "Согласие организатора", MessageBoxButtons.YesNo) == DialogResult.Yes)
-                            Send(new { cmd = "mode", value = "direct-only" });
-                    }));
+                // One way to play: players connect straight to this computer (ADR 0030).
+                Line(LotomalField ? "Через сервер Showbase (закрытый пилот)." : "Напрямую к этому компьютеру. Сайт Showbase только знакомит игроков с Host, игра идёт между ними и этим компьютером.", 10, 54, Muted);
                 var guests = new DarkCheckBox
                 {
                     Text = "Разрешить вход по коду в новые комнаты",

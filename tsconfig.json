@@ -26,5 +26,8 @@
     "games/**/*.ts",
     "packages/**/*.ts",
     "tests/**/*.ts"
+  ],
+  "exclude": [
+    "games/sigame/web/**"
   ]
 }

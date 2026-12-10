@@ -29,7 +29,7 @@ export function publicAsset(url: string, data: Buffer, relay: string, local = fa
 	return data;
 }
 // The original Lotomal pages keep their inline scripts and styles; only their own directory allows them.
-// «Своя кнопка» shows pack pictures and sounds from blob: URLs. Avatars come from Twitch or, uploaded, from
+// «Своя игра» shows pack pictures and sounds from blob: URLs. Avatars come from Twitch or, uploaded, from
 // the site (`images`; the local screen passes the public site, the site itself is 'self').
 export function policy(url: string, relay: string, images = "") {
 	const connect = `connect-src 'self' ${relay} ${relay.replace(/^ws/, "http")}`;

@@ -10,6 +10,7 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -155,7 +156,7 @@ const { assets } = await import("../dist/apps/web/assets.js");
 for (const [file] of assets.values())
 	if (!file.startsWith("dist/")) copy(file, join(runtime, file));
 copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.js"));
-// «Своя кнопка» page scripts stay with the Host, like the test game's view: the module folder holds only its rules.
+// «Своя игра» page scripts stay with the Host, like the test game's view: the module folder holds only its rules.
 for (const name of readdirSync("dist/games/quiz/public").filter((file) => file.endsWith(".js")))
 	copy(join("dist/games/quiz/public", name), join(runtime, "dist/apps/web/quiz", name));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
@@ -232,8 +233,18 @@ if (lab) {
 // Files of the 0.1 Showbase port are listed so that an installed copy is replaced on update.
 const lotomalFiles = ["showbase.mjs", "state.mjs", "rules/game.js", "rules/hub.js", "rules/rows.js", "rules/util.js", "rules/package.json"];
 modules.push({id:"lotomal", directory:"lotomal", art:"lotomal.jpg", source:"games/lotomal-original", files:lotomalFiles, legacyFiles:["index.js","card.js","ui.js"]});
-// «Своя кнопка» (quiz-board): the compiled rules, pack reader and room app; its pages ship with the Host.
-const quizFiles = readdirSync("games/quiz").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")).sort();
+// «Своя игра» (quiz-board): the room app and pack library, and the original SIGame engine by Vladimir Khil
+// (games/sigame, MIT) as one self-contained Windows program next to them; the pages ship with the Host.
+rmSync("dist/games/quiz/sigame", { recursive: true, force: true });
+run("dotnet", ["publish", "games/sigame/host", "-c", "Release", "-p:RestoreLockedMode=true", "-o", "dist/games/quiz/sigame", "-nologo"]);
+copy("games/sigame/engine/LICENSE", "dist/games/quiz/sigame/LICENSE.txt");
+copy("games/sigame/engine/NOTICE.md", "dist/games/quiz/sigame/NOTICE.md");
+const quizFiles = [
+	...readdirSync("games/quiz").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")),
+	"sigame/sigame-host.exe",
+	"sigame/LICENSE.txt",
+	"sigame/NOTICE.md",
+].sort();
 modules.push({id:"quiz-board", directory:"quiz", art:"quiz.jpg", files:quizFiles});
 for (const m of modules) {
 	const listing = [...catalog, diagnosticModule].find(

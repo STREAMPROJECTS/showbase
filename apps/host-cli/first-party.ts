@@ -79,7 +79,7 @@ export async function loadGame(id = "showbase.test-game"): Promise<LoadedGame> {
 			store: "lotomal.sqlite",
 		};
 	}
-	// «Своя кнопка»: the installed module directory and the compiled source share one path under dist/.
+	// «Своя игра»: the installed module directory and the compiled source share one path under dist/.
 	if (id === "quiz-board") {
 		const app = (await import(new URL("../../games/quiz/showbase.js", import.meta.url).href)) as {
 			manifest: GameModule<unknown, unknown>["manifest"];

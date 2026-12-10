@@ -21,6 +21,8 @@ pnpm build
 pnpm dev
 ```
 
+«Своя игра» идёт на оригинальном движке SIGame (`games/sigame`, .NET). Для её тестов и установщика нужен .NET SDK 10: `dotnet build games/sigame/host -c Release` собирает `sigame-host.exe`, `pnpm run build:desktop` публикует его в установщик. Собранный клиент SIGame лежит в `games/sigame/web/dist`; пересборка описана в `games/sigame/web/SHOWBASE.md`. Комната с этой игрой: `pnpm dev` с переменной `SHOWBASE_GAME_ID=quiz-board`; ссылки ролей появятся в `invites.json` в каталоге данных.
+
 Если pnpm ещё не установлен, с Node.js 24.13.1 доступна команда `npm install --global pnpm@11.15.1`. Host и relay запускаются как отдельные процессы. Relay слушает `127.0.0.1:4317`. Все окна для этой демонстрации открывайте на том же компьютере. Порт и каталог данных можно задать в локальном `.env` по образцу `.env.example`.
 
 ## Проведите первый раунд
@@ -70,6 +72,7 @@ pnpm dev
 ```powershell
 pnpm lint
 pnpm typecheck
+dotnet build games/sigame/host -c Release
 pnpm test
 pnpm run build:site
 pnpm run network

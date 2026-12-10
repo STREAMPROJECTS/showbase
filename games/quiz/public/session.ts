@@ -1,4 +1,4 @@
-// «Своя кнопка» pages ↔ the organizer's Host, inside one Showbase room connection: a direct channel
+// «Своя игра» pages ↔ the organizer's Host, inside one Showbase room connection: a direct channel
 // to the organizer's computer (or the local screen there), with the site only introducing them.
 import type { AppFrame } from "../model.js";
 
@@ -10,6 +10,7 @@ export type Role = "player" | "spectator" | "owner" | "admin" | "overlay";
 export interface Ack {
 	ok: boolean;
 	code?: string;
+	message?: string;
 	token?: string;
 }
 export type Status =
@@ -170,6 +171,7 @@ function onApp(frame: AppFrame) {
 			done({
 				ok: frame.ok === true,
 				...(frame.code ? { code: frame.code } : {}),
+				...(frame.message ? { message: frame.message } : {}),
 				...(frame.token ? { token: frame.token } : {}),
 			});
 		}
@@ -636,7 +638,7 @@ function gate() {
 	mark.src = "/quiz/mark.svg";
 	mark.alt = "";
 	const title = document.createElement("h2");
-	title.textContent = "Своя кнопка";
+	title.textContent = "Своя игра";
 	const text = document.createElement("p");
 	text.textContent =
 		"Играем по Twitch: войдите, и ведущий увидит ваш ник и аватар, а победы попадут в профиль Showbase.";

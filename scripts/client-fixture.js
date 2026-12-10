@@ -13,9 +13,9 @@
 		host: { version: "0.5.0", build: "fixture · design review", preview: false, lab: false, site: "https://showbase-swart.vercel.app" },
 		runtime: {
 			installed: scene !== "fresh", running, online: running, localReady: running, publicPilot: running, platformReady: true,
-			guestOpen: true, listed: false, hasRoomPassword: false, mode: "direct-only", modeChosen: scene !== "fresh", code: running ? "7F3A91C2" : null,
+			guestOpen: true, listed: false, hasRoomPassword: false, mode: "direct-only", modeChosen: true, code: running ? "7F3A91C2" : null,
 			data: "C:\\Users\\Organizer\\AppData\\Local\\Showbase\\Alpha\\ShowbaseData", catalog,
-			games: [{ id: "lotomal", title: "Lotomal" }, { id: "quiz-board", title: "Своя кнопка" }, { id: "showbase.test-game", title: "Счётчик" }],
+			games: [{ id: "lotomal", title: "Lotomal" }, { id: "quiz-board", title: "Своя игра" }, { id: "showbase.test-game", title: "Счётчик" }],
 			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.2.0",
 			participants: running ? [{ id: "p1", name: "Арина", role: "player" }, { id: "p2", name: "Max_Play", role: "player" }, { id: "p3", name: "Тимур", role: "player" }, { id: "p4", name: "nightowl", role: "spectator" }] : [],
 			pairingId: "",
@@ -86,7 +86,6 @@
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);
 			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; push(); }
-			if (op === "broker" && args.cmd === "mode") { model.runtime.modeChosen = true; push(); }
 			reply(id, null);
 		},
 	} };

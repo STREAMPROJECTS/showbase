@@ -1,35 +1,35 @@
-// «Своя кнопка» inside a Showbase room: the Host keeps the game, every page talks to it through
-// "app" commands of the room connection. Pages on the organizer's computer get media over HTTP
-// from the local screen; everyone else receives it in small chunks over their own connection.
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+// «Своя игра» inside a Showbase room. The rules are the original SIGame engine by Vladimir Khil
+// (games/sigame, MIT), running on the organizer's computer in its own process; the players use the
+// original web client (games/sigame/web, GPL). This file is the room: the lobby with the pack
+// library, the seats, and the delivery of engine messages and pack media to each person.
+import { randomBytes } from "node:crypto";
 import {
 	closeSync,
+	existsSync,
 	mkdirSync,
 	openSync,
+	readFileSync,
 	readSync,
 	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { demoPack } from "./demo-pack.js";
-import * as engine from "./engine.js";
-import type {
-	MeView,
-	OwnerView,
-	Pack,
-	PackSummary,
-	PublicView,
-} from "./model.js";
-import { importPack, PackError, packLimits } from "./siq.js";
-import { PackLibrary, QuizStore } from "./store.js";
+import { findHelper, Helper, type HelperCommand, type HelperEvent } from "./helper.js";
+import type { PackSummary, StoredPack } from "./model.js";
+import { PackError, packLimits, storeContent, unpackPack } from "./siq.js";
+import { Storage, StorageError } from "./storage.js";
+import { type GameMode, gameModes, Library, type Lobby, LobbyStore } from "./store.js";
+import { cleanDraft, contentXml, type Draft, DraftError } from "./write.js";
 
 export const manifest = {
 	manifestVersion: 1,
 	sdkVersion: 1,
 	id: "quiz-board",
-	version: "0.1.0",
-	stateVersion: 1,
+	version: "0.2.0",
+	stateVersion: 2,
 } as const;
 
 type Role = "owner" | "admin" | "player" | "spectator" | "overlay";
@@ -42,11 +42,16 @@ export interface QuizActor {
 export interface QuizOptions {
 	file?: string;
 	data: string;
-	/** Shared by all lobbies of this organizer: imported packs and their media. */
+	/** Shared by all lobbies of this organizer: packs and their media. */
 	library?: string;
 	link(kind: "player" | "admin" | "overlay"): string;
 	round?(event: Record<string, unknown>): void;
 	host?: { name: string; avatar?: string };
+	/** The engine process; null = not installed (tests). Found next to the module by default. */
+	helper?: HelperCommand | null;
+	storage?: Storage;
+	/** How long a seat waits for a person who lost the connection (tests shorten it). */
+	grace?: number;
 }
 export interface QuizApp {
 	connect(
@@ -58,6 +63,8 @@ export interface QuizApp {
 	receive(peer: string, payload: unknown): void;
 	disconnect(peer: string): void;
 	close(): void;
+	/** Kept for the Host interface: every lobby change is written before its answer. */
+	settle(): void;
 	uploadAllowed(token: string): number | undefined;
 	upload(
 		token: string,
@@ -73,49 +80,30 @@ const chunkBytes = 48 * 1024;
 const record = (x: unknown): x is Record<string, unknown> =>
 	typeof x === "object" && x !== null && !Array.isArray(x);
 
-export function parts(
-	body: Record<string, unknown>,
-): Record<string, unknown>[] {
+export function parts(body: Record<string, unknown>): Record<string, unknown>[] {
 	const whole = JSON.stringify(body);
 	if (Buffer.byteLength(whole) <= frameBytes) return [body];
-	const id = randomUUID();
+	const id = randomBytes(12).toString("hex");
 	const pieces: string[] = [];
 	for (let at = 0; at < whole.length; ) {
 		let size = Math.min(6000, whole.length - at);
 		for (;;) {
 			// Never split a surrogate pair between two parts.
-			if (size > 1 && /[\uD800-\uDBFF]/.test(whole[at + size - 1] as string))
-				size--;
-			if (
-				Buffer.byteLength(JSON.stringify(whole.slice(at, at + size))) <=
-				frameBytes - 200
-			)
-				break;
+			if (size > 1 && /[\uD800-\uDBFF]/.test(whole[at + size - 1] as string)) size--;
+			if (Buffer.byteLength(JSON.stringify(whole.slice(at, at + size))) <= frameBytes - 200) break;
 			size = Math.max(1, Math.floor(size / 2));
 		}
 		pieces.push(whole.slice(at, at + size));
 		at += size;
 	}
-	return pieces.map((s, i) => ({
-		v: 1,
-		type: "app-part",
-		id,
-		i,
-		n: pieces.length,
-		s,
-	}));
+	return pieces.map((s, i) => ({ v: 1, type: "app-part", id, i, n: pieces.length, s }));
 }
 
 /** A profile picture: the Twitch avatar, a preset emoji, or the site's own avatar address. */
-export function profilePicture(
-	value: unknown,
-	site: string,
-): string | undefined {
-	if (typeof value !== "string" || !value || value.length > 300)
-		return undefined;
+export function profilePicture(value: unknown, site: string): string | undefined {
+	if (typeof value !== "string" || !value || value.length > 300) return undefined;
 	if (/^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(value)) return value;
-	if (value.length <= 8 && [...value].every((ch) => ch.charCodeAt(0) > 127))
-		return value;
+	if (value.length <= 8 && [...value].every((ch) => ch.charCodeAt(0) > 127)) return value;
 	if (
 		site &&
 		value.startsWith(`${site}/api/avatar/`) &&
@@ -127,289 +115,486 @@ export function profilePicture(
 
 const ticketPattern = /^[0-9a-f-]{36}$/;
 const mediaPattern = /^[0-9a-f]{64}$/;
+const packPattern = /^[0-9a-f]{64}$/;
+/** The engine names pack media by this address (games/sigame/host/Room.cs). */
+const mediaAddress = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/g;
+const graceMs = 45_000;
+const sharedStorage = new Storage();
 
+class QuizError extends Error {
+	constructor(readonly code: string) {
+		super(code);
+	}
+}
+
+type Seat = "Showman" | "Player" | "Viewer";
+interface Message {
+	IsSystem: boolean;
+	Sender: string;
+	Text: string;
+}
+interface Member {
+	/** The engine's name for this connection of the room ("m1", "m2"…), never shown. */
+	id: string;
+	key: string;
+	name: string;
+	seat: Seat;
+	view: "table" | "overlay";
+	peers: Set<Peer>;
+	state: "waiting" | "joining" | "joined" | "refused";
+	result?: string | undefined;
+	attempts: number;
+	grants: Set<string>;
+	outbox: Message[];
+	leave?: ReturnType<typeof setTimeout> | undefined;
+}
 interface Peer {
+	key: string;
 	actor: QuizActor;
 	out: (body: Record<string, unknown>) => void;
 	local: boolean;
-	view?: string | undefined;
-	me?: string | undefined;
-	owner?: string | undefined;
-	progress?: string | undefined;
+	member?: Member | undefined;
+	answers: Map<string, Record<string, unknown>>;
+	said: number[];
+	/** The organizer's lobby page keeps the showman's seat but does not draw the table. */
+	lobbyOnly: boolean;
 }
+interface Running {
+	helper: Helper;
+	pack: StoredPack;
+	ready: boolean;
+	started: number;
+	stage?: { stage: string; name: string; current: number; total: number } | undefined;
+	persons: { IsOnline: boolean; Name: string; Role: Seat }[];
+	/** Player names of this game → Showbase tickets, for the stats after the game. */
+	tickets: Map<string, string>;
+	reported: boolean;
+}
+
+const modeNames: Record<GameMode, string> = {
+	Classic: "Классика",
+	Sequential: "Вопросы по порядку",
+	Quiz: "Викторина",
+	TurnTaking: "По очереди",
+};
 
 export function openQuiz(options: QuizOptions): QuizApp {
 	mkdirSync(options.data, { recursive: true });
 	const libraryDir = options.library ?? options.data;
 	const mediaDir = join(libraryDir, "media");
+	const packsDir = join(libraryDir, "packs");
 	mkdirSync(mediaDir, { recursive: true });
-	const store = new QuizStore(join(options.data, "quiz.sqlite"));
-	const library = new PackLibrary(join(libraryDir, "packs.sqlite"));
+	mkdirSync(packsDir, { recursive: true });
+	const lobbyStore = new LobbyStore(join(options.data, "quiz.sqlite"));
+	const library = new Library(join(libraryDir, "library.sqlite"));
+	const storage = options.storage ?? sharedStorage;
 	const peers = new Map<string, Peer>();
-	const tokens = new Map<string, number>();
-	const packCache = new Map<string, Pack & { bytes: number }>();
-	let importing = false;
+	const members = new Map<string, Member>();
+	const tokens = new Map<string, { expires: number; kind: "pack" | "draft" }>();
+	let busy: string | undefined;
 	let closed = false;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	let pending: ReturnType<typeof setTimeout> | undefined;
-	let lastBroadcast = 0;
+	let game: Running | undefined;
+	let memberCount = 0;
+	let flushing = false;
+	let lobbyTimer: ReturnType<typeof setTimeout> | undefined;
+	/** Showbase tickets of the people on the site, for the stats after a game. */
+	const tickets = new Map<string, string>();
 	const player = new URL(options.link("player"));
-	const site = player.origin;
-	const join_ = {
-		url: player.href,
-		site: player.host,
-		code: player.searchParams.get("room") ?? "",
-	};
-	const hostName = (options.host?.name ?? "").trim().slice(0, 40);
-	const host = hostName
-		? {
-				name: hostName,
-				avatar: profilePicture(options.host?.avatar, site) ?? "",
-			}
-		: undefined;
+	const join_ = { url: player.href, site: player.host, code: player.searchParams.get("room") ?? "" };
+	const showmanName = (options.host?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Ведущий";
 
-	function packOf(id: string): Pack & { bytes: number } {
-		if (id === "demo") return { ...demoPack, bytes: 0 };
-		let pack = packCache.get(id);
-		if (!pack) {
-			pack = library.pack(id);
-			if (pack) {
-				packCache.clear();
-				packCache.set(id, pack);
-			}
-		}
-		return pack ?? { ...demoPack, bytes: 0 };
+	// ---- the library ----
+	const demoXml = contentXml(demoPack, new Date("2026-12-10T00:00:00Z"));
+	let demoId = "";
+	function packOf(id: string): StoredPack | undefined {
+		return packPattern.test(id) ? library.get(id) : undefined;
 	}
-	const packExists = (id: string) =>
-		id === "demo" || packCache.has(id) || library.packIds().includes(id);
-	const ctx = (): engine.Ctx => ({
-		now: Date.now(),
-		random: (n) => (n > 1 ? randomInt(n) : 0),
-		pack: packOf(state.packId),
-	});
-
-	// ---- the state ----
-	let state: engine.State;
-	const loaded = store.load();
-	if (loaded) {
-		state = engine.restored(loaded.state, loaded.savedAt);
-		if (!packExists(state.packId))
-			state = {
-				...engine.restored(state, loaded.savedAt),
-				packId: "demo",
-				phase: "lobby",
-				question: undefined,
-				round: -1,
-				deadline: undefined,
-				paused: undefined,
-			};
-		store.commit(state, Date.now());
-	} else {
-		state = engine.initialState(Date.now());
-		store.commit(state, Date.now());
-	}
-
-	function online() {
-		const ids = new Set<string>();
-		for (const p of peers.values())
-			if (p.actor.role === "player") ids.add(p.actor.id);
-		return ids;
-	}
-
-	// Pack descriptions can be large: the list is read once and again only when it changes.
-	let packList: PackSummary[] | undefined;
-	function summaries(): PackSummary[] {
-		if (!packList) {
-			packList = [engine.summary(demoPack)];
-			for (const id of library.packIds()) {
-				const pack = library.pack(id);
-				if (pack) packList.push(engine.summary(pack, pack.bytes));
-			}
-		}
-		return packList;
-	}
-
-	function send(peer: Peer, body: Record<string, unknown>) {
-		for (const frame of parts({ v: 1, ...body })) peer.out(frame);
-	}
-
-	function broadcastNow() {
-		pending = undefined;
-		lastBroadcast = Date.now();
-		if (closed) return;
-		const pack = packOf(state.packId);
-		const ids = online();
-		const views = new Map<string, string>();
-		const viewFor = (audience: engine.Audience) => {
-			let json = views.get(audience);
-			if (json === undefined) {
-				const view: PublicView = {
-					...engine.publicView(state, pack, audience, ids),
-					host,
-				};
-				json = JSON.stringify(view);
-				views.set(audience, json);
-			}
-			return json;
+	function summary(p: StoredPack): PackSummary & { source: string; demo: boolean } {
+		return {
+			id: p.id,
+			name: p.name,
+			authors: p.authors,
+			rounds: p.rounds,
+			questions: p.questions,
+			bytes: p.bytes,
+			media: Object.keys(p.media).length,
+			source: p.source?.kind ?? "upload",
+			demo: p.id === demoId,
 		};
-		const progress = JSON.stringify(engine.progress(state));
-		let owner: string | undefined;
-		for (const peer of peers.values()) {
-			const role = peer.actor.role;
-			const audience: engine.Audience =
-				role === "player" || role === "spectator"
-					? "phone"
-					: role === "overlay"
-						? "stream"
-						: "owner";
-			const frame: Record<string, unknown> = { type: "app" };
-			const view = viewFor(audience === "owner" ? "stream" : audience);
-			if (view !== peer.view) {
-				frame.view = JSON.parse(view) as PublicView;
-				peer.view = view;
+	}
+
+	// ---- the lobby ----
+	let lobby: Lobby = lobbyStore.load() ?? { packId: "", players: 4, mode: "Classic", oral: false, running: false };
+	if (lobby.running)
+		lobby = {
+			...lobby,
+			running: false,
+			notice: "Игра прервалась: компьютер ведущего перезапускал Showbase. Начните игру заново.",
+		};
+	function save(next: Lobby) {
+		lobbyStore.save(next);
+		lobby = next;
+	}
+
+	// ---- delivery ----
+	function send(peer: Peer, body: Record<string, unknown>) {
+		for (const part of parts({ v: 1, ...body })) {
+			try {
+				peer.out(part);
+			} catch {
+				// A closing connection loses the frame; the page asks again after reconnecting.
 			}
-			if (progress !== peer.progress) {
-				frame.progress = JSON.parse(progress) as unknown;
-				peer.progress = progress;
-			}
-			if (role === "player") {
-				const me = JSON.stringify(engine.meView(state, peer.actor.id));
-				if (me !== peer.me) {
-					frame.me = JSON.parse(me) as MeView | null;
-					peer.me = me;
-				}
-			}
-			if (role === "owner" || role === "admin") {
-				owner ??= JSON.stringify(
-					engine.ownerView(state, pack, ids, summaries()),
-				);
-				if (owner !== peer.owner) {
-					frame.owner = JSON.parse(owner) as OwnerView;
-					peer.owner = owner;
-				}
-			}
-			if (Object.keys(frame).length > 1)
-				send(peer, { ...frame, now: Date.now() });
 		}
 	}
-	// Changes arrive in bursts (a hall full of answers): screens refresh at most four times a second.
-	function broadcast() {
-		if (pending || closed) return;
-		const wait = Math.max(0, lastBroadcast + 250 - Date.now());
-		pending = setTimeout(broadcastNow, wait);
+	const showmanPage = (peer: Peer) => peer.actor.role === "owner" || peer.actor.role === "admin";
+	function lobbyFor(peer: Peer) {
+		const pack = packOf(lobby.packId);
+		const common = {
+			running: !!game,
+			ready: !!game?.ready,
+			pack: pack ? { name: pack.name, authors: pack.authors } : null,
+			notice: lobby.notice ?? null,
+		};
+		if (!showmanPage(peer)) return common;
+		return {
+			...common,
+			packId: lobby.packId,
+			players: lobby.players,
+			mode: lobby.mode,
+			modes: gameModes.map((id) => ({ id, name: modeNames[id] })),
+			oral: lobby.oral,
+			stage: game?.stage ?? null,
+			persons: game?.persons ?? [],
+			waiting: game ? [] : waitingPlayers(),
+			packs: library.all().map(summary),
+			busy: busy ?? null,
+			engine: options.helper === null ? false : !!(options.helper ?? findHelper()),
+			join: join_,
+			showman: showmanName,
+		};
+	}
+	/** Names of the players waiting on the table page, one per person. */
+	function waitingPlayers() {
+		const names = new Map<string, string>();
+		for (const peer of peers.values())
+			if (peer.actor.role === "player" && !peer.lobbyOnly) names.set(peer.actor.id, peer.actor.name || "Игрок");
+		return [...names.values()];
+	}
+	function sendLobby(peer: Peer) {
+		send(peer, { type: "app", lobby: lobbyFor(peer) });
+	}
+	/** Lobby changes reach every page at most a few times a second. */
+	function broadcastLobby(now = false) {
+		if (now) {
+			if (lobbyTimer) clearTimeout(lobbyTimer);
+			lobbyTimer = undefined;
+			for (const peer of peers.values()) sendLobby(peer);
+			return;
+		}
+		lobbyTimer ??= setTimeout(() => {
+			lobbyTimer = undefined;
+			if (!closed) for (const peer of peers.values()) sendLobby(peer);
+		}, 250);
+	}
+	/** The seat travels with the table's people: the client builds the table from both at once. */
+	function seatFrame(member: Member) {
+		return {
+			type: "app",
+			...(member.state === "joined" && game ? { persons: game.persons } : {}),
+			seat: {
+				result: member.state === "joined" ? "Success" : (member.result ?? "GameNotFound"),
+				name: member.name,
+				role: member.seat,
+				gameId: 1,
+				view: member.view,
+			},
+		};
+	}
+	function flush() {
+		flushing = false;
+		for (const member of members.values()) {
+			if (!member.outbox.length) continue;
+			const messages = member.outbox;
+			member.outbox = [];
+			const mime: Record<string, string> = {};
+			for (const m of messages)
+				for (const [, sha] of m.Text.matchAll(mediaAddress)) {
+					const meta = game?.pack.media[sha as string];
+					if (meta) mime[sha as string] = meta.mime;
+				}
+			for (const peer of member.peers) if (!peer.lobbyOnly) send(peer, { type: "app", si: messages, mime });
+		}
+	}
+	function queue(member: Member, message: Message) {
+		for (const [, sha] of message.Text.matchAll(mediaAddress)) member.grants.add(sha as string);
+		member.outbox.push(message);
+		if (!flushing) {
+			flushing = true;
+			setImmediate(flush);
+		}
 	}
 
-	function schedule() {
-		if (timer) clearTimeout(timer);
-		timer = undefined;
-		if (closed || state.paused || state.deadline === undefined) return;
-		timer = setTimeout(
-			tick,
-			Math.max(0, Math.min(2_000_000_000, state.deadline - Date.now())),
-		);
+	// ---- seats ----
+	function memberKey(actor: QuizActor) {
+		if (actor.role === "owner" || actor.role === "admin") return "showman";
+		return `${actor.role}:${actor.id}`;
 	}
-	function tick() {
-		timer = undefined;
-		if (closed || state.deadline === undefined || state.paused) return;
-		if (Date.now() < state.deadline) return schedule();
-		commit(engine.expire(state, ctx()));
+	function uniqueName(wanted: string, key: string) {
+		const base = wanted.replace(/\s+/g, " ").trim().replace(/^[_@*]+/, "").slice(0, 36) || "Игрок";
+		const taken = new Set([...members.values()].filter((m) => m.key !== key).map((m) => m.name.toLowerCase()));
+		if (key !== "showman") taken.add(showmanName.toLowerCase());
+		if (!taken.has(base.toLowerCase())) return base;
+		for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+	}
+	function attach(peer: Peer) {
+		if (!game) return;
+		const key = memberKey(peer.actor);
+		let member = members.get(key);
+		if (!member) {
+			const seat: Seat =
+				key === "showman" ? "Showman" : peer.actor.role === "player" ? "Player" : "Viewer";
+			member = {
+				id: `m${++memberCount}`,
+				key,
+				name: key === "showman" ? showmanName : uniqueName(peer.actor.name, key),
+				seat,
+				view: peer.actor.role === "overlay" ? "overlay" : "table",
+				peers: new Set(),
+				state: "waiting",
+				attempts: 0,
+				grants: new Set(),
+				outbox: [],
+			};
+			members.set(key, member);
+		}
+		if (member.leave) clearTimeout(member.leave);
+		member.leave = undefined;
+		member.peers.add(peer);
+		peer.member = member;
+		if (member.state === "waiting" && game.ready) joinGame(member);
+		else if (member.state === "joined" || member.state === "refused") send(peer, seatFrame(member));
+	}
+	function joinGame(member: Member) {
+		if (!game?.ready) return;
+		member.state = "joining";
+		member.attempts++;
+		game.helper.send({ op: "join", peer: member.id, name: member.name, role: member.seat, male: true });
+	}
+	function joined(id: string, result: string) {
+		const member = [...members.values()].find((m) => m.id === id);
+		if (!member || !game) return;
+		if (result === "Ok") {
+			member.state = "joined";
+			member.result = undefined;
+			if (member.seat === "Player") {
+				const ticket = [...member.peers].map((p) => tickets.get(p.actor.id)).find(Boolean);
+				if (ticket) game.tickets.set(member.name, ticket);
+			}
+		} else if (member.attempts < 4 && member.seat === "Player" && (result === "FreePlaceNotFound" || result === "PlaceIsOccupied")) {
+			// The table is full: the person watches instead.
+			member.seat = "Viewer";
+			return joinGame(member);
+		} else if (member.attempts < 4 && result === "NameIsOccupied" && member.key !== "showman") {
+			member.name = uniqueName(`${member.name} `, member.key);
+			return joinGame(member);
+		} else {
+			member.state = "refused";
+			member.result = result;
+		}
+		for (const peer of member.peers) send(peer, seatFrame(member));
+	}
+	function release(member: Member) {
+		if (member.leave) clearTimeout(member.leave);
+		members.delete(member.key);
+		if (game && (member.state === "joined" || member.state === "joining")) game.helper.send({ op: "leave", peer: member.id });
 	}
 
-	function commit(next: engine.State, receipt?: { seat: string; cid: string }) {
-		const before = state;
-		store.commit(
-			next,
-			Date.now(),
-			receipt && { ...receipt, result: { ok: true } },
-		);
-		state = next;
-		if (
-			before.phase !== "end" &&
-			next.phase === "end" &&
-			next.startedAt !== undefined
-		)
-			report(next);
-		schedule();
-		broadcast();
+	// ---- the game ----
+	function onEvent(event: HelperEvent, running: Running) {
+		if (game !== running || closed) return;
+		switch (event.op) {
+			case "ready":
+				running.ready = true;
+				for (const member of members.values()) if (member.state === "waiting") joinGame(member);
+				return broadcastLobby(true);
+			case "joined":
+				return joined(event.peer, event.result);
+			case "receive": {
+				const member = [...members.values()].find((m) => m.id === event.peer);
+				if (member && typeof event.text === "string")
+					queue(member, { IsSystem: event.system !== false, Sender: String(event.sender ?? "@"), Text: event.text });
+				return;
+			}
+			case "persons":
+				running.persons = (event.persons ?? []).map((p) => ({
+					IsOnline: p.online === true,
+					Name: String(p.name ?? ""),
+					Role: p.role === "Showman" || p.role === "Player" ? p.role : "Viewer",
+				}));
+				for (const member of members.values())
+					if (member.state === "joined")
+						for (const peer of member.peers) if (!peer.lobbyOnly) send(peer, { type: "app", persons: running.persons });
+				return broadcastLobby();
+			case "stage":
+				running.stage = { stage: event.stage, name: event.name, current: event.current, total: event.total };
+				return broadcastLobby();
+			case "report":
+				if (event.completed && !running.reported) {
+					running.reported = true;
+					report(running, event.results, event.seconds);
+				}
+				return;
+			case "kick": {
+				const member = [...members.values()].find((m) => m.name === event.name && m.key !== "showman");
+				if (!member) return;
+				for (const peer of member.peers) {
+					peer.member = undefined;
+					send(peer, { type: "app", closed: "Ведущий убрал вас из игры." });
+				}
+				member.peers.clear();
+				return release(member);
+			}
+			default:
+				return;
+		}
 	}
-
-	function report(s: engine.State) {
-		const seconds = Math.max(
-			0,
-			Math.min(
-				14400,
-				Math.round(
-					((s.finishedAt ?? Date.now()) - (s.startedAt ?? Date.now())) / 1000,
-				),
-			),
+	function ended(reason: string) {
+		const running = game;
+		game = undefined;
+		for (const member of members.values()) {
+			if (member.leave) clearTimeout(member.leave);
+			for (const peer of member.peers) {
+				peer.member = undefined;
+				send(peer, { type: "app", closed: reason });
+			}
+		}
+		members.clear();
+		if (!closed) {
+			save({ ...lobby, running: false, notice: running && reason ? reason : undefined });
+			broadcastLobby(true);
+		}
+	}
+	function start() {
+		if (game) throw new QuizError("RUNNING");
+		const pack = packOf(lobby.packId) ?? packOf(demoId);
+		if (!pack) throw new QuizError("BAD_PACK");
+		const command = options.helper === null ? undefined : (options.helper ?? findHelper());
+		if (!command) throw new QuizError("NO_ENGINE");
+		const running: Running = {
+			helper: undefined as unknown as Helper,
+			pack,
+			ready: false,
+			started: Date.now(),
+			persons: [],
+			tickets: new Map(),
+			reported: false,
+		};
+		running.helper = new Helper(
+			command,
+			(event) => onEvent(event, running),
+			(reason) => {
+				if (game === running) ended(reason ? `${reason}. Начните игру заново.` : "Игра закончилась.");
+			},
 		);
-		const players: Record<string, unknown>[] = engine
-			.standings(s)
-			.map((r) => ({
-				...(r.ticket ? { ticket: r.ticket } : {}),
-				won: r.won,
-				rank: r.rank,
-				seconds,
-			}))
-			.filter((p) => "ticket" in p);
-		// The organizer hosted the round; the client adds its own ticket for that seat.
+		game = running;
+		running.helper.send({
+			op: "start",
+			folder: join(packsDir, pack.id),
+			media: pack.files,
+			mediaDir,
+			name: "Своя игра",
+			showman: showmanName,
+			// As many seats as players already came, up to the organizer's number: an empty seat would get
+			// questions in the original rules. Later players take a free seat or watch.
+			players: waitingPlayers().length ? Math.min(lobby.players, waitingPlayers().length) : lobby.players,
+			language: "ru-RU",
+			rules: { GameMode: lobby.mode, Oral: lobby.oral },
+		});
+		save({ ...lobby, packId: pack.id, running: true, notice: undefined });
+		for (const peer of peers.values()) attach(peer);
+	}
+	async function stop(reason = "Ведущий закончил игру.") {
+		const running = game;
+		if (!running) return;
+		ended(reason);
+		await running.helper.stop();
+	}
+	function report(running: Running, results: Record<string, number>, seconds: number) {
+		const scores = Object.entries(results ?? {}).filter(([, s]) => Number.isFinite(s));
+		const ordered = scores.map(([, s]) => s).sort((a, b) => b - a);
+		const players: Record<string, unknown>[] = [];
+		for (const [name, score] of scores) {
+			const ticket = running.tickets.get(name);
+			if (!ticket) continue;
+			const rank = ordered.indexOf(score) + 1;
+			players.push({ ticket, won: rank === 1 && score > 0, rank, seconds });
+		}
 		players.push({ organizer: true, won: false, rank: null, seconds });
 		try {
-			options.round?.({
-				round: `${s.created}/${s.game}`,
-				seconds,
-				drawn: s.asked,
-				players,
-			});
+			options.round?.({ round: `${running.started}/${running.pack.id}`, seconds, drawn: 0, players });
 		} catch {}
 	}
 
-	function ack(
-		peer: Peer,
-		cid: string,
-		result: { ok: boolean; code?: string },
-		extra: Record<string, unknown> = {},
-	) {
-		send(peer, { type: "app", ack: cid, ...result, ...extra });
+	// ---- packs ----
+	function ensureDemo() {
+		storeContent(demoXml, packsDir)
+			.then((pack) => {
+				demoId = pack.id;
+				if (!library.get(pack.id)) library.add({ ...pack, source: { kind: "demo" } }, 0);
+				if (!packOf(lobby.packId) && !closed) save({ ...lobby, packId: pack.id });
+				if (!closed) broadcastLobby();
+			})
+			.catch(() => {});
+	}
+	function choose(id: string) {
+		if (!game) save({ ...lobby, packId: id, notice: undefined });
+	}
+	function removePack(id: string) {
+		const pack = library.get(id);
+		library.remove(id);
+		if (!pack) return;
+		const used = new Set<string>();
+		for (const other of library.all()) for (const sha of Object.keys(other.media)) used.add(sha);
+		for (const sha of Object.keys(pack.media))
+			if (!used.has(sha) && mediaPattern.test(sha)) rmSync(join(mediaDir, sha), { force: true });
+		rmSync(join(packsDir, id), { recursive: true, force: true });
+	}
+	async function fromStorage(id: string) {
+		const file = join(libraryDir, `.storage-${randomBytes(8).toString("hex")}.siq`);
+		try {
+			const info = await storage.download(id, file, packLimits.packBytes);
+			busy = `Распаковываем «${info.name}»…`;
+			broadcastLobby();
+			const pack = await unpackPack(file, mediaDir, packsDir);
+			library.add({ ...pack, source: { kind: "storage", url: `https://sigame.vladimirkhil.com/` } });
+			if (!closed) choose(pack.id);
+			return { ok: true as const, pack: pack.id };
+		} finally {
+			await rm(file, { force: true }).catch(() => {});
+		}
 	}
 
+	// ---- commands ----
+	function answer(peer: Peer, cid: string, result: Record<string, unknown>) {
+		peer.answers.set(cid, result);
+		if (peer.answers.size > 200) peer.answers.delete(peer.answers.keys().next().value as string);
+		send(peer, { type: "app", ack: cid, ...result });
+	}
 	function sendMedia(peer: Peer, id: unknown, offset: unknown) {
 		if (typeof id !== "string" || !mediaPattern.test(id)) return;
-		const at =
-			typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0
-				? offset
-				: -1;
-		const role = peer.actor.role;
-		const audience: engine.Audience =
-			role === "owner" || role === "admin"
-				? "owner"
-				: role === "overlay"
-					? "stream"
-					: "phone";
-		const pack = packOf(state.packId);
-		const meta = pack.media[id];
-		const allowed =
-			meta &&
-			(audience === "owner" ||
-				engine.visibleMedia(state, pack, audience).has(id));
-		if (!allowed || at < 0 || at > meta.bytes)
-			return send(peer, { type: "app", media: { id, error: "denied" } });
+		const at = typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0 ? offset : -1;
+		const member = peer.member;
+		const meta = game?.pack.media[id];
+		const allowed = meta && member && (member.seat === "Showman" || member.grants.has(id));
+		if (!meta || !allowed || at < 0 || at > meta.bytes) return send(peer, { type: "app", media: { id, error: "denied" } });
 		let fd: number | undefined;
 		try {
 			fd = openSync(join(mediaDir, id), "r");
 			const buffer = Buffer.alloc(Math.min(chunkBytes, meta.bytes - at));
-			const read = buffer.length
-				? readSync(fd, buffer, 0, buffer.length, at)
-				: 0;
+			const read = buffer.length ? readSync(fd, buffer, 0, buffer.length, at) : 0;
 			send(peer, {
 				type: "app",
-				media: {
-					id,
-					offset: at,
-					total: meta.bytes,
-					mime: meta.mime,
-					data: buffer.subarray(0, read).toString("base64"),
-				},
+				media: { id, offset: at, total: meta.bytes, mime: meta.mime, data: buffer.subarray(0, read).toString("base64") },
 			});
 		} catch {
 			send(peer, { type: "app", media: { id, error: "missing" } });
@@ -417,130 +602,157 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			if (fd !== undefined) closeSync(fd);
 		}
 	}
-
-	function game(peer: Peer, payload: Record<string, unknown>) {
+	function say(peer: Peer, text: unknown) {
+		const member = peer.member;
+		if (!game || member?.state !== "joined" || typeof text !== "string") throw new QuizError("NOT_SEATED");
+		const line = Array.from(text, (ch) => ((ch.codePointAt(0) ?? 0) < 32 ? " " : ch)).join("").trim().slice(0, 300);
+		if (!line) return;
+		const now = Date.now();
+		peer.said = peer.said.filter((t) => t > now - 10_000);
+		if (peer.said.length >= 8) throw new QuizError("TOO_FAST");
+		peer.said.push(now);
+		for (const other of members.values())
+			if (other.state === "joined" && other.view === "table") queue(other, { IsSystem: false, Sender: member.name, Text: line });
+	}
+	async function command(peer: Peer, payload: Record<string, unknown>) {
 		const cid = payload.cid;
 		if (typeof cid !== "string" || !/^[\w-]{1,64}$/.test(cid)) return;
-		const seat = peer.actor.id;
-		const previous = store.receipt(seat, cid);
-		if (previous) return ack(peer, cid, previous);
-		const role = peer.actor.role;
-		const showman = role === "owner" || role === "admin";
+		const previous = peer.answers.get(cid);
+		if (previous) return send(peer, { type: "app", ack: cid, ...previous });
+		const owner = showmanPage(peer);
 		try {
-			if (payload.op === "upload-token") {
-				if (!showman) throw new engine.QuizError("FORBIDDEN");
-				const token = randomBytes(32).toString("hex");
-				for (const [key, expires] of tokens)
-					if (expires < Date.now()) tokens.delete(key);
-				tokens.set(token, Date.now() + 10 * 60 * 1000);
-				return ack(peer, cid, { ok: true }, { token });
+			switch (payload.op) {
+				case "si": {
+					const member = peer.member;
+					if (!game || member?.state !== "joined") throw new QuizError("NOT_SEATED");
+					if (typeof payload.text !== "string" || !payload.text || payload.text.length > 16000) throw new QuizError("BAD_COMMAND");
+					game.helper.send({ op: "send", peer: member.id, text: payload.text });
+					return answer(peer, cid, { ok: true });
+				}
+				case "say":
+					say(peer, payload.text);
+					return answer(peer, cid, { ok: true });
+				default:
+					break;
 			}
-			if (payload.op === "delete-pack") {
-				if (!showman) throw new engine.QuizError("FORBIDDEN");
-				const id = payload.pack;
-				if (typeof id !== "string" || id === "demo" || !library.pack(id))
-					throw new engine.QuizError("BAD_PACK");
-				if (id === state.packId) throw new engine.QuizError("PACK_IN_USE");
-				removePack(id);
-				store.remember(seat, cid, { ok: true }, Date.now());
-				ack(peer, cid, { ok: true });
-				return broadcast();
+			if (!owner) throw new QuizError("FORBIDDEN");
+			switch (payload.op) {
+				case "pack": {
+					if (game) throw new QuizError("RUNNING");
+					if (typeof payload.pack !== "string" || !packOf(payload.pack)) throw new QuizError("BAD_PACK");
+					choose(payload.pack);
+					break;
+				}
+				case "settings": {
+					if (game) throw new QuizError("RUNNING");
+					const players = Number.isSafeInteger(payload.players) ? Math.max(1, Math.min(12, payload.players as number)) : lobby.players;
+					const mode = gameModes.includes(payload.mode as GameMode) ? (payload.mode as GameMode) : lobby.mode;
+					const oral = typeof payload.oral === "boolean" ? payload.oral : lobby.oral;
+					save({ ...lobby, players, mode, oral });
+					break;
+				}
+				case "start":
+					start();
+					break;
+				case "stop":
+					await stop();
+					break;
+				case "delete-pack": {
+					if (typeof payload.pack !== "string" || !packOf(payload.pack) || payload.pack === demoId) throw new QuizError("BAD_PACK");
+					if (payload.pack === lobby.packId && game) throw new QuizError("PACK_IN_USE");
+					removePack(payload.pack);
+					if (payload.pack === lobby.packId) save({ ...lobby, packId: demoId });
+					break;
+				}
+				case "upload-token":
+				case "draft-token": {
+					const token = randomBytes(32).toString("hex");
+					for (const [key, t] of tokens) if (t.expires < Date.now()) tokens.delete(key);
+					tokens.set(token, { expires: Date.now() + 10 * 60 * 1000, kind: payload.op === "draft-token" ? "draft" : "pack" });
+					return answer(peer, cid, { ok: true, token });
+				}
+				case "draft": {
+					if (typeof payload.pack !== "string" || !packOf(payload.pack)) throw new QuizError("BAD_PACK");
+					const file = join(packsDir, payload.pack, "draft.json");
+					const draft = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Draft) : null;
+					send(peer, { type: "app", draft: { pack: payload.pack, draft } });
+					return answer(peer, cid, { ok: true });
+				}
+				case "storage-list": {
+					const packs = await storage.packs();
+					send(peer, { type: "app", storage: packs });
+					return answer(peer, cid, { ok: true });
+				}
+				case "storage-get": {
+					if (typeof payload.id !== "string" || !/^[0-9a-f-]{36}$/.test(payload.id)) throw new QuizError("BAD_PACK");
+					if (busy) throw new QuizError("BUSY");
+					const listed = (await storage.packs()).find((p) => p.id === payload.id);
+					busy = `Скачиваем «${listed?.name ?? "пак"}»…`;
+					broadcastLobby(true);
+					try {
+						await fromStorage(payload.id);
+					} finally {
+						busy = undefined;
+					}
+					break;
+				}
+				default:
+					throw new QuizError("BAD_COMMAND");
 			}
-			if (
-				payload.op === "pack" &&
-				(typeof payload.pack !== "string" || !packExists(payload.pack))
-			)
-				throw new engine.QuizError("BAD_PACK");
-			const actor: engine.Actor = { id: seat, role };
-			const next = engine.apply(state, actor, payload, ctx());
-			commit(next, { seat, cid });
-			ack(peer, cid, { ok: true });
+			answer(peer, cid, { ok: true });
+			broadcastLobby(true);
 		} catch (error) {
-			const code = error instanceof engine.QuizError ? error.code : "INTERNAL";
-			if (code !== "INTERNAL")
-				store.remember(seat, cid, { ok: false, code }, Date.now());
-			ack(peer, cid, { ok: false, code });
+			const code = error instanceof QuizError ? error.code : error instanceof PackError || error instanceof StorageError ? "PACK" : "INTERNAL";
+			const message = error instanceof PackError || error instanceof StorageError ? error.message : undefined;
+			send(peer, { type: "app", ack: cid, ok: false, code, ...(message ? { message } : {}) });
+			if (busy === undefined) broadcastLobby();
 		}
 	}
 
-	function removePack(id: string) {
-		const pack = library.pack(id);
-		library.removePack(id);
-		packCache.delete(id);
-		packList = undefined;
-		if (!pack) return;
-		const used = new Set<string>();
-		for (const other of library.packIds())
-			for (const key of Object.keys(library.pack(other)?.media ?? {}))
-				used.add(key);
-		for (const key of Object.keys(pack.media))
-			if (!used.has(key) && mediaPattern.test(key))
-				rmSync(join(mediaDir, key), { force: true });
-	}
-
-	function identify(peer: Peer, payload: Record<string, unknown>) {
-		if (peer.actor.role !== "player") return;
-		const ticket =
-			typeof payload.ticket === "string" && ticketPattern.test(payload.ticket)
-				? payload.ticket
-				: undefined;
-		const name =
-			typeof payload.name === "string"
-				? payload.name.replace(/\s+/g, " ").trim().slice(0, 40)
-				: "";
-		const avatar = profilePicture(payload.avatar, site) ?? "";
-		const next = structuredClone(state);
-		engine.identify(next, peer.actor.id, name, avatar, ticket);
-		if (
-			JSON.stringify(next.players[peer.actor.id]) !==
-			JSON.stringify(state.players[peer.actor.id])
-		)
-			commit(next);
-	}
-
-	store.prune(Date.now());
-	schedule();
+	ensureDemo();
+	// A game the last run left behind is over; the lobby says so once.
+	if (lobbyStore.load()?.running) save(lobby);
 
 	return {
 		connect(key, actor, out, relay = true) {
 			const peer: Peer = {
+				key,
 				actor: { ...actor },
 				out,
 				local: !relay || key.startsWith("local/"),
+				answers: new Map(),
+				said: [],
+				lobbyOnly: false,
 			};
 			peers.set(key, peer);
-			if (actor.role === "player") {
-				const next = structuredClone(state);
-				engine.join(next, actor.id, actor.name.slice(0, 40), "", Date.now());
-				if (
-					JSON.stringify(next.players[actor.id]) !==
-						JSON.stringify(state.players[actor.id]) ||
-					next.order.length !== state.order.length
-				)
-					commit(next);
-			}
-			if (
-				actor.role === "overlay" ||
-				actor.role === "owner" ||
-				actor.role === "admin"
-			)
-				send(peer, { type: "app", join: join_ });
-			broadcast();
+			sendLobby(peer);
+			attach(peer);
+			if (!game && actor.role === "player") broadcastLobby();
 		},
 		receive(key, payload) {
 			const peer = peers.get(key);
 			if (!peer || closed || !record(payload)) return;
 			try {
-				if (payload.op === "media")
-					return sendMedia(peer, payload.id, payload.offset);
-				if (payload.op === "identify") return identify(peer, payload);
-				if (payload.op === "hello") {
-					peer.view = peer.me = peer.owner = peer.progress = undefined;
-					if (peer.actor.role !== "player" && peer.actor.role !== "spectator")
-						send(peer, { type: "app", join: join_ });
-					return broadcast();
+				if (payload.op === "media") return sendMedia(peer, payload.id, payload.offset);
+				if (payload.op === "identify") {
+					if (typeof payload.ticket === "string" && ticketPattern.test(payload.ticket)) {
+						tickets.set(peer.actor.id, payload.ticket);
+						const member = peer.member;
+						if (game && member?.state === "joined" && member.seat === "Player") game.tickets.set(member.name, payload.ticket);
+					}
+					const name = typeof payload.name === "string" ? payload.name.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+					if (name && !peer.member && peer.actor.role === "player") peer.actor.name = name;
+					return;
 				}
-				game(peer, payload);
+				if (payload.op === "hello") {
+					peer.lobbyOnly = payload.page === "lobby";
+					sendLobby(peer);
+					if (!game && peer.actor.role === "player") broadcastLobby();
+					const member = peer.member;
+					if (member && (member.state === "joined" || member.state === "refused")) send(peer, seatFrame(member));
+					return;
+				}
+				void command(peer, payload);
 			} catch {
 				// A broken request never takes the room down.
 			}
@@ -548,95 +760,78 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		disconnect(key) {
 			const peer = peers.get(key);
 			peers.delete(key);
-			if (peer?.actor.role === "player") broadcast();
+			if (!game && peer?.actor.role === "player") broadcastLobby();
+			const member = peer?.member;
+			if (!member) return;
+			member.peers.delete(peer);
+			// A person who reconnects soon keeps the seat and the score.
+			if (!member.peers.size) member.leave = setTimeout(() => release(member), options.grace ?? graceMs);
 		},
+		settle() {},
 		close() {
 			closed = true;
-			if (timer) clearTimeout(timer);
-			if (pending) clearTimeout(pending);
+			if (lobbyTimer) clearTimeout(lobbyTimer);
+			const running = game;
+			if (running) {
+				for (const member of members.values()) if (member.leave) clearTimeout(member.leave);
+				members.clear();
+				game = undefined;
+				save({ ...lobby, running: false });
+				void running.helper.stop();
+			}
 			peers.clear();
-			store.close();
+			lobbyStore.close();
 			library.close();
 		},
 		uploadAllowed(token) {
-			const expires = tokens.get(token);
-			return expires !== undefined && expires >= Date.now() && !importing
-				? packLimits.packBytes
-				: undefined;
+			const t = tokens.get(token);
+			if (!t || t.expires < Date.now() || busy) return undefined;
+			return t.kind === "draft" ? 4 * 1024 * 1024 : packLimits.packBytes;
 		},
 		async upload(token, file, bytes) {
-			const expires = tokens.get(token);
+			const t = tokens.get(token);
 			let mine = false;
 			try {
-				if (expires === undefined || expires < Date.now())
-					return {
-						status: 403,
-						body: {
-							ok: false,
-							message:
-								"Ссылка для загрузки устарела. Нажмите «Загрузить пак» ещё раз.",
-						},
-					};
-				if (importing)
-					return {
-						status: 409,
-						body: {
-							ok: false,
-							message: "Уже загружаем другой пак. Подождите минутку.",
-						},
-					};
+				if (!t || t.expires < Date.now())
+					return { status: 403, body: { ok: false, message: "Ссылка для загрузки устарела. Нажмите кнопку ещё раз." } };
+				if (busy) return { status: 409, body: { ok: false, message: "Уже готовим другой пак. Подождите минутку." } };
 				tokens.delete(token);
-				if (bytes > packLimits.packBytes)
-					return {
-						status: 413,
-						body: { ok: false, message: "Пак больше 500 МБ." },
-					};
 				if (statSync(file).size !== bytes)
-					return {
-						status: 400,
-						body: {
-							ok: false,
-							message: "Пак загрузился не целиком. Попробуйте ещё раз.",
-						},
-					};
-				importing = true;
+					return { status: 400, body: { ok: false, message: "Файл загрузился не целиком. Попробуйте ещё раз." } };
+				busy = t.kind === "draft" ? "Сохраняем пак…" : "Распаковываем пак…";
 				mine = true;
-				const pack = await importPack(file, mediaDir);
-				if (closed)
-					return {
-						status: 503,
-						body: { ok: false, message: "Лобби закрыто." },
-					};
-				const { bytes: size, ...stored } = pack;
-				library.addPack(stored, size, Date.now());
-				packCache.clear();
-				packList = undefined;
-				if (state.phase === "lobby")
-					commit({ ...structuredClone(state), packId: pack.id });
-				else broadcast();
-				return {
-					status: 200,
-					body: { ok: true, pack: engine.summary(stored, size) },
-				};
+				broadcastLobby(true);
+				let pack: StoredPack;
+				if (t.kind === "draft") {
+					if (bytes > 4 * 1024 * 1024) return { status: 413, body: { ok: false, message: "Пак слишком большой." } };
+					const draft = cleanDraft(JSON.parse(readFileSync(file, "utf8")));
+					pack = { ...(await storeContent(contentXml(draft), packsDir)), source: { kind: "editor" } };
+					writeFileSync(join(packsDir, pack.id, "draft.json"), JSON.stringify(draft));
+				} else {
+					if (bytes > packLimits.packBytes) return { status: 413, body: { ok: false, message: "Пак больше 500 МБ." } };
+					pack = { ...(await unpackPack(file, mediaDir, packsDir)), source: { kind: "upload" } };
+				}
+				if (closed) return { status: 503, body: { ok: false, message: "Лобби закрыто." } };
+				library.add(pack);
+				choose(pack.id);
+				return { status: 200, body: { ok: true, pack: summary(pack) } };
 			} catch (error) {
-				return {
-					status: 400,
-					body: {
-						ok: false,
-						message:
-							error instanceof PackError
-								? error.message
-								: "Не удалось прочитать пак.",
-					},
-				};
+				const message =
+					error instanceof PackError || error instanceof DraftError
+						? error.message
+						: error instanceof SyntaxError
+							? "Пак не заполнен."
+							: "Не удалось прочитать пак.";
+				return { status: 400, body: { ok: false, message } };
 			} finally {
-				if (mine) importing = false;
+				if (mine) busy = undefined;
+				if (!closed) broadcastLobby(true);
 				await rm(file, { force: true }).catch(() => {});
 			}
 		},
 		media(id) {
-			if (!mediaPattern.test(id)) return undefined;
-			const meta = packOf(state.packId).media[id];
+			if (!mediaPattern.test(id) || !game) return undefined;
+			const meta = game.pack.media[id];
 			if (!meta) return undefined;
 			return { file: join(mediaDir, id), mime: meta.mime, bytes: meta.bytes };
 		},

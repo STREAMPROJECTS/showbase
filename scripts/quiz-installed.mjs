@@ -1,7 +1,8 @@
-// Installed Host check for «Своя кнопка» (quiz-board) bundled with Showbase.
+// Installed Host check for «Своя игра» (quiz-board) bundled with Showbase.
 // Usage: node scripts/quiz-installed.mjs [--installer artifacts/Showbase-Alpha-Setup.exe]
-// Installs the Host into a temporary folder, installs the quiz from the Host bundle, uploads a .siq pack from
-// the organizer's screen, plays a question in Chrome (button, answer, judging), checks that the pack stays
+// Installs the Host into a temporary folder, installs the quiz from the Host bundle with the original SIGame
+// engine, uploads a .siq pack from the organizer's screen, plays a question in Chrome at the original SIGame
+// table (the picture reaches the player, button, answer, the showman's judgement), checks that the pack stays
 // for the next lobby and that removing the module keeps the pages of the Host.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -27,8 +28,11 @@ const build = (await readdir(root, { withFileTypes: true })).find((d) => d.isDir
 assert.ok(build, "Installer did not unpack a build");
 const runtime = join(root, build.name, "runtime");
 const game = JSON.parse(await readFile(join(runtime, "packages/manifest.json"), "utf8")).find((row) => row.id === "quiz-board");
-assert.ok(game && !game.externalPackage, "«Своя кнопка» must ship inside the Host");
+assert.ok(game && !game.externalPackage, "«Своя игра» must ship inside the Host");
 assert.ok(game.files.some((f) => f.name === "showbase.js") && game.files.some((f) => f.name === "siq.js"));
+// The original engine travels with the module as one program, with its license.
+assert.ok(game.files.some((f) => f.name === "sigame/sigame-host.exe" && f.bytes > 10_000_000), "The SIGame engine is missing");
+assert.ok(game.files.some((f) => f.name === "sigame/LICENSE.txt"));
 assert.equal(game.files.some((f) => f.name.startsWith("public/")), false, "Page scripts belong to the Host, not the module");
 const modulePath = join(runtime, "dist/games/quiz");
 const library = join(root, "profile", "data", "library", "quiz-board");
@@ -86,6 +90,8 @@ async function linkFor(role) {
 }
 
 let browser;
+// SHOWBASE_QUIZ_SHOTS=<folder>: screenshots of the pages when the check fails (they show a room code: keep them local).
+let shots = {};
 try {
 	await open();
 	await command("select", "quiz-board");
@@ -93,10 +99,10 @@ try {
 	await command("install");
 	assert.equal(state.installed, true);
 	assert.equal(state.version, game.version);
-	// One connection mode: players reach this computer directly once the organizer agreed.
-	await assert.rejects(() => command("mode", "protected"), /напрямую/);
-	await command("mode", "direct-only");
+	// One connection mode: players reach this computer directly, with nothing to choose or agree to.
+	assert.equal(state.mode, "direct-only");
 	assert.equal(state.modeChosen, true);
+	await assert.rejects(() => command("mode", "protected"), /напрямую/);
 	await command("start", "local");
 	await until(() => state.running && state.localReady && state.online, "the local lobby");
 	const firstCode = state.code;
@@ -111,29 +117,44 @@ try {
 		return p;
 	};
 	const owner = await page(await linkFor("local_owner"));
+	shots = { owner };
 	await owner.getByRole("button", { name: "Начать игру" }).waitFor();
 	const player = await page(await linkFor("player"), true);
-	await player.getByRole("heading", { name: "Скоро начнём" }).waitFor();
+	shots.player = player;
+	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
+	await owner.getByText("Ждут игры: 1 игрок.", { exact: false }).waitFor();
 
 	// The pack goes from the organizer's screen to this computer only.
 	await owner.locator('input[type=file][accept=".siq"]').setInputFiles({ name: "proverka.siq", mimeType: "application/octet-stream", buffer: pack });
 	await owner.getByText("Пак «Проверка установки» готов: 2 вопроса.").waitFor();
-	assert.ok(existsSync(join(library, "packs.sqlite")), "The pack library is not in the profile");
+	assert.ok(existsSync(join(library, "library.sqlite")), "The pack library is not in the profile");
 	// In the lobby a fresh pack is chosen at once.
-	await owner.locator(".pack", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
+	await owner.locator(".packs li", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
 	await owner.getByRole("button", { name: "Начать игру" }).click();
-	await owner.getByRole("button", { name: "Дальше" }).click();
-	await player.getByRole("gridcell", { name: "Столицы, 100" }).click();
-	// The picture travels to the player over the room connection.
-	await player.locator(".media.image img[src^='blob:']").waitFor();
-	await player.getByRole("button", { name: "Жми!" }).click();
-	await player.getByPlaceholder("Ваш ответ").fill("париж");
-	await player.getByRole("button", { name: "Ответить" }).click();
-	await owner.getByText("Похоже на правильный").waitFor();
-	await owner.getByRole("button", { name: "Верно", exact: true }).click();
-	await player.getByText("+100").first().waitFor();
+	// The organizer sits at the original SIGame table as the showman; the player is seated by the room.
+	// The table page loads sounds and fonts; the next steps wait for its controls, here only the address counts.
+	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit", timeout: 60000 });
+	for (const p of [player, owner]) await p.getByRole("button", { name: "Готов к игре" }).click({ timeout: 60000 });
+	const board = player.getByText("Столицы", { exact: true });
+	for (let i = 0; i < 20 && !(await board.isVisible()); i++) {
+		const next = owner.getByRole("button", { name: "Дальше" });
+		if (await next.isEnabled().catch(() => false)) await next.click().catch(() => {});
+		await player.waitForTimeout(1500);
+	}
+	await player.getByText("100", { exact: true }).first().click();
+	// The picture travels to the player over the room connection, only now that it is on screen.
+	await player.locator("img[src^='blob:']").first().waitFor({ timeout: 30000 });
+	await player.locator("button.can-press").click({ timeout: 30000 });
+	await player.getByPlaceholder("Напишите ответ").fill("Париж");
+	await player.getByPlaceholder("Напишите ответ").press("Enter");
+	// The showman judges the answer (on a wide screen in the side panel, on a narrow one in a dialog).
+	// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
+	await owner.locator("button.validationButton.acceptButton:visible").first().evaluate((button) => button.click());
+	await owner.getByText("Игрок: +100").waitFor();
+	// Two questions in the pack: the game ends with the original results table.
+	await player.getByText("Игра окончена").filter({ visible: true }).first().waitFor({ timeout: 120000 });
 	assert.deepEqual(errors, []);
-	console.log(`PASS installed Host ${build.name}: «Своя кнопка» ${game.version} installed from the bundle, a .siq pack uploaded on the organizer's screen and a question played in Chrome`);
+	console.log(`PASS installed Host ${build.name}: «Своя игра» ${game.version} installed from the bundle with the SIGame engine, a .siq pack uploaded on the organizer's screen and a question played at the original table in Chrome`);
 
 	// The next lobby is new, and the uploaded pack is still offered.
 	await command("stop");
@@ -141,7 +162,7 @@ try {
 	await until(() => state.running && state.localReady, "the second lobby");
 	assert.notEqual(state.code, firstCode);
 	await owner.goto(await linkFor("local_owner"));
-	await owner.locator(".pack", { hasText: "Проверка установки" }).waitFor();
+	await owner.locator(".packs li", { hasText: "Проверка установки" }).waitFor();
 	await command("stop");
 	console.log("PASS the uploaded pack stays for the next lobby");
 
@@ -149,10 +170,16 @@ try {
 	assert.equal(state.installed, false);
 	assert.equal(existsSync(join(modulePath, "showbase.js")), false);
 	assert.ok(existsSync(join(runtime, "dist/apps/web/quiz/host.js")), "Removing the module took the Host's pages");
-	assert.ok(existsSync(join(library, "packs.sqlite")), "Removing the module deleted the organizer's packs");
+	assert.ok(existsSync(join(runtime, "games/sigame/web/dist/index.html")), "Removing the module took the SIGame table");
+	assert.ok(existsSync(join(library, "library.sqlite")), "Removing the module deleted the organizer's packs");
 	await command("install");
 	assert.equal(state.installed, true);
 	console.log("PASS module removal and reinstall keep the pages and the organizer's packs");
+} catch (error) {
+	if (process.env.SHOWBASE_QUIZ_SHOTS)
+		for (const [name, p] of Object.entries(shots))
+			await p.screenshot({ path: join(process.env.SHOWBASE_QUIZ_SHOTS, `quiz-installed-${name}.png`) }).catch(() => {});
+	throw error;
 } finally {
 	await browser?.close().catch(() => {});
 	child?.stdin.end();
