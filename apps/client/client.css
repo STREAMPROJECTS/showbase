@@ -238,7 +238,7 @@ h3.pixel-title { font-size:22px }
 .rail-head h2 { font:860 14px var(--display); letter-spacing:.1em; text-transform:uppercase }
 .rail .search { height:40px }
 .rail-list { flex:1; min-height:0 }
-.rail-list ul { display:grid; gap:4px }
+.rail-list ul { display:grid; grid-template-columns:minmax(0,1fr); gap:4px }
 .rail-item {
  display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:6px 10px 6px 6px; border-radius:14px; text-align:left;
  color:var(--secondary); font-weight:720; transition:background var(--motion);
@@ -248,8 +248,10 @@ h3.pixel-title { font-size:22px }
 .rail-item.current { background:var(--surface-3); color:#fff; box-shadow:inset 3px 0 0 var(--lime) }
 .rail-thumb { display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:11px; background:var(--tone,var(--surface-3)); overflow:hidden }
 .rail-thumb img { width:88%; height:88%; object-fit:contain }
-.rail-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.rail-state { padding:3px 8px; border-radius:var(--pill); background:var(--surface-3); font-size:11px; font-weight:760; color:var(--muted); white-space:nowrap }
+/* The state sits under the title, so a narrow rail never pushes it out. */
+.rail-text { display:grid; flex:1; min-width:0; gap:3px }
+.rail-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.rail-state { justify-self:start; max-width:100%; padding:2px 8px; border-radius:var(--pill); background:var(--surface-3); font-size:11px; font-weight:760; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .rail-state.live { background:var(--lime); color:var(--ink) }
 .rail-add { display:flex; align-items:center; gap:8px; height:40px; padding:0 12px; border-radius:12px; color:var(--muted); font-weight:720; font-size:13px; border:1.5px dashed var(--line) }
 .rail-add:hover:not(:disabled) { color:#fff; border-color:#fff }
@@ -269,8 +271,8 @@ h3.pixel-title { font-size:22px }
  background:rgba(15,15,16,.97); border:1.5px solid var(--line-soft); box-shadow:0 18px 40px rgba(0,0,0,.45);
 }
 .play-main { display:flex; align-items:center; gap:10px }
-.play-stats { display:flex; gap:28px; flex:1 1 360px; min-width:0 }
-.menu { margin-left:auto }
+.play-stats { display:flex; gap:28px; flex:1 1 220px; min-width:0 }
+.menu { margin-left:auto; flex:none }
 .play-stats div { display:grid; gap:2px; min-width:0 }
 .play-stats dt { font:780 11px var(--ui); letter-spacing:.12em; text-transform:uppercase; color:var(--muted) }
 .play-stats dd { font-weight:760; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -289,6 +291,9 @@ h3.pixel-title { font-size:22px }
 .avatar-row { display:flex; margin-bottom:8px }
 .avatar-row li + li { margin-left:-10px }
 .lab .button-row + .button-row { margin-top:10px }
+/* The friends panel on the right already lists who is online: the library page does not repeat it. */
+.app[data-panel=open] .friends-side { display:none }
+.app[data-panel=open] .library-columns { grid-template-columns:minmax(0,1fr) }
 
 /* ---------- Avatars and people ---------- */
 .avatar {
@@ -385,15 +390,15 @@ h3.pixel-title { font-size:22px }
 .featured-meta { display:flex; flex-wrap:wrap; gap:8px }
 .tile-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:18px }
 .tile-card {
- display:grid; width:100%; height:100%; padding:12px; border-radius:26px; background:#fff; color:var(--ink); text-align:left;
+ display:grid; grid-template-columns:minmax(0,1fr); align-content:start; width:100%; height:100%; padding:12px; border-radius:26px; background:#fff; color:var(--ink); text-align:left;
  transition:transform 180ms var(--spring),box-shadow 180ms;
 }
 .tile-card:hover { transform:translateY(-5px) rotate(-.5deg); box-shadow:0 0 0 5px var(--tone),0 22px 40px rgba(0,0,0,.4) }
 .tile-art {
- display:grid; place-items:center; aspect-ratio:4/3; border-radius:18px; background-color:var(--tone);
+ display:grid; place-items:center; min-width:0; aspect-ratio:4/3; border-radius:18px; background-color:var(--tone);
  background-image:radial-gradient(rgba(11,11,12,.16) 1.4px,transparent 1.6px); background-size:13px 13px;
 }
-.tile-art img { width:78%; height:82%; object-fit:contain }
+.tile-art img { width:78%; height:82%; min-width:0; object-fit:contain }
 .tile-body { display:grid; justify-items:start; gap:10px; padding:14px 6px 6px }
 .tile-body small { font-weight:780; font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-soft) }
 .tile-foot { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
@@ -562,10 +567,16 @@ h3.pixel-title { font-size:22px }
 @media (max-width:1260px) {
  .app[data-panel=open] { --panel:0px }
  .app[data-panel=open] .social { position:fixed; top:64px; right:0; bottom:46px; z-index:30; width:340px; box-shadow:-20px 0 40px rgba(0,0,0,.5) }
+}
+/* «Лобби идёт · на связи» needs the room the account name leaves at 1280 px: the state stays as a dot with its label. */
+@media (max-width:1360px) {
  .host-pill { width:34px; padding:0; gap:0; justify-content:center; font-size:0 }
 }
 @media (max-width:1100px) {
  .app[data-tab=library] { --rail:220px }
+ .account-chip { padding:0 4px; max-width:none }
+ .rail-add { font-size:12px; gap:6px; padding:0 10px }
+ .account-chip span:last-child { display:none }
  .tabs button { padding:0 11px; font-size:14px }
  .brand span { display:none }
  .game-columns,.lobby-grid,.community-grid { grid-template-columns:minmax(0,1fr) }
@@ -575,6 +586,16 @@ h3.pixel-title { font-size:22px }
  .featured-art,.detail-art,.lobby-empty-art,.login-stickers { display:none }
  .lobby-hero { grid-template-columns:minmax(0,1fr) auto }
  .lobby-hero-art { display:none }
+}
+/* The Host window can be as narrow as 820 px: the top bar keeps every control on screen. */
+@media (max-width:940px) {
+ .topbar { gap:8px; padding:0 10px }
+ .brand { margin-right:0 }
+ .tabs { gap:0 }
+ .tabs button { padding:0 8px; font-size:13px; letter-spacing:.04em }
+ .tabs button[aria-current]::after { left:8px; right:8px }
+ .top-actions { gap:6px }
+ .top-actions .pill.twitch { padding:0 12px }
 }
 @media (prefers-reduced-motion:reduce) {
  /* biome-ignore lint/complexity/noImportantStyles: reduced motion has to win over every component transition */

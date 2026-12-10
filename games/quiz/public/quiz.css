@@ -279,6 +279,41 @@ a.button.primary {
 	font-size: 22px;
 	letter-spacing: 0.08em;
 }
+/* The code stays in the display face; the label and the button read as ordinary interface text. */
+.room .quiet,
+.room button {
+	font-family: var(--ui);
+	letter-spacing: normal;
+}
+.room .quiet {
+	font-size: 13px;
+}
+.room button {
+	font-size: 14px;
+}
+.settings .field {
+	min-width: 0;
+}
+.settings select {
+	width: 100%;
+	min-width: 0;
+}
+.settings .field.inline {
+	grid-column: 1 / -1;
+	margin-top: 8px;
+}
+@media (max-width: 640px) {
+	.top {
+		flex-wrap: wrap;
+	}
+	.top .title b {
+		font-size: 16px;
+	}
+	.room {
+		width: 100%;
+		margin-left: 0;
+	}
+}
 .tabs {
 	display: flex;
 	flex-wrap: wrap;

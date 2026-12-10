@@ -87,4 +87,6 @@ if ($PublicChannel) {
 }
 node scripts/desktop-rollback-test.mjs $older.FullName $new.FullName
 if($LASTEXITCODE){throw 'Runtime rollback test failed'}
+node scripts/desktop-restore-test.mjs $new.FullName
+if($LASTEXITCODE){throw 'Installed games did not come back after the update'}
 Write-Output $new.FullName

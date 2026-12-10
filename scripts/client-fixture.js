@@ -3,9 +3,11 @@
 (() => {
 	const scene = new URLSearchParams(location.search).get("scene") || "idle";
 	const now = Date.now();
+	// Mirrors the production /api/catalog (December 2026) so the review sees every real card.
 	const catalog = [
-		{ id: "lotomal", title: "Lotomal", tagline: "Числа, карточки и живой ведущий.", description: "Настольное лото с живым ведущим. Комната запускается в Showbase на компьютере ведущего, игроки входят по одной ссылке с телефона.", status: "available", category: "Лото", version: "0.2.0", developer: "Showbase", players: "Игроки и зрители", free: false },
-		{ id: "wheel-show", title: "Поле чудес", tagline: "Три игрока, слово и барабан.", description: "Будущий формат шоу со словами.", status: "soon", category: "Слова", version: "", developer: "Showbase", players: "3 игрока", free: false },
+		{"id": "lotomal", "title": "Lotomal", "tagline": "Числа, карточки и живой ведущий.", "description": "Русское лото для стрима с живым ведущим. Стример запускает игру в Showbase на своём компьютере — он же и сервер игры, сайт Showbase только помогает игрокам его найти. Зрители заходят по одной ссылке с телефона или компьютера, входят через Twitch и получают свою карточку: 15 чисел от 1 до 90.\n\nВедущий тянет бочонки на своём экране или поручает это оператору. Каждое выпавшее число появляется у всех игроков и на сцене OBS, а отмечать его на карточке каждый игрок должен сам: зевнул — пропустил. Кто первым закроет все 15 чисел, забирает раунд.\n\nПока лобби набирается, сцена OBS показывает код комнаты и кто уже зашёл, во время игры — последний бочонок и все выпавшие числа. Пока ждут начала, игроки выбирают, чем закрашивать числа: готовые стили или свой. Победы и достижения попадают в профиль Showbase. Очки виртуальные: без ставок и денежных призов.", "status": "available", "category": "Лото", "version": "0.2.1", "developer": "Showbase", "players": "Игроки и зрители", "free": false},
+		{"id": "wheel-show", "title": "Поле чудес", "tagline": "Три игрока, слово и барабан.", "description": "Будущий формат шоу со словами. Игроки открывают буквы, ведущий управляет очередностью и раундами. Пакет для Showbase пока не опубликован.", "status": "soon", "category": "Слова", "version": "", "developer": "Showbase", "players": "3 игрока", "free": false},
+		{"id": "quiz-board", "title": "Своя игра", "tagline": "Оригинальная «Своя игра» Владимира Хиля: табло тем, кнопка, кот в мешке и финал.", "description": "Оригинальная «Своя игра» (SIGame) Владимира Хиля: те же правила и тот же стол, что в SIGame Online. Ведущий выбирает пак в библиотеке — готовые паки сообщества SIGame скачиваются в один клик — загружает свой файл .siq или собирает пак прямо в лобби. Картинки, звук и видео из пака видят игроки и сцена OBS.\n\nЗа столом до 12 игроков, остальные смотрят. Правила на выбор: классика, вопросы по порядку, викторина и игра по очереди; есть ответы вслух для эфира. Вопросы со ставкой, кот в мешке, вопросы без риска и финальный раунд работают как в оригинале.\n\nИгроки заходят по одной ссылке и входят через Twitch. Игра идёт на компьютере ведущего, паки остаются у него. Очки виртуальные: без ставок на деньги и призов.", "status": "available", "category": "Викторина", "version": "0.2.0", "developer": "Paracetamol", "players": "До 12 игроков и зрители", "free": false},
 	];
 	const running = scene === "running";
 	const signedIn = scene !== "guest";
@@ -86,6 +88,13 @@
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);
 			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; push(); }
+			if (op === "broker" && args.cmd === "select") {
+				const game = catalog.find((g) => g.id === args.value);
+				// Sizes as the Host reports them: Lotomal's files, the quiz with the SIGame engine.
+				const bytes = { lotomal: 89000, "quiz-board": 39800000 }[args.value];
+				Object.assign(model.runtime, { gameId: args.value, gameTitle: game?.title ?? "Счётчик", summary: game?.description ?? "Проверочная игра.", category: game?.category ?? "Тест", version: game?.version || "0.1.0", bytes });
+				push();
+			}
 			reply(id, null);
 		},
 	} };

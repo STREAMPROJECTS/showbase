@@ -89,7 +89,7 @@ export function railList(m: Model) {
 			const current = g.id === r.gameId;
 			const state = current ? (r.running ? `<span class="rail-state live">В игре</span>` : r.installed ? "" : `<span class="rail-state">Не установлено</span>`) : "";
 			return `<li><button class="rail-item${current ? " current" : ""}" type="button" data-act="select" data-id="${esc(g.id)}" data-tone="${tone(g.id)}"${attr("aria-current", current)}${dis(!current && (!idle(m) || Boolean(r.running)))}>
-				<span class="rail-thumb"><img src="${sticker(g.id)}" alt=""></span><span class="rail-title">${esc(g.title)}</span>${state}</button></li>`;
+				<span class="rail-thumb"><img src="${sticker(g.id)}" alt=""></span><span class="rail-text"><span class="rail-title">${esc(g.title)}</span>${state}</span></button></li>`;
 		})
 		.join("")}</ul>`;
 }
@@ -239,6 +239,17 @@ function labPanel(m: Model) {
 		<p class="quiet">Модуль ${esc(m.runtime.version ?? "")} · прежние комнаты</p></section>`;
 }
 
+// What the organizer does, game by game: Lotomal's barrels mean nothing at the SIGame table.
+function hostSteps(id: string) {
+	const first = "<li><b>Создайте лобби.</b> Игра запустится прямо на этом компьютере.</li>";
+	const obs = "<li><b>Добавьте сцену OBS</b> на стрим: до начала она покажет код лобби и кто уже зашёл.</li>";
+	const invite = "<li><b>Позовите игроков</b> ссылкой или кодом — они входят через Twitch и играют с телефона или компьютера.</li>";
+	if (id === "lotomal") return `${first}${obs}${invite}<li><b>Тяните бочонки</b> на экране ведущего. Кто первым закроет карточку, тот и молодец.</li>`;
+	if (id === "quiz-board")
+		return `${first}<li><b>Выберите пак</b>: свой файл .siq, готовый пак сообщества SIGame или собранный в редакторе.</li>${invite}<li><b>Ведите игру</b> за оригинальным столом SIGame: открывайте вопросы и засчитывайте ответы.</li>`;
+	return `${first}${invite}`;
+}
+
 function library(m: Model) {
 	if (!m.acknowledged) return loading(m);
 	const r = m.runtime;
@@ -264,7 +275,7 @@ function library(m: Model) {
 			<button type="button" data-act="go" data-tab="settings">${icon("gear")}Настройки комнат</button>
 		</div></details>
 	</section>
-	<div class="game-columns">
+	<div class="game-columns library-columns">
 		<div class="stack">
 			${labPanel(m)}
 			${
@@ -274,10 +285,10 @@ function library(m: Model) {
 					: ""
 			}
 			<section class="page-card"><h2>Об игре</h2><p class="prose">${esc(r.summary || g?.description || "")}</p></section>
-			<section class="page-card how"><h2>Как провести раунд</h2><ol class="steps"><li><b>Создайте лобби.</b> Игра запустится прямо на этом компьютере.</li><li><b>Добавьте сцену OBS</b> на стрим: до начала она покажет код лобби и кто уже зашёл.</li><li><b>Позовите игроков</b> ссылкой или кодом — они входят через Twitch и играют с телефона.</li><li><b>Тяните бочонки</b> на экране ведущего. Кто первым закроет карточку, тот и молодец.</li></ol></section>
+			<section class="page-card how"><h2>Как провести раунд</h2><ol class="steps">${hostSteps(id)}</ol></section>
 		</div>
 		<div class="stack">
-			<section class="page-card side"><header class="card-head"><h2>Друзья в сети</h2><span class="count">${onlineCount()}</span></header>
+			<section class="page-card side friends-side"><header class="card-head"><h2>Друзья в сети</h2><span class="count">${onlineCount()}</span></header>
 			${friends.length ? `<ul class="people">${friends.map((f) => `<li class="friend online"><span class="presence-avatar">${avatar(f.name, f.avatar, f.id)}<i class="dot online"></i></span><span class="friend-text"><b>${esc(f.name)}</b><small>В сети</small></span></li>`).join("")}</ul>` : `<p class="quiet">${social.status === "ok" ? "Сейчас никого нет в сети." : "Список друзей появится после входа."}</p>`}</section>
 		</div>
 	</div>`;

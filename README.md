@@ -75,6 +75,7 @@ pnpm typecheck
 dotnet build games/sigame/host -c Release
 pnpm test
 pnpm run build:site
+node scripts/layout-audit.mjs dist/layout-audit
 pnpm run network
 pnpm run e2e
 pnpm run load
@@ -82,6 +83,10 @@ pnpm run load:direct
 ```
 
 E2E использует установленный Chrome, отдельный временный каталог и свободный loopback-порт. Тест сам запускает host, relay и шесть изолированных контекстов. Для Edge в этой сессии PowerShell перед запуском E2E установите `$env:SHOWBASE_BROWSER='msedge'`. Для возврата к Chrome установите значение `chrome`. Сценарий работает независимо от уже открытой комнаты разработчика.
+
+Проверка вёрстки `scripts/layout-audit.mjs` открывает каждый экран клиента Host (пять состояний, ширина окна от 820 до 1920 px) и каждую страницу сайта (от 320 до 1920 px) и ищет то, чего не видит проверка прокрутки страницы: элемент, вылезающий за свой блок, обрезанный без многоточия текст и текст поверх текста. Экраны с находками сохраняются снимками в указанную папку; `--shots` сохраняет все экраны для просмотра, `--url имя=адрес` проверяет запущенную страницу игры на телефоне и компьютере.
+
+После обновления Host возвращает установленные игры: `node scripts/desktop-restore-test.mjs` ставит собранный установщик во временную папку, кладёт рядом прежнюю версию с Lotomal и проверяет профили 0.5.1 и 0.5.2–0.5.4.
 
 Клиент Windows Host проверяется на собранном EXE: `pnpm run build:desktop`, затем `node scripts/client-host-test.mjs --exe <путь к ShowbaseHost.exe>`. Тест создаёт свой профиль в `dist`, ставит Lotomal из `artifacts` и управляет окном WebView2 через временный порт отладки, который Host открывает только с `SHOWBASE_CLIENT_DEVTOOLS=1` и `SHOWBASE_CLIENT_DEBUG_PORT`. Экраны клиента без Host для дизайна: `node scripts/client-preview.mjs` и `http://127.0.0.1:4390/`.
 

@@ -72,7 +72,7 @@ export const catalog = gameSchema.array().parse([
 		version: "0.2.0",
 		cover: "/art/quiz.webp",
 		developer: "Paracetamol",
-		players: "До 12 за столом, зрители — без ограничений",
+		players: "До 12 игроков и зрители",
 	},
 ]);
 

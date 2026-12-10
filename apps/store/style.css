@@ -180,10 +180,11 @@ footer a:not(.brand):hover { color:var(--text) }
 .playbar .field-message:empty { display:none }
 
 /* ---------- Section headings ---------- */
-.page-title { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:8px 0 32px }
+.page-title { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px; margin:8px 0 32px }
+.page-title > div { min-width:0; overflow-wrap:break-word }
 .lead { max-width:62ch; font-size:18px; color:var(--secondary) }
 .page-title .lead { margin-top:12px }
-.section-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 18px }
+.section-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:0 0 18px }
 .section-title p { font-weight:680; color:var(--secondary) }
 
 /* ---------- Home ---------- */
@@ -223,7 +224,7 @@ footer a:not(.brand):hover { color:var(--text) }
 .discovery { margin-top:56px }
 .game-tickets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap:34px 28px }
 .game-ticket {
- position:relative; border-radius:var(--r-card); background:var(--paper); color:var(--ink);
+ position:relative; container-type:inline-size; border-radius:var(--r-card); background:var(--paper); color:var(--ink);
  transition:transform 220ms var(--spring),box-shadow 220ms;
 }
 .game-ticket .game-card { display:grid; grid-template-columns:minmax(0,46%) minmax(0,1fr); align-items:center; gap:10px; min-height:236px; padding:34px 32px 34px }
@@ -239,7 +240,10 @@ footer a:not(.brand):hover { color:var(--text) }
 }
 .ticket-stub { position:absolute; top:-15px; right:26px; display:flex; gap:8px }
 .ticket-stub .badge { padding:8px 15px; font-size:13px; box-shadow:0 0 0 3px var(--bg) }
-.ticket-stub .players { padding:8px 14px; border-radius:var(--pill); background:var(--ink); color:#fff; font-size:13px; font-weight:720; line-height:1; box-shadow:0 0 0 3px var(--bg) }
+.ticket-stub .players { padding:8px 14px; border-radius:var(--pill); background:var(--ink); color:#fff; font-size:13px; font-weight:720; line-height:1; white-space:nowrap; box-shadow:0 0 0 3px var(--bg) }
+/* The pixel title follows the card, not the window: one word such as LOTOMAL always fits its half of the ticket. */
+.ticket-caption { min-width:0 }
+.ticket-caption h2 { font-size:clamp(20px,7cqi,38px) }
 @media (hover:hover) and (pointer:fine) {
  .game-ticket:hover,.game-tile:hover { transform:translateY(-6px) rotate(-.6deg); box-shadow:0 0 0 5px var(--tone,var(--lime)) }
  .game-ticket:hover .ticket-sticker,.game-tile:hover .game-jacket img { transform:rotate(-5deg) scale(1.05) }
@@ -465,7 +469,8 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 main[data-page="download"] .section-title { margin-top:44px }
 
 /* ---------- Developers and build ---------- */
-.dev-intro { display:grid; justify-items:start; gap:12px }
+.dev-intro { display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; gap:12px }
+.dev-intro .button { max-width:100%; white-space:normal; text-align:center }
 .dev-intro .tile-icon { background:var(--orange); color:var(--ink) }
 .dev-list { display:grid; gap:12px }
 .dev-list > div { padding:20px 22px; border-radius:20px; background:var(--surface); border:1.5px solid var(--line-soft) }
@@ -514,7 +519,6 @@ main[data-page="settings"] .panel { font:500 14px/1.7 var(--mono); color:var(--s
  .ticker .fact { font-size:16px }
  .ticker b { font-size:19px }
  .game-ticket .game-card { grid-template-columns:42% 1fr; min-height:170px; padding:22px 18px 30px }
- .ticket-caption h2 { font-size:clamp(21px,6.4vw,28px) }
  .ticket-caption { padding-left:16px }
  .community { margin-top:44px }
  .page-title { margin-bottom:22px }
@@ -526,13 +530,17 @@ main[data-page="settings"] .panel { font:500 14px/1.7 var(--mono); color:var(--s
 }
 @media (max-width:360px) {
  .game-token { width:64px; height:64px }
- .ticket-caption h2 { font-size:21px }
+}
+/* The smallest phones keep the logo, the sign-in and the menu on one line. */
+@media (max-width:340px) {
+ .brand span { display:none }
 }
 @media (prefers-reduced-motion:reduce) {
  *,*::before,*::after { transition:none !important; animation:none !important }
  .ticker-track { width:100% }
  .ticker-row[aria-hidden] { display:none }
  .ticker-row { flex-wrap:wrap; gap:14px 28px; padding:16px 24px }
+ .ticker i { display:none }
 }
 
 /* Profile rewards (ADR 0030): backgrounds and frames opened by achievements, the title and the upload. */

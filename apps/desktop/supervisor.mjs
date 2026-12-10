@@ -179,12 +179,14 @@ function remember(id, on) {
 	config.installedGames = [...set];
 	atomic(prefs, config);
 }
-// Before 0.5.2 nothing was remembered: look for games in the previous program folders.
+// Before 0.5.2 nothing was remembered: look for games in the previous program folders,
+// <install root>/<version>-<build>/runtime/dist/games/<game>, next to this one.
 function installedEarlier(entry) {
+	const program = dirname(bundle), versions = dirname(program);
 	try {
-		return readdirSync(dirname(bundle), { withFileTypes: true }).some((dir) => {
-			if (!dir.isDirectory() || join(dirname(bundle), dir.name) === bundle) return false;
-			const path = join(dirname(bundle), dir.name, "dist", "games", entry.directory);
+		return readdirSync(versions, { withFileTypes: true }).some((dir) => {
+			if (!dir.isDirectory() || join(versions, dir.name) === program) return false;
+			const path = join(versions, dir.name, "runtime", "dist", "games", entry.directory);
 			return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true && readdirSync(path).length > 0;
 		});
 	} catch {
@@ -193,8 +195,12 @@ function installedEarlier(entry) {
 }
 async function restoreInstalled() {
 	if (fieldPilot || deployment.scope === "lotomal-lab") return;
-	if (!Array.isArray(config.installedGames)) {
-		config.installedGames = library.filter((entry) => entry.id !== diagnosticModule.id && installedEarlier(entry)).map((entry) => entry.id);
+	// 0.5.2-0.5.4 looked inside their own program folder and saved an empty list,
+	// so the scan runs once more for profiles they wrote; remembered games stay.
+	if (!Array.isArray(config.installedGames) || config.installedGamesScan !== 2) {
+		const earlier = library.filter((entry) => entry.id !== diagnosticModule.id && installedEarlier(entry)).map((entry) => entry.id);
+		config.installedGames = [...new Set([...(Array.isArray(config.installedGames) ? config.installedGames : []), ...earlier])];
+		config.installedGamesScan = 2;
 		atomic(prefs, config);
 	}
 	const selected = game;
