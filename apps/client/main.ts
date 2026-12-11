@@ -142,6 +142,18 @@ function render() {
 // Starting a lobby opens the organizer screen by itself once the room is up: no second click.
 let openOwnerOnReady = false;
 
+async function startLobby(where: "local" | "public") {
+	openOwnerOnReady = true;
+	try {
+		await call("broker", { cmd: "start", value: where });
+	} catch (error) {
+		// A lobby that did not start must not open a screen later, when some other lobby comes up.
+		openOwnerOnReady = false;
+		toast(failure(error), "error");
+	}
+	navigate({ tab: "lobby", sub: "mine" });
+}
+
 function applyModel(next: Model) {
 	const previous = model?.account.id;
 	model = next;
@@ -244,10 +256,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	},
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
-		const where = el.dataset.where === "local" ? "local" : "public";
-		openOwnerOnReady = true;
-		await broker("start", { value: where });
-		navigate({ tab: "lobby", sub: "mine" });
+		await startLobby(el.dataset.where === "local" ? "local" : "public");
 	},
 	"start-signin": async () => {
 		const signedIn = await call<boolean>("login").catch((error) => {
@@ -255,9 +264,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 			return false;
 		});
 		if (!signedIn) return;
-		openOwnerOnReady = true;
-		await broker("start", { value: "public" });
-		navigate({ tab: "lobby", sub: "mine" });
+		await startLobby("public");
 	},
 	"stats-refresh": () => loadStats(model?.account.id ?? "", render, true),
 	"profile-reset": () => {

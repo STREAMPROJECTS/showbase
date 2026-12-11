@@ -57,7 +57,7 @@ export function topActions(m: Model) {
 		: !m.acknowledged
 			? `<span class="host-pill">${icon("circle-notch", "spin")}Запуск…</span>`
 			: r.running
-				? `<button class="host-pill live" type="button" data-act="go" data-tab="lobby">${icon("broadcast")}${r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт"}</button>`
+				? `<button class="host-pill live" type="button" data-act="go" data-tab="lobby" title="${r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт"}">${icon("broadcast")}${r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт"}</button>`
 				: "";
 	const count = pendingCount();
 	const account = m.account.id
