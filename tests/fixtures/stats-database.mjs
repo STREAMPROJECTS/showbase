@@ -187,6 +187,31 @@ export async function statsDatabaseScenario({
 	await assert.rejects(() => adapter.editProfile({ background: "stage" }, boris.ctx), (e) => e.status === 403);
 	assert.equal((await adapter.editProfile({ background: "stage" }, host.ctx)).user.style.background, "stage");
 
+	// Other people's profiles (profile-view.sql): the person, friends and clan members only.
+	sql(await readFile(new URL("../../apps/platform/profile-view.sql", import.meta.url), "utf8"));
+	let own;
+	for (let i = 0; !own; i++) {
+		try {
+			own = await adapter.profileOf(anna.id, anna.ctx);
+		} catch (error) {
+			if (error.status !== 503 || i > 50) throw error;
+			await delay(200);
+		}
+	}
+	assert.equal(own.stats.games[0].gameId, "lotomal");
+	await assert.rejects(() => adapter.profileOf(anna.id, boris.ctx), (e) => e.status === 403);
+	sql(
+		`insert into public.sb_friendships(user_a,user_b) values(least('${anna.id}'::uuid,'${boris.id}'::uuid),greatest('${anna.id}'::uuid,'${boris.id}'::uuid))`,
+	);
+	const seen = await adapter.profileOf(anna.id, boris.ctx);
+	assert.deepEqual(
+		[seen.name, seen.style.background, seen.style.frame, seen.style.title, seen.friends],
+		[own.name, "neon", "laurel", "first-win", 1],
+	);
+	assert.deepEqual(seen.stats, own.stats);
+	assert.equal("friendCode" in seen || "email" in seen, false);
+	await assert.rejects(() => adapter.profileOf(anna.id, host.ctx), (e) => e.status === 403);
+
 	// Achievement times are fixed when first earned.
 	sql(
 		`update public.sb_game_achievements set earned_at='2026-01-01T00:00:00Z' where user_id='${anna.id}'`,

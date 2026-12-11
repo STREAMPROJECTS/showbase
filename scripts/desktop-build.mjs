@@ -241,6 +241,8 @@ copy("games/sigame/engine/LICENSE", "dist/games/quiz/sigame/LICENSE.txt");
 copy("games/sigame/engine/NOTICE.md", "dist/games/quiz/sigame/NOTICE.md");
 const quizFiles = [
 	...readdirSync("games/quiz").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")),
+	// The settings schema is shared with the organizer's page (served as /quiz/rules.js).
+	"public/rules.js",
 	"sigame/sigame-host.exe",
 	"sigame/LICENSE.txt",
 	"sigame/NOTICE.md",

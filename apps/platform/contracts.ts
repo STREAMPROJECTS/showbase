@@ -154,6 +154,8 @@ export const avatarUpload = z.strictObject({
 	type: z.enum(avatarTypes),
 	data: z.base64().max(Math.ceil(avatarMaxBytes / 3) * 4),
 });
+// Whose profile to open: a friend or a member of the same clan (or oneself).
+export const profileRequest = z.strictObject({ user: z.uuid() });
 export const acquisition = z.strictObject({
 	gameId: z.string().regex(/^[a-z0-9.-]{1,80}$/),
 });
@@ -400,6 +402,19 @@ export interface ProfileStats {
 	total: StatsTotals;
 	games: GameView[];
 }
+// Another person's profile as their friends see it, as in Steam: the look, games and achievements,
+// friends and clan. Never the friend code, the library of private details or anything about devices.
+export interface PersonProfile {
+	id: string;
+	name: string;
+	avatar: string | null;
+	style: Omit<ProfileStyle, "avatar" | "avatarVersion">;
+	online: boolean;
+	friends: number;
+	squad: string | null;
+	library: string[];
+	stats: ProfileStats;
+}
 // The SQL functions in stats.sql raise exactly these keys as messages.
 const statsFailures = {
 	invalid: [400, "Проверьте результаты раунда."],
@@ -442,5 +457,7 @@ export interface PlatformStore {
 		ctx: Context,
 	): Promise<{ recorded: number }>;
 	profileStats(ctx: Context): Promise<ProfileStats>;
+	// Only for oneself, friends and members of the same clan; anyone else gets 403.
+	profileOf(user: string, ctx: Context): Promise<PersonProfile>;
 	close(): void;
 }

@@ -43,7 +43,6 @@ export default function TableLeaderboard(): JSX.Element | null {
 				))}
 			</div>
 
-			<div className="statisticsFooter">{localization.tableLogoAuthor}</div>
 		</div>
 	);
 }

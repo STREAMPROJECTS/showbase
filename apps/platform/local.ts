@@ -18,6 +18,7 @@ import {
 	type FriendAction,
 	friendCodeAlphabet,
 	loggedOut,
+	type PersonProfile,
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
@@ -696,6 +697,39 @@ export class LocalPlatform implements PlatformStore {
 	}
 	async profileStats(ctx: Context) {
 		const { id } = await this.requireUser(ctx);
+		return this.statsOf(id);
+	}
+	async profileOf(user: string, ctx: Context): Promise<PersonProfile> {
+		const { id: me } = await this.requireUser(ctx);
+		const [a, b] = pair(me, user);
+		const allowed =
+			me === user ||
+			this.get("SELECT 1 FROM friendships WHERE user_a=? AND user_b=?", a, b) ||
+			this.get("SELECT 1 FROM squad_members x JOIN squad_members y ON y.squad_id=x.squad_id WHERE x.user_id=? AND y.user_id=?", me, user);
+		if (!allowed) throw new PlatformError(403, "Профиль видят только друзья и участники вашего клана.");
+		const account = this.get("SELECT name FROM accounts WHERE id=?", user);
+		if (!account) throw new PlatformError(404, "Профиль не найден.");
+		const style = storedStyle.parse(
+			this.get("SELECT bio,background,avatar,accent,frame,title,avatar_version FROM profile_style WHERE user_id=?", user) ?? {},
+		);
+		const seen = epoch(this.get("SELECT last_seen FROM social_profiles WHERE user_id=?", user)?.last_seen);
+		const { avatar: _avatar, avatarVersion: _version, ...look } = style;
+		return {
+			id: user,
+			name: String(account.name),
+			avatar: picture(style, null, this.uploaded(user)),
+			style: look,
+			online: seen !== null && Date.now() - seen <= socialLimits.onlineMs,
+			friends: Number(this.get("SELECT count(*) AS n FROM friendships WHERE user_a=?1 OR user_b=?1", user)?.n ?? 0),
+			squad: optionalText(this.get("SELECT s.name FROM squad_members m JOIN squads s ON s.id=m.squad_id WHERE m.user_id=?", user)?.name),
+			library: this.db
+				.prepare("SELECT game_id FROM library WHERE user_id=? ORDER BY game_id")
+				.all(user)
+				.map((r) => String(r.game_id)),
+			stats: this.statsOf(user),
+		};
+	}
+	private statsOf(id: string) {
 		const listings = [...catalog, diagnosticModule];
 		// Every game the account played or hosted, latest first.
 		return profileView(

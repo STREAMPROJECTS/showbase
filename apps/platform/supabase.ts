@@ -10,6 +10,7 @@ import {
 	isSocialFailure,
 	isStatsFailure,
 	loggedOut,
+	type PersonProfile,
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
@@ -167,6 +168,20 @@ const statsView = z.object({
 		.max(2000),
 });
 // Until the owner applies stats.sql, PostgREST answers 404 (PGRST202).
+// profile-view.sql: one person's look, games and achievements, for friends and clan members only.
+const personView = statsView.extend({
+	card: z.object(socialPerson),
+	look: z.record(z.string(), z.unknown()).nullable(),
+	lastSeen: epochMs.nullable(),
+	friends: z.number().int().nonnegative(),
+	squad: z.string().max(100).nullable(),
+	library: z.array(z.string().regex(/^[a-z0-9.-]{1,80}$/)).max(200),
+});
+function personFailure(status: number) {
+	if (status === 404) return new PlatformError(503, "Профили друзей появятся после обновления сервера.");
+	if (status === 401 || status === 403) return new PlatformError(403, "Профиль видят только друзья и участники вашего клана.");
+	return undefined;
+}
 function statsFailure(status: number, body: unknown) {
 	if (status === 404)
 		return new PlatformError(
@@ -771,6 +786,23 @@ export class SupabasePlatform implements PlatformStore {
 			await this.statsRpc("sb_profile_stats", {}, ctx),
 		);
 		return profileView(view.games, view.achievements);
+	}
+	async profileOf(user: string, ctx: Context): Promise<PersonProfile> {
+		await this.requireUser(ctx);
+		const raw = await this.call("/rest/v1/rpc/sb_profile_view", "POST", { p_user: user }, ctx.tokens.access, undefined, personFailure);
+		const view = this.withPictures(personView.parse(raw));
+		const { avatar: _avatar, avatarVersion: _version, ...look } = storedStyle.parse(view.look ?? {});
+		return {
+			id: view.card.id,
+			name: view.card.name,
+			avatar: view.card.avatar,
+			style: look,
+			online: view.lastSeen !== null && Date.now() - view.lastSeen <= socialLimits.onlineMs,
+			friends: view.friends,
+			squad: view.squad,
+			library: view.library,
+			stats: profileView(view.games, view.achievements),
+		};
 	}
 	close() {}
 }

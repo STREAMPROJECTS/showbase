@@ -1,0 +1,44 @@
+<!-- Source of apps/store/art/quiz.webp and apps/desktop/assets/quiz.jpg (640x360).
+     Render: open at 1280x720 in Chrome, take a screenshot and scale it down by half. -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#1d2f86}
+.scene{position:absolute;inset:0;overflow:hidden}
+.rays{position:absolute;left:820px;top:330px;width:3000px;height:3000px;margin:-1500px 0 0 -1500px;
+ background:repeating-conic-gradient(from 0deg,#24399b 0 6deg,#e8742c 6deg 8deg,#24399b 8deg 15deg,#f2c14a 15deg 16deg)}
+.glow{position:absolute;inset:0;background:radial-gradient(circle at 900px 360px,rgba(255,214,120,.45),rgba(255,214,120,0) 420px)}
+.board{position:absolute;left:40px;top:70px;width:700px;height:600px;transform:perspective(1400px) rotateY(24deg) rotateX(6deg) rotateZ(-4deg);transform-origin:left center;
+ display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:22px;border-radius:26px;background:linear-gradient(160deg,#122266,#0b1544);box-shadow:0 30px 60px rgba(5,10,40,.6),inset 0 0 0 5px #d9a441}
+.tile{border-radius:14px;background:linear-gradient(180deg,#3a5be0,#2340b8 55%,#1a2f8f);box-shadow:inset 0 3px 0 rgba(255,255,255,.35),inset 0 -6px 0 rgba(0,0,0,.25),0 5px 0 #0a1440;
+ display:grid;place-items:center;font:900 64px/1 Impact,'Arial Black',sans-serif;color:#f6c84c;letter-spacing:1px;text-shadow:0 4px 0 #7a4a08,0 0 18px rgba(246,200,76,.35)}
+.tile.off{background:linear-gradient(180deg,#1b2b7a,#142161);box-shadow:inset 0 3px 0 rgba(255,255,255,.08),0 5px 0 #0a1440;color:transparent;text-shadow:none}
+.tile.on{background:linear-gradient(180deg,#ff9a3c,#e8611d 60%,#b8440f);color:#fff3d1;text-shadow:0 4px 0 #6b2405}
+.base{position:absolute;left:740px;top:470px;width:420px;height:170px}
+.base .side{position:absolute;left:0;top:40px;width:420px;height:110px;border-radius:0 0 210px 210px / 0 0 60px 60px;background:linear-gradient(90deg,#6b4a12,#c99633 25%,#f4d27a 45%,#b58222 70%,#5e3f0c)}
+.base .top{position:absolute;left:0;top:0;width:420px;height:90px;border-radius:50%;background:radial-gradient(ellipse at 40% 35%,#ffe9a8,#d9a441 55%,#8a5f14);box-shadow:inset 0 -6px 12px rgba(0,0,0,.35)}
+.dome{position:absolute;left:785px;top:300px;width:330px;height:220px;border-radius:165px 165px 34px 34px / 190px 190px 34px 34px;
+ background:radial-gradient(circle at 36% 28%,#ffd0c8 0,#ff6b5e 14%,#e12b2b 45%,#9c1414 80%,#6d0b0b);box-shadow:0 18px 30px rgba(60,0,0,.45),inset -20px -24px 40px rgba(60,0,0,.45)}
+.shine{position:absolute;left:840px;top:330px;width:100px;height:56px;border-radius:50%;background:rgba(255,255,255,.55);filter:blur(6px);transform:rotate(-28deg)}
+.rim{position:absolute;left:790px;top:478px;width:320px;height:70px;border-radius:50%;background:radial-gradient(ellipse at 50% 30%,#3a2a10,#140d04);box-shadow:inset 0 4px 10px rgba(0,0,0,.6)}
+.marks{position:absolute;left:0;top:0}
+.dots{position:absolute;inset:0;background-image:radial-gradient(rgba(10,15,50,.22) 1.6px,transparent 1.9px);background-size:9px 9px;mix-blend-mode:multiply;
+ -webkit-mask-image:linear-gradient(115deg,transparent 35%,#000 80%)}
+.grain{position:absolute;inset:0;opacity:.32;mix-blend-mode:multiply}
+.vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 55% 50%,rgba(0,0,0,0) 55%,rgba(5,8,30,.55))}
+</style></head><body><div class="scene">
+<div class="rays"></div><div class="glow"></div>
+<div class="board">
+<div class="tile">100</div><div class="tile">100</div><div class="tile off">100</div><div class="tile">100</div>
+<div class="tile">200</div><div class="tile on">200</div><div class="tile">200</div><div class="tile off">200</div>
+<div class="tile off">300</div><div class="tile">300</div><div class="tile">300</div><div class="tile">300</div>
+<div class="tile">400</div><div class="tile">400</div><div class="tile off">400</div><div class="tile">400</div>
+<div class="tile">500</div><div class="tile">500</div><div class="tile">500</div><div class="tile">500</div>
+</div>
+<div class="base"><div class="side"></div><div class="top"></div></div>
+<div class="rim"></div>
+<div class="dome"></div><div class="shine"></div>
+<svg class="marks" width="1280" height="720"><g stroke="#fff3d1" stroke-width="12" stroke-linecap="round" opacity=".9">
+<path d="M950 240v-70"/><path d="M840 262l-38-52"/><path d="M1060 262l38-52"/><path d="M770 318l-58-24"/><path d="M1130 318l58-24"/></g></svg>
+<div class="dots"></div>
+<svg class="grain" width="1280" height="720"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .45  0 0 0 0 .4  0 0 0 1.2 -.1"/></filter><rect width="1280" height="720" filter="url(#n)"/></svg>
+<div class="vignette"></div>
+</div></body></html>

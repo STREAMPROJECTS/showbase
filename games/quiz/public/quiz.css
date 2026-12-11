@@ -113,6 +113,22 @@ select {
 	background: var(--surface);
 	color: var(--text);
 }
+/* One chevron for every list, centred on the right; a long choice ends with an ellipsis. */
+select {
+	appearance: none;
+	min-width: 0;
+	max-width: 100%;
+	padding-right: 44px;
+	background: var(--surface) url(/identity/chevron.svg) right 14px center / 18px no-repeat;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+	cursor: pointer;
+}
+select option {
+	background: var(--surface);
+	color: var(--text);
+}
 input:focus,
 select:focus {
 	border-color: var(--lime);
@@ -220,7 +236,7 @@ select:focus {
 }
 @media (min-width: 1000px) {
 	.lobby {
-		grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.6fr);
+		grid-template-columns: minmax(460px, 1fr) minmax(420px, 1fr);
 		align-items: start;
 	}
 	#people {
@@ -323,12 +339,313 @@ a.button.primary {
 	border-color: var(--lime);
 	color: var(--lime);
 }
+.tabs button {
+	flex: none;
+	white-space: nowrap;
+}
+@media (max-width: 640px) {
+	/* The pack tabs on a phone: two short ones side by side, the library under them at full width. */
+	.tabs:not(.settings-tabs) {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+	}
+	.tabs:not(.settings-tabs) button:nth-child(2) {
+		grid-column: 1 / -1;
+		order: 3;
+	}
+}
+
+/* ---------- «Новая игра»: rows as in the original dialog ---------- */
+.settings-body {
+	display: grid;
+	gap: 0;
+	margin-top: 4px;
+}
+.setting {
+	display: grid;
+	grid-template-columns: minmax(120px, 170px) minmax(0, 1fr);
+	gap: 6px 16px;
+	align-items: center;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06));
+}
+.setting.wide {
+	align-items: start;
+}
+/* A timer: the long original wording on the left, the number at the right edge. */
+.setting.time {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+.setting-name {
+	color: var(--secondary);
+	font-size: 14px;
+	font-weight: 600;
+}
+.setting-value {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+}
+.setting-value > select,
+.setting-value > input {
+	width: 100%;
+}
+.hint {
+	color: var(--muted);
+	font-size: 13px;
+	line-height: 1.35;
+}
+.setting.flag {
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: start;
+}
+.setting.flag label {
+	display: grid;
+	gap: 2px;
+	font-size: 15px;
+	cursor: pointer;
+}
+.setting.flag.off {
+	opacity: 0.5;
+}
+.setting.flag input {
+	width: 22px;
+	height: 22px;
+	min-height: 0;
+	margin: 1px 0 0;
+	padding: 0;
+	accent-color: var(--lime);
+}
+.setting-group {
+	margin: 18px 0 0;
+	color: var(--lime);
+	font: 700 13px / 1.2 var(--ui);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+.number {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.number input {
+	width: 110px;
+	text-align: right;
+}
+.number small {
+	min-width: 1.6em;
+	max-width: 7em;
+	color: var(--muted);
+	font-size: 13px;
+	line-height: 1.2;
+}
+@media (max-width: 640px) {
+	.number input {
+		width: 84px;
+	}
+}
+.range {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.range input {
+	flex: 1;
+	min-height: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	accent-color: var(--lime);
+}
+.range-value {
+	min-width: 2ch;
+	font: 500 22px / 1 var(--pixel);
+	color: var(--lime);
+}
+.static {
+	margin: 0;
+	font-weight: 650;
+}
+.row-buttons.reset {
+	justify-content: flex-end;
+	margin-top: 12px;
+}
+/* The three tabs of «Новая игра» share one row. */
+.settings-tabs {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	max-width: 420px;
+}
+@media (max-width: 640px) {
+	.setting {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
+	.setting.flag {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+	.setting-value > input,
+	.setting-value > select {
+		width: 100%;
+	}
+	.settings-tabs button {
+		padding: 0 8px;
+	}
+}
+
+/* ---------- packs: the original library card ---------- */
 .filters {
 	display: grid;
 	gap: 8px;
-	grid-template-columns: 1fr minmax(140px, 220px);
+	grid-template-columns: minmax(0, 1fr) auto;
 }
-.packs,
+.filter-grid {
+	display: grid;
+	gap: 10px 14px;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	padding: 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-field);
+	background: var(--surface-2);
+}
+.filter {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+}
+.filter > span:first-child {
+	color: var(--secondary);
+	font-size: 13px;
+}
+/* Two lists side by side (сложность, сортировка) take a whole row so their words fit. */
+.filter:has(.pair) {
+	grid-column: 1 / -1;
+}
+.pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 6px;
+}
+.storage-count {
+	margin: 16px 0 0;
+	font: 700 16px / 1.2 var(--ui);
+}
+.storage-list {
+	display: grid;
+	gap: 10px;
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+.storage-card {
+	display: grid;
+	gap: 10px;
+	min-width: 0;
+	padding: 14px 16px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-field);
+	background: var(--surface-2);
+}
+.storage-card.chosen {
+	border-color: var(--lime);
+	box-shadow: inset 0 0 0 1px var(--lime);
+}
+.pack-head {
+	display: grid;
+	grid-template-columns: 52px minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+.pack-logo {
+	width: 52px;
+	height: 52px;
+	padding: 6px;
+	border-radius: 14px;
+	background: var(--violet, #7b5cff);
+}
+.pack-title {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+}
+.pack-head .pack-title b {
+	font-size: 17px;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+}
+.tags,
+.meta-value,
+.badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+}
+.tag {
+	padding: 2px 9px;
+	border-radius: var(--pill);
+	background: var(--surface-3, #2a2a2e);
+	color: var(--secondary);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.tag.age {
+	background: rgba(255, 92, 92, 0.16);
+	color: #ff9c9c;
+}
+.pack-meta {
+	display: grid;
+	gap: 6px;
+}
+.pack-meta:empty {
+	display: none;
+}
+.meta-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px 8px;
+	min-width: 0;
+}
+.meta-label {
+	color: var(--muted);
+	font-size: 13px;
+}
+.badge {
+	padding: 4px 10px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	color: var(--text);
+	font-size: 13px;
+	font-weight: 600;
+}
+.badge:empty {
+	display: none;
+}
+.pack-details {
+	display: grid;
+	gap: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+.rounds ul {
+	display: grid;
+	gap: 6px;
+	margin: 6px 0 0;
+	padding: 0;
+	list-style: none;
+}
+.rounds li {
+	display: grid;
+	gap: 2px;
+}
+.rounds small {
+	color: var(--muted);
+	font-size: 13px;
+}
+.storage-list .more {
+	justify-self: center;
+}
 .people {
 	display: grid;
 	gap: 8px;
@@ -336,24 +653,6 @@ a.button.primary {
 	padding: 0;
 	list-style: none;
 }
-.packs li {
-	display: grid;
-	gap: 6px;
-	padding: 12px 14px;
-	border: 1px solid var(--line);
-	border-radius: var(--r-field);
-	background: var(--surface-2);
-}
-.packs li.chosen {
-	border-color: var(--lime);
-}
-.packs li > div:first-child {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 4px 10px;
-}
-.packs li small,
 .small {
 	font-size: 13px;
 }
@@ -370,6 +669,8 @@ a.button.primary {
 }
 .round-edit {
 	display: grid;
+	/* A fieldset is as wide as its content by default: on a phone it pushed the page sideways. */
+	min-width: 0;
 	gap: 10px;
 	margin: 12px 0 0;
 	padding: 12px;
@@ -393,8 +694,11 @@ a.button.primary {
 .question-edit {
 	display: grid;
 	gap: 6px;
-	grid-template-columns: 90px 1fr;
+	grid-template-columns: 90px minmax(0, 1fr);
 	align-items: start;
+}
+.question-edit > * {
+	min-width: 0;
 }
 .question-edit textarea {
 	grid-column: 2;
@@ -420,6 +724,29 @@ a.button.primary {
 	grid-column: 2;
 	justify-self: end;
 	min-height: 32px;
+}
+@media (max-width: 640px) {
+	/* On a phone the price sits above the question, and every field takes the whole width. */
+	.round-edit {
+		padding: 10px 8px;
+	}
+	.theme-edit {
+		padding: 8px;
+	}
+	.question-edit {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.question-edit > *,
+	.question-edit textarea,
+	.question-edit input:not(.price),
+	.question-edit select,
+	.question-edit button {
+		grid-column: 1;
+	}
+	.question-edit .price {
+		grid-row: auto;
+		width: 110px;
+	}
 }
 
 /* ---------- the table page: waiting for a seat ---------- */
@@ -552,4 +879,13 @@ a.button.primary {
 		/* biome-ignore lint/complexity/noImportantStyles: reduced motion overrides every animation */
 		animation: none !important;
 	}
+}
+
+.legal {
+	padding: 8px 20px 24px;
+	text-align: center;
+	font-size: 13px;
+}
+.legal a {
+	color: var(--muted);
 }

@@ -4,6 +4,7 @@
 import type { AppFrame, LobbyView, PackSummary, StorageView } from "../model.js";
 import type { Draft, DraftQuestion, DraftRound } from "../write.js";
 import { openSession } from "./session.js";
+import { defaultRules, defaultTimes, gameTypes, type RuleItem, type Rules, ruleGroups, timeItems } from "./rules.js";
 import { act, byId, confirmDialog, count, h, present, rebuild, statusBanner, toast } from "./ui.js";
 
 const session = openSession();
@@ -22,8 +23,7 @@ let tab: "mine" | "storage" | "editor" = "mine";
 let library: StorageView[] | undefined;
 let libraryLoading = false;
 let query = "";
-let tag = "";
-let shown = 30;
+let shown = 20;
 let uploading: number | undefined;
 const editorKey = "showbase/quiz/draft";
 
@@ -34,7 +34,7 @@ const sourceNames: Record<string, string> = {
 	demo: "встроенный",
 	upload: "загружен",
 	editor: "создан здесь",
-	storage: "из библиотеки SIGame",
+	storage: "из библиотеки вопросов",
 };
 
 session.onStatus((status) => {
@@ -96,6 +96,9 @@ function stageLine(stage: LobbyView["stage"]) {
 	return "Игра начинается.";
 }
 
+// «Новая игра» as in the original dialog: the «Комната», «Правила» and «Время» tabs, then one big button.
+let settingsTab: "room" | "rules" | "time" = "room";
+
 function paintGame() {
 	if (!lobby) return;
 	const l = lobby;
@@ -121,54 +124,37 @@ function paintGame() {
 		]);
 		return;
 	}
-	const modes = l.modes ?? [];
+	const tabs = h(
+		"div",
+		{ class: "tabs settings-tabs", role: "tablist", "aria-label": "Новая игра" },
+		...(
+			[
+				["room", "Комната"],
+				["rules", "Правила"],
+				["time", "Время"],
+			] as const
+		).map(([id, label]) =>
+			h("button", {
+				type: "button",
+				role: "tab",
+				"aria-selected": String(settingsTab === id),
+				class: settingsTab === id ? "active" : "",
+				text: label,
+				"data-keep": `tab-${id}`,
+				onclick: () => {
+					settingsTab = id;
+					paintGame();
+				},
+			}),
+		),
+	);
+	const body = settingsTab === "rules" ? rulesTab(l) : settingsTab === "time" ? timeTab(l) : roomTab(l);
 	rebuild(gameBox, () => [
 		h("h2", { text: "Новая игра" }),
 		l.notice ? h("p", { class: "notice-inline", text: l.notice }) : null,
-		l.engine === false
-			? h("p", { class: "notice-inline", text: "Движок игры не найден на этом компьютере. Переустановите Showbase." })
-			: null,
-		h(
-			"div",
-			{ class: "settings" },
-			h(
-				"label",
-				{ class: "field" },
-				h("span", { text: "Мест за столом, не больше" }),
-				select(
-					Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)]),
-					String(l.players ?? 4),
-					(value) => void act(session, "settings", { players: Number(value) }),
-				),
-			),
-			h(
-				"label",
-				{ class: "field" },
-				h("span", { text: "Правила" }),
-				select(
-					modes.map((m) => [m.id, m.name]),
-					l.mode ?? "Classic",
-					(value) => void act(session, "settings", { mode: value }),
-				),
-			),
-			h(
-				"label",
-				{ class: "field inline" },
-				h("input", {
-					type: "checkbox",
-					checked: l.oral === true,
-					onchange: (event: Event) => void act(session, "settings", { oral: (event.target as HTMLInputElement).checked }),
-				}),
-				h("span", { text: "Ответы вслух: игроки говорят ответ в эфире, вы отмечаете верно или нет" }),
-			),
-		),
-		h(
-			"p",
-			{ class: "quiet" },
-			"Пак: ",
-			h("b", { text: l.pack?.name ?? "не выбран" }),
-			l.pack?.authors.length ? ` · ${l.pack.authors.join(", ")}` : "",
-		),
+		l.engine === false ? h("p", { class: "notice-inline", text: "Движок игры не найден на этом компьютере. Переустановите Showbase." }) : null,
+		tabs,
+		h("div", { class: "settings-body", role: "tabpanel" }, ...body),
 		h("button", {
 			type: "button",
 			class: "primary big",
@@ -179,14 +165,146 @@ function paintGame() {
 				if (ack.ok) location.href = tableLink();
 			},
 		}),
-		h("p", { class: "quiet", text: "Игра идёт по правилам оригинальной «Своей игры» Владимира Хиля: вы — ведущий за столом, игроки входят по ссылке." }),
 	]);
 }
 
-function select(options: string[][], value: string, change: (value: string) => void) {
-	const el = h("select", { onchange: (event: Event) => change((event.target as HTMLSelectElement).value) });
+const change = (data: Record<string, unknown>) => void act(session, "settings", data);
+
+function row(label: string, control: Node, hint?: string, id?: string, kind = "") {
+	return h("div", { class: `setting${kind ? ` ${kind}` : ""}` }, h("label", { class: "setting-name", for: id, text: label }), h("div", { class: "setting-value" }, control, hint ? h("small", { class: "hint", text: hint }) : null));
+}
+
+function roomTab(l: LobbyView): Node[] {
+	const name = h("input", {
+		id: "game-name",
+		type: "text",
+		maxlength: 60,
+		placeholder: "Своя игра",
+		value: l.name ?? "",
+		"data-keep": "game-name",
+		autocomplete: "off",
+	});
+	name.addEventListener("change", () => change({ name: name.value }));
+	const pack = l.packs?.find((p) => p.id === l.packId);
+	const players = l.players ?? 4;
+	const range = h("input", { id: "players", type: "range", min: 2, max: 12, value: Math.max(2, players), "data-keep": "players", "aria-valuetext": String(players) });
+	const shown = h("b", { class: "range-value", text: String(Math.max(2, players)) });
+	range.addEventListener("input", () => (shown.textContent = range.value));
+	range.addEventListener("change", () => change({ players: Number(range.value) }));
+	return [
+		row("Название", name, "Видно за столом и в списке лобби.", "game-name"),
+		h(
+			"div",
+			{ class: "setting" },
+			h("span", { class: "setting-name", text: "Пакет вопросов" }),
+			h(
+				"div",
+				{ class: "setting-value" },
+				pack ? packHead(pack.name, pack.authors, [count(pack.rounds, "раунд", "раунда", "раундов"), count(pack.questions, "вопрос", "вопроса", "вопросов")]) : h("p", { class: "quiet", text: "Пак не выбран" }),
+				// One button, as the original «Пакет вопросов»: the sources are the tabs of the pack panel.
+				h("div", { class: "row-buttons" }, h("button", { type: "button", text: pack ? "Сменить пак" : "Выбрать пак", onclick: () => showPacks(pack ? tab : "storage") })),
+			),
+		),
+		row("Моя роль", h("p", { class: "static", text: "Ведущий" }), "Вы ведёте игру за столом, игроки входят по ссылке."),
+		row("Игроки", h("div", { class: "range" }, shown, range), "Мест за столом будет столько, сколько игроков пришло, но не больше.", "players"),
+	];
+}
+
+function showPacks(id: typeof tab) {
+	tab = id;
+	if (id === "storage" && !library && !libraryLoading) loadLibrary();
+	paintPacks(true);
+	packsBox.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function rulesTab(l: LobbyView): Node[] {
+	const rules = l.rules ?? defaultRules;
+	const type = gameTypes.find((t) => t.id === rules.GameMode) ?? gameTypes[0];
+	const typeSelect = select(
+		gameTypes.map((t) => [t.id, t.name]),
+		rules.GameMode,
+		(value) => change({ rules: { GameMode: value } }),
+		"game-type",
+	);
+	const out: Node[] = [
+		h(
+			"div",
+			{ class: "setting wide" },
+			h("label", { class: "setting-name", for: "game-type", text: "Тип игры" }),
+			h("div", { class: "setting-value" }, typeSelect, ...(type?.hints ?? []).map((text) => h("small", { class: "hint", text }))),
+		),
+	];
+	for (const group of ruleGroups) {
+		if (group.title) out.push(h("h3", { class: "setting-group", text: group.title }));
+		for (const item of group.items) out.push(ruleRow(item, rules));
+	}
+	out.push(resetButton("rules"));
+	return out;
+}
+
+function ruleRow(item: RuleItem, rules: Rules) {
+	const id = `rule-${item.key}`;
+	if (item.kind === "flag") {
+		const disabled = (item.needs && !rules[item.needs]) || (item.blockedBy && rules[item.blockedBy] === true);
+		const box = h("input", { id, type: "checkbox", checked: rules[item.key] === true, disabled: Boolean(disabled), "data-keep": id });
+		box.addEventListener("change", () => change({ rules: { [item.key]: box.checked } }));
+		return h("div", { class: `setting flag${disabled ? " off" : ""}` }, box, h("label", { for: id }, h("span", { text: item.label }), item.hint ? h("small", { class: "hint", text: item.hint }) : null));
+	}
+	if (item.kind === "choice") return row(item.label, select(item.options, String(rules[item.key]), (value) => change({ rules: { [item.key]: value } }), id), undefined, id);
+	return row(item.label, number(id, Number(rules[item.key]), item.min, item.max, item.unit, (n) => change({ rules: { [item.key]: n } })), undefined, id, "time");
+}
+
+function timeTab(l: LobbyView): Node[] {
+	const time = l.time ?? defaultTimes;
+	return [
+		...timeItems.map((item) =>
+			row(item.label, number(`time-${item.key}`, time[item.key], item.min, item.max, item.unit, (n) => change({ time: { [item.key]: n } })), undefined, `time-${item.key}`, "time"),
+		),
+		resetButton("time"),
+	];
+}
+
+function number(id: string, value: number, min: number, max: number, unit: string | undefined, commit: (n: number) => void) {
+	const input = h("input", { id, type: "number", inputmode: "numeric", min, max, step: 1, value, "data-keep": id });
+	input.addEventListener("change", () => {
+		const n = Math.round(Number(input.value));
+		if (Number.isFinite(n) && n >= min && n <= max) commit(n);
+		else {
+			toast(`Нужно число от ${min} до ${max}.`, "error");
+			input.value = String(value);
+		}
+	});
+	return h("span", { class: "number" }, input, unit ? h("small", { text: unit }) : null);
+}
+
+function resetButton(which: "rules" | "time") {
+	return h(
+		"div",
+		{ class: "row-buttons reset" },
+		h("button", { type: "button", class: "ghost", title: "Сбрасывает все настройки в их исходное состояние", text: "По умолчанию", onclick: () => change({ reset: which }) }),
+	);
+}
+
+function select(options: string[][], value: string, onChange: (value: string) => void, keep?: string) {
+	const el = h("select", { id: keep, "data-keep": keep, onchange: (event: Event) => onChange((event.target as HTMLSelectElement).value) });
 	for (const [id, label] of options) el.append(h("option", { value: id, text: label ?? id, selected: id === value }));
 	return el;
+}
+
+/** The head of a pack card: the logo, the name and the authors as tags. */
+function packHead(name: string, authors: string[], facts: string[]) {
+	return h(
+		"div",
+		{ class: "pack-head" },
+		h("img", { class: "pack-logo", src: "/quiz/mark.svg", alt: "" }),
+		h(
+			"div",
+			{ class: "pack-title" },
+			h("b", { text: name }),
+			authors.length ? h("div", { class: "tags" }, ...authors.map((a) => h("span", { class: "tag", text: a }))) : null,
+			facts.length ? h("small", { class: "quiet", text: facts.join(" · ") }) : null,
+		),
+	);
 }
 
 function paintPeople() {
@@ -228,7 +346,7 @@ function paintPacks(force = false) {
 		...(
 			[
 				["mine", "Мои паки"],
-				["storage", "Библиотека SIGame"],
+				["storage", "Библиотека вопросов"],
 				["editor", "Создать пак"],
 			] as const
 		).map(([id, label]) =>
@@ -270,7 +388,7 @@ function minePanel(): (Node | null)[] {
 			: h("p", { class: "quiet", text: "Загружать и создавать паки можно на компьютере ведущего." }),
 		h(
 			"ul",
-			{ class: "packs" },
+			{ class: "storage-list" },
 			...(l.packs ?? []).map((p) => packCard(p, l)),
 		),
 	];
@@ -280,14 +398,16 @@ function packCard(p: Pack, l: LobbyView) {
 	const chosen = p.id === l.packId;
 	return h(
 		"li",
-		{ class: chosen ? "chosen" : "" },
-		h("div", null, h("b", { text: p.name }), h("small", { text: [p.authors.join(", "), sourceNames[p.source] ?? ""].filter(Boolean).join(" · ") })),
+		{ class: `storage-card${chosen ? " chosen" : ""}` },
+		packHead(p.name, p.authors, []),
 		h(
-			"small",
-			{ class: "quiet" },
-			[count(p.rounds, "раунд", "раунда", "раундов"), count(p.questions, "вопрос", "вопроса", "вопросов"), p.media ? count(p.media, "файл", "файла", "файлов") : "", p.demo ? "" : megabytes(p.bytes)]
-				.filter(Boolean)
-				.join(" · "),
+			"div",
+			{ class: "badges" },
+			h("span", { class: "badge", text: sourceNames[p.source] ?? "" }),
+			h("span", { class: "badge", text: count(p.rounds, "раунд", "раунда", "раундов") }),
+			h("span", { class: "badge", text: count(p.questions, "вопрос", "вопроса", "вопросов") }),
+			p.media ? h("span", { class: "badge", text: count(p.media, "файл", "файла", "файлов") }) : null,
+			p.demo ? null : h("span", { class: "badge", text: megabytes(p.bytes) }),
 		),
 		h(
 			"div",
@@ -351,7 +471,11 @@ function post(token: string, body: Blob, type: string, progress?: (share: number
 	});
 }
 
-// ---------- the SIGame library ----------
+// ---------- the question library (SIStorage) ----------
+
+// The filters of the original library dialog.
+const filter = { tag: "", publisher: "", author: "", age: "", difficulty: 0, compare: "ge" as "ge" | "le", sort: "date" as "name" | "date", direction: "desc" as "asc" | "desc", open: false };
+const openCards = new Set<string>();
 
 function loadLibrary() {
 	libraryLoading = true;
@@ -361,101 +485,217 @@ function loadLibrary() {
 	});
 }
 
+const contentNames: Record<string, string> = { text: "Текст", image: "Изображения", audio: "Аудио", video: "Видео", html: "HTML" };
+const dateOf = (iso: string) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString("ru-RU") : "");
+
 function storagePanel(): (Node | null)[] {
-	const attribution = h(
+	const disclaimer = h(
 		"p",
 		{ class: "quiet small" },
-		"Готовые паки — из открытой библиотеки SIGame (",
-		h("a", { href: "https://sigame.vladimirkhil.com/", target: "_blank", rel: "noopener noreferrer", text: "sigame.vladimirkhil.com" }),
-		"). Их написали авторы, указанные у каждого пака. Пак скачивается на этот компьютер, когда вы его выбираете.",
+		"Внимание! В данном разделе представлены материалы сторонних авторов. Авторы пакетов в библиотеке несут ответственность за содержание пакетов, их достоверность и соответствие закону. Пак скачивается на этот компьютер, когда вы его выбираете.",
 	);
 	if (!library)
 		return [
-			libraryLoading
-				? h("p", { class: "quiet loading", text: "Загружаем список паков…" })
-				: h("button", { type: "button", text: "Показать паки", onclick: loadLibrary }),
-			attribution,
+			libraryLoading ? h("p", { class: "quiet loading", text: "Загружаем библиотеку вопросов…" }) : h("button", { type: "button", text: "Открыть библиотеку", onclick: loadLibrary }),
+			disclaimer,
 		];
-	const tags = [...new Set(library.flatMap((p) => p.tags))].sort((a, b) => a.localeCompare(b, "ru"));
-	const search = h("input", {
-		type: "search",
-		placeholder: "Название, автор или тема",
-		value: query,
-		"aria-label": "Поиск паков",
-		"data-keep": "search",
-	});
+	const all = library;
+	const facet = (pick: (p: StorageView) => (string | undefined)[]) => [...new Set(all.flatMap(pick).filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b, "ru"));
+	const search = h("input", { type: "search", placeholder: "Поиск", value: query, "aria-label": "Поиск паков", "data-keep": "search" });
 	search.addEventListener("input", () => {
 		query = search.value;
-		shown = 30;
-		const list = packsBox.querySelector(".packs");
-		list?.replaceWith(storageList(currentFound()));
+		shown = 20;
+		packsBox.querySelector(".storage-list")?.replaceWith(storageList(found()));
+		const heading = packsBox.querySelector(".storage-count");
+		if (heading) heading.textContent = `Пакеты (${found().length})`;
 	});
-	const currentFound = () => {
-		const w = query.toLowerCase().split(/\s+/).filter(Boolean);
-		return (library ?? [])
-			.filter((p) => !tag || p.tags.includes(tag))
-			.filter((p) => w.every((x) => [p.name, ...p.authors, ...p.tags, p.publisher ?? ""].join(" ").toLowerCase().includes(x)))
-			.sort((a, b) => b.downloads - a.downloads);
-	};
-	const found = currentFound();
+	const pick = (label: string, options: string[], value: string, set: (v: string) => void) =>
+		h(
+			"label",
+			{ class: "filter" },
+			h("span", { text: label }),
+			select([["", "(все)"], ...options.map((o) => [o, o])], value, (v) => {
+				set(v);
+				shown = 20;
+				paintPacks(true);
+			}),
+		);
+	const filters = h(
+		"div",
+		{ class: "filter-grid", hidden: !filter.open },
+		pick("Тематика", facet((p) => p.tags), filter.tag, (v) => (filter.tag = v)),
+		h(
+			"label",
+			{ class: "filter" },
+			h("span", { text: "Сложность" }),
+			h(
+				"span",
+				{ class: "pair" },
+				select(
+					[
+						["ge", "больше или равна"],
+						["le", "меньше или равна"],
+					],
+					filter.compare,
+					(v) => {
+						filter.compare = v as "ge" | "le";
+						paintPacks(true);
+					},
+				),
+				select([["0", "(все)"], ...Array.from({ length: 10 }, (_, i) => [String(i + 1), String(i + 1)])], String(filter.difficulty), (v) => {
+					filter.difficulty = Number(v);
+					paintPacks(true);
+				}),
+			),
+		),
+		pick("Издатель", facet((p) => [p.publisher]), filter.publisher, (v) => (filter.publisher = v)),
+		pick("Автор", facet((p) => p.authors), filter.author, (v) => (filter.author = v)),
+		pick("Ограничение", facet((p) => [p.age]), filter.age, (v) => (filter.age = v)),
+		h(
+			"label",
+			{ class: "filter" },
+			h("span", { text: "Сортировка" }),
+			h(
+				"span",
+				{ class: "pair" },
+				select(
+					[
+						["name", "Имя"],
+						["date", "Дата публикации"],
+					],
+					filter.sort,
+					(v) => {
+						filter.sort = v as "name" | "date";
+						paintPacks(true);
+					},
+				),
+				select(
+					[
+						["desc", "по убыванию"],
+						["asc", "по возрастанию"],
+					],
+					filter.direction,
+					(v) => {
+						filter.direction = v as "asc" | "desc";
+						paintPacks(true);
+					},
+				),
+			),
+		),
+	);
+	const list = found();
 	return [
 		h(
 			"div",
 			{ class: "filters" },
 			search,
-			select([["", "Все темы"], ...tags.map((t) => [t, t])], tag, (value) => {
-				tag = value;
-				shown = 30;
-				paintPacks(true);
+			h("button", {
+				type: "button",
+				class: "ghost",
+				"aria-expanded": String(filter.open),
+				text: `Фильтр ${filter.open ? "▲" : "▼"}`,
+				onclick: () => {
+					filter.open = !filter.open;
+					paintPacks(true);
+				},
 			}),
 		),
-		storageList(found),
-		attribution,
+		filters,
+		disclaimer,
+		h("h3", { class: "storage-count", text: `Пакеты (${list.length})` }),
+		storageList(list),
 	];
 }
 
-function storageList(found: StorageView[]) {
-	const busy = Boolean(lobby?.busy) || Boolean(lobby?.running);
+function found() {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	const list = (library ?? []).filter(
+		(p) =>
+			(!filter.tag || p.tags.includes(filter.tag)) &&
+			(!filter.publisher || p.publisher === filter.publisher) &&
+			(!filter.author || p.authors.includes(filter.author)) &&
+			(!filter.age || p.age === filter.age) &&
+			(!filter.difficulty || (filter.compare === "ge" ? p.difficulty >= filter.difficulty : p.difficulty <= filter.difficulty)) &&
+			words.every((w) => [p.name, ...p.authors, ...p.tags, p.publisher ?? ""].join(" ").toLowerCase().includes(w)),
+	);
+	const sign = filter.direction === "asc" ? 1 : -1;
+	return list.sort((a, b) => sign * (filter.sort === "name" ? a.name.localeCompare(b.name, "ru") : Date.parse(a.created || "0") - Date.parse(b.created || "0")));
+}
+
+function storageList(list: StorageView[]) {
 	return h(
 		"ul",
-		{ class: "packs" },
-		...found.slice(0, shown).map((p) =>
-			h(
-				"li",
-				null,
-				h("div", null, h("b", { text: p.name }), p.age ? h("span", { class: "chip", text: p.age }) : null, h("small", { text: [p.authors.join(", "), p.publisher].filter(Boolean).join(" · ") })),
-				h(
-					"small",
-					{ class: "quiet" },
-					[
-						count(p.rounds.length, "раунд", "раунда", "раундов"),
-						count(p.questions, "вопрос", "вопроса", "вопросов"),
-						p.media.length ? `есть ${p.media.map((m) => ({ image: "картинки", audio: "звук", video: "видео", html: "веб" })[m] ?? m).join(", ")}` : "только текст",
-						megabytes(p.bytes),
-						p.tags.join(", "),
-					]
-						.filter(Boolean)
-						.join(" · "),
-				),
-				h("button", {
-					type: "button",
-					text: "Скачать и выбрать",
-					disabled: busy,
-					onclick: async () => {
-						const ack = await act(session, "storage-get", { id: p.id });
-						if (ack.ok) {
-							toast(`Пак «${p.name}» скачан и выбран.`);
-							tab = "mine";
-							paintPacks(true);
-						}
-					},
-				}),
-			),
-		),
-		found.length > shown
-			? h("li", null, h("button", { type: "button", class: "ghost", text: `Показать ещё (${found.length - shown})`, onclick: () => { shown += 30; paintPacks(true); } }))
+		{ class: "storage-list" },
+		...list.slice(0, shown).map(storageCard),
+		list.length > shown
+			? h("li", { class: "more" }, h("button", { type: "button", class: "ghost", text: `Показать ещё (${list.length - shown})`, onclick: () => { shown += 20; paintPacks(true); } }))
 			: null,
-		found.length ? null : h("li", { class: "quiet", text: "Ничего не нашлось." }),
+		list.length ? null : h("li", { class: "quiet", text: "Пакеты не найдены" }),
+	);
+}
+
+/** One pack as the original library card: name and authors, subject, publisher, age, the badges and «Инфо». */
+function storageCard(p: StorageView) {
+	const busy = Boolean(lobby?.busy) || Boolean(lobby?.running);
+	const open = openCards.has(p.id);
+	const meta = (label: string, values: string[], cls = "") =>
+		values.length ? h("div", { class: "meta-row" }, h("span", { class: "meta-label", text: `${label}:` }), h("span", { class: "meta-value" }, ...values.map((v) => h("span", { class: `tag ${cls}`, text: v })))) : null;
+	const badge = (title: string, text: string) => (text ? h("span", { class: "badge", title, text }) : null);
+	const choose = async () => {
+		const ack = await act(session, "storage-get", { id: p.id });
+		if (ack.ok) {
+			toast(`Пак «${p.name}» скачан и выбран.`);
+			tab = "mine";
+			paintPacks(true);
+		}
+	};
+	return h(
+		"li",
+		{ class: `storage-card${open ? " open" : ""}` },
+		packHead(p.name, p.authors, []),
+		h("div", { class: "pack-meta" }, meta("Тематика", p.tags), meta("Издатель", p.publisher ? [p.publisher] : []), meta("Ограничение", p.age ? [p.age] : [], "age")),
+		h(
+			"div",
+			{ class: "badges" },
+			badge("Дата публикации", dateOf(p.created)),
+			badge("Размер", megabytes(p.bytes)),
+			p.difficulty ? badge("Сложность", `Сложность ${p.difficulty}`) : null,
+			badge("Число вопросов", count(p.questions, "вопрос", "вопроса", "вопросов")),
+			badge("Число скачиваний", count(p.downloads, "скачивание", "скачивания", "скачиваний")),
+		),
+		open
+			? h(
+					"div",
+					{ class: "pack-details" },
+					Object.keys(p.content ?? {}).length
+						? h("div", { class: "meta-row" }, h("span", { class: "meta-label", text: "Контент:" }), h("span", { class: "meta-value" }, ...Object.entries(p.content).map(([k, n]) => h("span", { class: "tag", text: `${contentNames[k] ?? k} (${n})` }))))
+						: null,
+					p.rounds.length
+						? h(
+								"div",
+								{ class: "rounds" },
+								h("span", { class: "meta-label", text: "Раунды и темы:" }),
+								h("ul", null, ...p.rounds.map((r) => h("li", null, h("b", { text: r.name }), r.themes.length ? h("small", { text: r.themes.join(", ") }) : null))),
+							)
+						: null,
+				)
+			: null,
+		h(
+			"div",
+			{ class: "row-buttons" },
+			h("button", { type: "button", class: "primary", text: "Выбрать", disabled: busy, onclick: () => void choose() }),
+			h("button", {
+				type: "button",
+				class: "ghost",
+				"aria-expanded": String(open),
+				text: `Инфо ${open ? "▴" : "▾"}`,
+				onclick: () => {
+					if (open) openCards.delete(p.id);
+					else openCards.add(p.id);
+					paintPacks(true);
+				},
+			}),
+		),
 	);
 }
 

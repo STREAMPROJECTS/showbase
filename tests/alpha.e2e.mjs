@@ -216,6 +216,11 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await ctx.addCookies([accountCookie]);
 	await p.reload();
 	await page("profile", "Профиль");
+	// The profile shows games and achievements; customization opens on its own page, as in Steam.
+	assert.equal(await p.locator("#profile-form").count(), 0);
+	assert.equal(await p.locator(".stat-tiles").count(), 0);
+	await p.getByRole("link", { name: "Редактировать профиль" }).click();
+	await p.getByRole("heading", { name: "Редактировать профиль", level: 1 }).waitFor();
 	await p.getByLabel("Ник", { exact: true }).fill("Ведущий");
 	await p.getByLabel("О себе").fill("Тяну бочонки с 2026 года");
 	// Presets preview in the header before saving, then persist with the account.
@@ -225,7 +230,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	assert.equal(await p.locator(".profile-head").getAttribute("data-bg"), "forest");
 	assert.equal(await p.locator(".profile-head .avatar .emoji").textContent(), "🦉");
 	// Rewards stay locked without achievements; the free double frame previews at once.
-	await p.locator("#profile-stats", { hasNotText: "Загружаем статистику" }).waitFor();
+	await p.locator("#profile-stats[data-loaded]").waitFor({ state: "attached" });
 	assert.equal(await p.locator('.pick:has(input[name="background"][value="neon"]) input').isDisabled(), true);
 	assert.equal(await p.locator('.pick:has(input[name="frame"][value="stars"]) input').isDisabled(), true);
 	assert.deepEqual(await p.locator('select[name="title"] option').allTextContents(), ["Без титула"]);
@@ -263,6 +268,8 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		revoked++;
 		return route.fulfill({ json: { revoked: true } });
 	});
+	// Devices sit on the profile itself, not on «Редактировать профиль».
+	await p.goto(`${origin}/#profile`);
 	await p.reload();
 	const revoke = p.getByRole("button", {
 		name: "Отозвать доступ: Устройство bbbbbbbb",

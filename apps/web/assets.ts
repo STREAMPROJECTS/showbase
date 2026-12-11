@@ -86,11 +86,9 @@ export const assets = new Map<string, readonly [string, string]>([
 	identity("chevron.svg", "image/svg+xml"),
 	identity("fonts/roboto-flex-latin-standard-normal.woff2", "font/woff2"),
 	identity("fonts/roboto-flex-cyrillic-standard-normal.woff2", "font/woff2"),
-	identity("fonts/pixelify-sans-latin-wght-normal.woff2", "font/woff2"),
-	identity("fonts/pixelify-sans-cyrillic-wght-normal.woff2", "font/woff2"),
+	identity("fonts/showbase-pixel.woff", "font/woff"),
 	// The SIL Open Font License travels with the bundled faces.
 	identity("licenses/roboto-flex.txt", "text/plain; charset=utf-8"),
-	identity("licenses/pixelify-sans.txt", "text/plain; charset=utf-8"),
 	...lotomalFiles.map(lotomal),
 	["/lotomal/index.html", ["games/lotomal-original/public/index.html", "text/html; charset=utf-8"]],
 	[lotomalSession, ["games/lotomal-original/showbase-session.js", "text/javascript"]],
@@ -100,5 +98,5 @@ export const assets = new Map<string, readonly [string, string]>([
 	quizSource("/quiz/host.html", "host.html", "text/html; charset=utf-8"),
 	quizSource("/quiz/quiz.css", "quiz.css", "text/css"),
 	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),
-	...["session", "ui", "host", "sigame-session"].map(quizScript),
+	...["session", "ui", "host", "rules", "sigame-session"].map(quizScript),
 ]);

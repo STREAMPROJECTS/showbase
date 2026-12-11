@@ -308,7 +308,8 @@ test("static HTTPS origin + dedicated WSS relay serve the room page and the orig
 	// A reload resumes the same seat and card with the mark kept by Host.
 	await lottoPlayer.page.reload();
 	await lottoPlayer.page.locator(`.cell[data-number="${number}"].marked, .cell[data-number="${number}"][aria-pressed="true"]`).waitFor();
-	await fieldOverlay.page.getByText(String(number),{exact:true}).first().waitFor();
+	// Only a visible match: the scene also holds a hidden lobby counter, which reads «2» when the number drawn is 2.
+	await fieldOverlay.page.getByText(String(number),{exact:true}).filter({visible:true}).first().waitFor();
 	assert.equal((await relay.stats()).rooms, 2);
 	phase("player reload restored the mark");
 	// Without the relay the organizer keeps the local screen and the OBS scene.

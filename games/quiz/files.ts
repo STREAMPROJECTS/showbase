@@ -62,5 +62,6 @@ export const quizFiles: readonly (readonly [
 	script("session"),
 	script("ui"),
 	script("host"),
+	script("rules"),
 	script("sigame-session"),
 ];

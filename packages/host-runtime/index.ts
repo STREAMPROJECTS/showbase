@@ -323,11 +323,13 @@ export class Room<S, P> {
 		);
 		// Reactivating a row already removed its archive marker.
 		if (count < capacity || (!creating && count === capacity)) return;
+		// A guest's seat (cards, score) waits for its owner; a staff screen holds nothing, and every newly
+		// opened organizer window is a new session, so a closed one gives its place up at once.
 		const expired = this.db
 			.prepare(
 				`SELECT id,role FROM sessions JOIN departures ON session=id WHERE ${seated} AND since <= ? ORDER BY since, id LIMIT 1`,
 			)
-			.get(...args, Date.now() - reconnectGrace);
+			.get(...args, guest ? Date.now() - reconnectGrace : Date.now());
 		if (!expired) reject("ROOM_FULL");
 		const id = String(expired.id);
 		this.db.prepare("DELETE FROM departures WHERE session=?").run(id);

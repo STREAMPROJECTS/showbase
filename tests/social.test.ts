@@ -702,3 +702,40 @@ test("clans.sql carries the same sb_squads function as social.sql", async () => 
 	expect(clans).toContain(">=200 then raise exception 'squad_full'");
 	expect(clans).toBe(body(await read("social.sql")));
 });
+
+test("a profile opens to its owner, friends and clan members only, without private details", async () => {
+	const app = await launch();
+	const ann = app.account("Аня");
+	const bob = app.account("Боб");
+	const eve = app.account("Ева");
+	const view = (who: { cookie: string }, user: unknown) => app.call("profile-view", { data: { user }, cookie: who.cookie });
+	expect((await app.call("profile-view", { data: { user: ann.id } })).status).toBe(401);
+	expect((await view(ann, "not-a-uuid")).status).toBe(400);
+	expect((await view(ann, { user: ann.id })).status).toBe(400);
+	const own = await view(ann, ann.id);
+	expect(own.status).toBe(200);
+	expect(own.body).toMatchObject({ id: ann.id, name: "Аня", friends: 0, squad: null, style: { background: "violet" } });
+	expect((await view(bob, ann.id)).status).toBe(403);
+	expect((await view(bob, randomUUID())).status).toBe(403);
+	// Friends see each other.
+	await ann.code();
+	expect((await bob.friends({ action: "request", code: await ann.code() })).status).toBe(200);
+	expect((await ann.friends({ action: "accept", userId: bob.id })).status).toBe(200);
+	const seen = await view(bob, ann.id);
+	expect(seen.status).toBe(200);
+	expect(seen.body).toMatchObject({ id: ann.id, name: "Аня", friends: 1, online: true });
+	expect(Object.keys(seen.body).sort()).toEqual(["avatar", "friends", "id", "library", "name", "online", "squad", "stats", "style"]);
+	expect(JSON.stringify(seen.body)).not.toMatch(/friendCode|email|example\.invalid/);
+	// A clan mate who is not a friend sees the profile too; a stranger still does not.
+	expect((await ann.squads({ action: "create", name: "Лото-клуб" })).status).toBe(200);
+	const squadId = (await ann.social()).squad?.id as string;
+	expect((await ann.squads({ action: "invite", userId: bob.id })).status).toBe(200);
+	expect((await bob.squads({ action: "join", squadId })).status).toBe(200);
+	expect((await eve.friends({ action: "request", code: await bob.code() })).status).toBe(200);
+	expect((await bob.friends({ action: "accept", userId: eve.id })).status).toBe(200);
+	expect((await bob.squads({ action: "invite", userId: eve.id })).status).toBe(200);
+	expect((await eve.squads({ action: "join", squadId })).status).toBe(200);
+	expect((await view(eve, ann.id)).body).toMatchObject({ squad: "Лото-клуб" });
+	expect((await eve.squads({ action: "leave" })).status).toBe(200);
+	expect((await view(eve, ann.id)).status).toBe(403);
+});

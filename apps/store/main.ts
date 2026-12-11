@@ -432,8 +432,9 @@ async function loadStats(id: number) {
 	try {
 		const stats = await request(statsData, "profile-stats");
 		if (id !== epoch || !target.isConnected) return;
-		target.innerHTML = profileStats(stats);
+		if (!target.hidden) target.innerHTML = profileStats(stats);
 		unlockProfile(main, stats);
+		target.dataset.loaded = "";
 	} catch (error) {
 		if (id !== epoch || !target.isConnected) return;
 		// The server explains an expired session, a limit, an outage or a pending update.
@@ -589,13 +590,21 @@ function render() {
 							"#catalog",
 							"Открыть каталог",
 						));
+	} else if (path === "profile/edit") {
+		// Customization lives on its own page; the hidden statistics only open the earned rewards.
+		page = session.user
+			? heading("Редактировать профиль") +
+				'<section class="panel narrow">' +
+				profileHead(session.user) +
+				profileForm(session.user) +
+				'<div id="profile-stats" hidden></div><a class="textlink" href="#profile">Вернуться к профилю</a></section>'
+			: empty("Вы ещё не вошли", "Войдите, чтобы оформить профиль.", "#login", "Войти", "user");
 	} else if (path === "profile") {
 		page =
 			heading("Профиль") +
 			(session.user
 				? '<section class="panel narrow">' +
-					profileHead(session.user) +
-					profileForm(session.user) +
+					profileHead(session.user, true) +
 					statsSection() +
 					'<section class="privacy"><h2>Twitch</h2>' +
 					(twitchAvailable && session.user.twitchLinked

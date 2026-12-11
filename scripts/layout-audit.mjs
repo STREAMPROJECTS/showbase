@@ -1,9 +1,11 @@
 // Layout audit of every screen of the Host client and the site at several window widths.
 // Finds what a page-wide scroll check misses: an element sticking out of its box, text cut off
-// without an ellipsis, text drawn over other text. Screens with findings are saved as screenshots.
+// without an ellipsis, text drawn over other text, a drop-down list whose chosen value does not fit,
+// letters of the pixel font drawn by a fallback font, and cards of one row whose text starts at different heights. Screens with findings are saved as screenshots.
 // Usage: pnpm build && node scripts/build-site.mjs && node scripts/layout-audit.mjs <out dir> [--client] [--site] [--shots]
 //   --shots also saves every client screen at 1024 and 1280 and every site screen at 390 and 1440 for review.
-//   --url <name>=<address> (repeatable) audits a running game page instead, on a phone and a computer, with screenshots.
+//   --url <name>=<address> (repeatable) audits a running game page instead, on a phone and a computer, with screenshots;
+//   every tab of the page (role=tab) is opened and audited too.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -113,6 +115,65 @@ function inspect() {
 			if (rect) runs.push({ host, rect, layer: layerOf(host) });
 		}
 	}
+	// A drop-down list shows only its chosen value: one cut short (even with an ellipsis) hides the choice.
+	const meter = document.createElement("canvas").getContext("2d");
+	for (const el of all) {
+		if (el.tagName !== "SELECT" || el.multiple || !el.selectedOptions[0]) continue;
+		const style = getComputedStyle(el);
+		meter.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+		const text = el.selectedOptions[0].textContent.trim();
+		const room = el.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+		if (meter.measureText(text).width > room + 1) findings.push({ kind: "select-cut", where: where(el), detail: text.slice(0, 40) });
+	}
+	// Cards side by side in one row start their text at the same height: a picture box of another height
+	// moves one card's title off the line of its neighbours.
+	const firstText = (card) => {
+		const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+		for (let node = walk.nextNode(); node; node = walk.nextNode())
+			if (node.textContent.trim() && node.parentElement && shown(node.parentElement)) {
+				const range = document.createRange();
+				range.selectNodeContents(node);
+				const box = range.getClientRects()[0];
+				if (box) return { top: box.top - card.getBoundingClientRect().top, part: name(node.parentElement) };
+			}
+		return null;
+	};
+	for (const box of all) {
+		const kids = [...box.children].filter(shown);
+		const cls = kids[0]?.className;
+		if (kids.length < 2 || typeof cls !== "string" || !cls.trim() || kids.some((k) => k.className !== cls)) continue;
+		const rows = [];
+		for (const kid of kids) {
+			const top = kid.getBoundingClientRect().top;
+			const row = rows.find((r) => Math.abs(r.top - top) <= 2);
+			if (row) row.items.push(kid);
+			else rows.push({ top, items: [kid] });
+		}
+		for (const { items } of rows) {
+			if (items.length < 2 || !items.some((k) => k.querySelector("img,svg,[class*=art]"))) continue;
+			// Cards only: the first text of each is the same part (a category label, a title), not different panels.
+			const firsts = items.map(firstText);
+			if (firsts.some((t) => t === null || t.part !== firsts[0].part)) continue;
+			const tops = firsts.map((t) => t.top);
+			if (Math.max(...tops) - Math.min(...tops) > 3) findings.push({ kind: "row-misalign", where: where(items[0]), detail: tops.map(Math.round).join("/") });
+		}
+	}
+	// The pixel font draws only its own letters; any other one falls back to another font and looks foreign.
+	// A letter the font has is as wide whichever fallback follows it; a missing one takes the fallback's width.
+	const pixelChecked = new Set();
+	for (const el of all) {
+		const family = getComputedStyle(el).fontFamily;
+		if (!/^["']?Showbase Pixel/.test(family)) continue;
+		const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("");
+		for (const ch of new Set(own.replace(/\s/g, ""))) {
+			if (pixelChecked.has(ch)) continue;
+			pixelChecked.add(ch);
+			meter.font = "40px 'Showbase Pixel', monospace";
+			const a = meter.measureText(ch).width;
+			meter.font = "40px 'Showbase Pixel', serif";
+			if (Math.abs(a - meter.measureText(ch).width) > 0.5) findings.push({ kind: "pixel-glyph", where: where(el), detail: `«${ch}» in ${own.trim().slice(0, 30)}` });
+		}
+	}
 	for (let i = 0; i < runs.length; i++)
 		for (let j = i + 1; j < runs.length; j++) {
 			const a = runs[i], b = runs[j];
@@ -137,6 +198,8 @@ try {
 	async function check(label, scroller) {
 		await page.evaluate(async () => {
 			await document.fonts.ready;
+			// The pixel font loads when text first needs it; the glyph check measures with it, so wait for it too.
+			if ([...document.fonts].some((f) => f.family === "Showbase Pixel")) await document.fonts.load("40px 'Showbase Pixel'", "AaЯя0").catch(() => {}); // a font that fails to load shows up as pixel-glyph findings
 			await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
 		});
 		const seen = new Map();
@@ -181,7 +244,8 @@ try {
 			["store", ""], ["store", "game:lotomal"], ["store", "game:quiz-board"], ["store", "game:wheel-show"],
 			["library", "lotomal"], ["library", "quiz-board"], ["library", "showbase.test-game"],
 			["lobby", "mine"], ["lobby", "find"], ["community", "friends"], ["community", "squad"], ["community", "streams"],
-			["profile", ""], ["settings", ""], ["downloads", ""],
+			["profile", ""], ["profile", "edit"], ["profile", "edit:avatar"], ["profile", "edit:background"], ["profile", "edit:frame"],
+			["profile", "public"], ["profile", "user:f1"], ["settings", ""], ["downloads", ""],
 		];
 		for (const scene of ["idle", "running", "fresh", "guest", "nosocial"])
 			for (const width of [820, 1024, 1280, 1600, 1920]) {
@@ -226,7 +290,7 @@ try {
 		stops.unshift(() => server.stop());
 		await server.ready("alpha_ready");
 		const origin = `http://127.0.0.1:${port}`;
-		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "download", "developers", "settings", "missing"];
+		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "download", "developers", "settings", "missing"];
 		for (const width of [320, 360, 390, 768, 1024, 1280, 1440, 1920]) {
 			await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
 			for (const route of routes) {
@@ -248,6 +312,19 @@ try {
 			const label = `page-${name}-${width}`;
 			await check(label, null);
 			await page.screenshot({ path: join(out, `${label.replace(/[^\w.-]+/g, "_")}.png`), fullPage: true });
+			// Each tab shows another part of the page (settings, rules, timers, the pack library).
+			const tabs = page.locator("[role=tab]:visible");
+			for (let i = 0; i < (await tabs.count()); i++) {
+				const tab = tabs.nth(i);
+				const tabName = ((await tab.innerText()) || String(i)).trim().slice(0, 20);
+				await tab.click();
+				await page.waitForTimeout(600);
+				// A tab that loads (the pack library) is audited once it has loaded.
+				await page.getByText(/^(Загружаем|Подключаемся)/).first().waitFor({ state: "hidden", timeout: 15000 }).catch(() => {});
+				const tabLabel = `${label}-tab${i + 1}-${tabName}`;
+				await check(tabLabel, null);
+				await page.screenshot({ path: join(out, `${tabLabel.replace(/[^\w.-]+/g, "_")}.png`), fullPage: true });
+			}
 		}
 
 	report.push({ label: "page-errors", findings: errors.map((detail) => ({ kind: "page-error", detail })) });

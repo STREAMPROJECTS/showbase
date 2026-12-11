@@ -142,7 +142,7 @@ export function home(games: Game[]) {
 }
 const guides: Record<string, {intro: string; steps: string[]}> = {
 	"quiz-board": {
-		intro: "Оригинальная «Своя игра» Владимира Хиля. На табло темы и цены: ведущий открывает вопрос, кто первым нажал кнопку, тот и отвечает.",
+		intro: "Оригинальная «Своя игра». На табло темы и цены: ведущий открывает вопрос, кто первым нажал кнопку, тот и отвечает.",
 		steps: [
 			"Откройте приглашение ведущего и войдите через Twitch — место за столом достанется само, если оно свободно.",
 			"Выбирайте вопрос на табло, когда ваш ход, и жмите кнопку, когда ведущий дочитает вопрос.",
@@ -254,7 +254,7 @@ const day = (iso: string) =>
 			.replace(/\s*г\.$/, ""),
 	)}</time>`;
 export const statsSection = () =>
-	'<section class="privacy stats" aria-labelledby="stats-title"><h2 id="stats-title">Статистика</h2><div id="profile-stats"><p class="stats-note" role="status">Загружаем статистику…</p></div></section>';
+	'<section class="privacy stats" aria-labelledby="stats-title"><h2 id="stats-title">Игры и достижения</h2><div id="profile-stats"><p class="stats-note" role="status">Загружаем статистику…</p></div></section>';
 export function statsFailed(message: string) {
 	return `<p class="stats-note" role="status">${html(message)} <button type="button" class="textlink" data-stats-retry>Повторить</button></p>`;
 }
@@ -341,9 +341,10 @@ export function profileFace(user: ProfileUser, avatar: string = user.style?.avat
 	if (emoji) return `<span class="emoji">${emoji}</span>`;
 	return html(Array.from(user.name)[0] ?? "?");
 }
-export function profileHead(user: ProfileUser) {
+// The profile header; on the profile itself it carries the way to «Редактировать профиль», as in Steam.
+export function profileHead(user: ProfileUser, editLink = false) {
 	const style = user.style;
-	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="framed" data-frame="${html(style?.frame ?? "none")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span></span><div><h2>${html(user.name)}</h2><p class="title-badge" data-title="${html(style?.title ?? "")}" hidden></p>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p></div></div>`;
+	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="framed" data-frame="${html(style?.frame ?? "none")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span></span><div><h2>${html(user.name)}</h2><p class="title-badge" data-title="${html(style?.title ?? "")}" hidden></p>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p>${editLink ? '<a class="button secondary small" href="#profile/edit">Редактировать профиль</a>' : ""}</div></div>`;
 }
 // Presets, rewards for achievements and one uploaded picture, like Steam's profile. Reward picks start
 // locked; unlockProfile() opens the earned ones once the statistics arrive.
@@ -410,16 +411,7 @@ export function unlockProfile(root: ParentNode, stats: ProfileStats) {
 }
 
 export function profileStats(stats: ProfileStats) {
-	const { total } = stats;
-	const tiles = [
-		["Время в играх", playTime(total.seconds)],
-		["Раунды", String(total.games)],
-		["Победы", String(total.wins)],
-		["Лучшее место", place(total.bestRank)],
-	]
-		.map(([label, value]) => `<div><dt>${label}</dt><dd>${html(value)}</dd></div>`)
-		.join("");
-	// One card per game, as in Steam: its own numbers and its own achievements.
+	// One card per game, as in Steam: its own numbers and its own achievements; no totals across games on top.
 	const games = stats.games.length
 		? stats.games
 				.map((g) => {
@@ -441,5 +433,5 @@ export function profileStats(stats: ProfileStats) {
 				})
 				.join("")
 		: '<p class="stats-note">Сыгранных раундов пока нет. Откройте игру по ссылке ведущего и войдите через Twitch: время, победы и достижения появятся здесь после первого раунда.</p>';
-	return `<dl class="stat-tiles">${tiles}</dl>${games}`;
+	return games;
 }

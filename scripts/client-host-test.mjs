@@ -157,6 +157,13 @@ try {
 	page.on("requestfailed", (r) => problems.push(`${r.url()} ${r.failure()?.errorText}`));
 	assert.equal(new URL(page.url()).origin, "https://client.showbase.invalid");
 
+	// A second launch (the desktop shortcut while Showbase sits in the tray) brings the open window forward
+	// and quits at once: no «уже открыт» message box waiting for a click.
+	const again = spawnSync(executable, [], { env, timeout: 15000, windowsHide: true });
+	assert.equal(again.error, undefined, `Second launch did not quit: ${again.error?.message}`);
+	assert.equal(again.status, 0);
+	assert.equal(host.exitCode, null, "The first Host closed on a second launch");
+
 	// Signed out, a lobby either waits for Twitch sign-in (internet players) or stays on this computer.
 	await page.locator(".playbar [data-act=start-signin]").filter({ hasText: "Войти и создать лобби" }).waitFor({ timeout: 30000 });
 	const play = page.locator(".playbar [data-act=start][data-where=local]");
@@ -212,7 +219,8 @@ try {
 	await page.locator("#modal button[type=submit]").click();
 	await page.locator("#view [data-act=start][data-where=local]").first().waitFor({ timeout: 30000 });
 	assert.doesNotMatch(await page.locator("#view").innerText(), /Продолжить лобби|сохранённое лобби/);
-	assert.match(await page.locator("#top-actions").innerText(), /Host готов/);
+	// The ready Host says nothing in the top bar: no status dot, no pill.
+	assert.doesNotMatch(await page.locator("#top-actions").innerText(), /Лобби идёт|Host/);
 
 	await page.locator(".tabs [data-tab=store]").click();
 	await page.locator("#view .tile").first().waitFor({ timeout: 10000 });

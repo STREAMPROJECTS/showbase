@@ -7,7 +7,7 @@
 	const catalog = [
 		{"id": "lotomal", "title": "Lotomal", "tagline": "Числа, карточки и живой ведущий.", "description": "Русское лото для стрима с живым ведущим. Стример запускает игру в Showbase на своём компьютере — он же и сервер игры, сайт Showbase только помогает игрокам его найти. Зрители заходят по одной ссылке с телефона или компьютера, входят через Twitch и получают свою карточку: 15 чисел от 1 до 90.\n\nВедущий тянет бочонки на своём экране или поручает это оператору. Каждое выпавшее число появляется у всех игроков и на сцене OBS, а отмечать его на карточке каждый игрок должен сам: зевнул — пропустил. Кто первым закроет все 15 чисел, забирает раунд.\n\nПока лобби набирается, сцена OBS показывает код комнаты и кто уже зашёл, во время игры — последний бочонок и все выпавшие числа. Пока ждут начала, игроки выбирают, чем закрашивать числа: готовые стили или свой. Победы и достижения попадают в профиль Showbase. Очки виртуальные: без ставок и денежных призов.", "status": "available", "category": "Лото", "version": "0.2.1", "developer": "Showbase", "players": "Игроки и зрители", "free": false},
 		{"id": "wheel-show", "title": "Поле чудес", "tagline": "Три игрока, слово и барабан.", "description": "Будущий формат шоу со словами. Игроки открывают буквы, ведущий управляет очередностью и раундами. Пакет для Showbase пока не опубликован.", "status": "soon", "category": "Слова", "version": "", "developer": "Showbase", "players": "3 игрока", "free": false},
-		{"id": "quiz-board", "title": "Своя игра", "tagline": "Оригинальная «Своя игра» Владимира Хиля: табло тем, кнопка, кот в мешке и финал.", "description": "Оригинальная «Своя игра» (SIGame) Владимира Хиля: те же правила и тот же стол, что в SIGame Online. Ведущий выбирает пак в библиотеке — готовые паки сообщества SIGame скачиваются в один клик — загружает свой файл .siq или собирает пак прямо в лобби. Картинки, звук и видео из пака видят игроки и сцена OBS.\n\nЗа столом до 12 игроков, остальные смотрят. Правила на выбор: классика, вопросы по порядку, викторина и игра по очереди; есть ответы вслух для эфира. Вопросы со ставкой, кот в мешке, вопросы без риска и финальный раунд работают как в оригинале.\n\nИгроки заходят по одной ссылке и входят через Twitch. Игра идёт на компьютере ведущего, паки остаются у него. Очки виртуальные: без ставок на деньги и призов.", "status": "available", "category": "Викторина", "version": "0.2.0", "developer": "Paracetamol", "players": "До 12 игроков и зрители", "free": false},
+		{"id": "quiz-board", "title": "Своя игра", "tagline": "Оригинальная «Своя игра»: табло тем, кнопка, кот в мешке и финал.", "description": "Оригинальная «Своя игра» (SIGame): те же правила и тот же стол, что в SIGame Online. Ведущий выбирает пак в библиотеке вопросов — готовые паки сообщества скачиваются в один клик — загружает свой файл .siq или собирает пак прямо в лобби. Картинки, звук и видео из пака видят игроки и сцена OBS.\n\nЗа столом до 12 игроков, остальные смотрят. Тип игры на выбор: классическая, упрощённая, квиз и игра по очереди; есть устная игра для эфира. Вопросы со ставкой, кот в мешке, вопросы без риска и финальный раунд работают как в оригинале.\n\nИгроки заходят по одной ссылке и входят через Twitch. Игра идёт на компьютере ведущего, паки остаются у него. Очки виртуальные: без ставок на деньги и призов.", "status": "available", "category": "Викторина", "version": "0.2.0", "developer": "Paracetamol", "players": "До 12 игроков и зрители", "free": false},
 	];
 	const running = scene === "running";
 	const signedIn = scene !== "guest";
@@ -18,7 +18,7 @@
 			guestOpen: true, listed: false, hasRoomPassword: false, mode: "direct-only", modeChosen: true, code: running ? "7F3A91C2" : null,
 			data: "C:\\Users\\Organizer\\AppData\\Local\\Showbase\\Alpha\\ShowbaseData", catalog,
 			games: [{ id: "lotomal", title: "Lotomal" }, { id: "quiz-board", title: "Своя игра" }, { id: "showbase.test-game", title: "Счётчик" }],
-			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.2.0",
+			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.3.0",
 			participants: running ? [{ id: "p1", name: "Арина", role: "player" }, { id: "p2", name: "Max_Play", role: "player" }, { id: "p3", name: "Тимур", role: "player" }, { id: "p4", name: "nightowl", role: "spectator" }] : [],
 			pairingId: "",
 		},
@@ -84,6 +84,18 @@
 				return reply(id, { status: 200, body: { user: { id: "me", name, style }, library: model.account.library } });
 			}
 			if (op === "platform" && args.path === "/api/profile-stats") return reply(id, signedIn ? { status: 200, body: stats } : { status: 401, body: {} });
+			// A friend's profile as the platform returns it (profile-view.sql): their look, games and achievements.
+			if (op === "platform" && args.path === "/api/profile-view") {
+				const person = [...social.friends, ...(social.squad?.members ?? [])].find((f) => f.id === args.body?.user);
+				if (!signedIn) return reply(id, { status: 401, body: {} });
+				if (!person) return reply(id, { status: 403, body: { error: "Профиль видят только друзья и участники вашего клана." } });
+				return reply(id, { status: 200, body: {
+					id: person.id, name: person.name, avatar: person.avatar ?? null,
+					style: { bio: "Собираю полные карточки с 2019 года", background: "ocean", accent: "pink", frame: "stars", title: "first-win" },
+					online: person.status === "online", friends: 14, squad: social.squad?.name ?? null, library: ["lotomal", "quiz-board"],
+					stats: { total: stats.total, games: stats.games.map((g) => ({ ...g, games: 7, wins: 2, hosted: 0, achievements: g.achievements.map((x, i) => ({ ...x, earned: i < 3 })) })) },
+				} });
+			}
 			if (op === "platform") return reply(id, signedIn ? { status: scene === "nosocial" ? 503 : 200, body: scene === "nosocial" ? { error: "Друзья и кланы появятся после обновления сервера." } : social } : { status: 401, body: {} });
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);

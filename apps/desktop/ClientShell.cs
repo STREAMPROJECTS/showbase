@@ -33,7 +33,7 @@ namespace Showbase
             "link", "kick", "room-password", "original-lotomal"
         };
         static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
-        static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar" };
+        static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar", "/api/profile-view" };
         WebView2 shell;
         bool shellReady;
         CoreWebView2Environment shellEnvironment;
@@ -872,13 +872,23 @@ namespace Showbase
             }
         }
 
-        DateTime nextUpdateCheck = DateTime.MinValue;
+        DateTime nextUpdateCheck = DateTime.MinValue, lastUpdateCheck = DateTime.MinValue;
         // The client covers its window with the update screen while it downloads and hands over to the installer.
         bool autoInstalling;
         bool autoUpdating;
 
+        // Opening the window (a launch, the tray, the taskbar, a second launch) checks at once, at most every 5 minutes.
+        // The launch itself is checked by the first-check timer, once the Host has started its services.
+        void UpdateOnOpen()
+        {
+            if (lastUpdateCheck == DateTime.MinValue || DateTime.UtcNow - lastUpdateCheck < TimeSpan.FromMinutes(5))
+                return;
+            nextUpdateCheck = DateTime.MinValue;
+            AutoUpdate();
+        }
+
         // Installed Hosts keep themselves current: a newer signed release is installed as soon as
-        // no lobby is running. A running lobby is never interrupted.
+        // no lobby is running, checked on opening and then hourly. A running lobby is never interrupted.
         async void AutoUpdate()
         {
             if (autoUpdating || updating || closing || ReleaseInfo.Scope.Length != 0 ||
@@ -889,7 +899,8 @@ namespace Showbase
             {
                 if (DateTime.UtcNow >= nextUpdateCheck)
                 {
-                    nextUpdateCheck = DateTime.UtcNow.AddHours(6);
+                    lastUpdateCheck = DateTime.UtcNow;
+                    nextUpdateCheck = DateTime.UtcNow.AddHours(1);
                     var manifest = await Updates.Check();
                     if (new Version(manifest.version) > Updates.Current)
                         pendingUpdate = manifest;

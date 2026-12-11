@@ -295,8 +295,8 @@ function friendRow(friend: Friend, compact: boolean) {
 		? ""
 		: `<button class="icon-button" type="button" data-act="social:invite" data-id="${esc(friend.id)}" aria-label="Пригласить ${esc(friend.name)} в клан" title="${invited ? "Приглашение отправлено" : "Пригласить в клан"}"${invited || full || social.busy ? " disabled" : ""}>${icon(invited ? "check" : "plus")}</button>`;
 	return `<li class="friend${friend.status === "online" ? " online" : ""}">
-		<span class="presence-avatar">${avatar(friend.name, friend.avatar, friend.id)}<i class="dot ${friend.status}"></i></span>
-		<span class="friend-text"><b>${esc(friend.name)}</b><small>${esc(presence(friend.status, friend.lastSeen, inSquad))}</small></span>
+		<span class="presence-avatar ${friend.status}">${avatar(friend.name, friend.avatar, friend.id)}</span>
+		<span class="friend-text"><button class="name-link" type="button" data-act="go" data-tab="profile" data-sub="user:${esc(friend.id)}" title="Открыть профиль">${esc(friend.name)}</button><small>${esc(presence(friend.status, friend.lastSeen, inSquad))}</small></span>
 		<span class="friend-actions">${inviteButton}${compact ? "" : `<button class="icon-button" type="button" data-act="social:remove" data-id="${esc(friend.id)}" data-name="${esc(friend.name)}" aria-label="Удалить ${esc(friend.name)} из друзей" title="Удалить из друзей">${icon("x")}</button>`}</span>
 	</li>`;
 }
@@ -351,8 +351,8 @@ function squadCard(compact: boolean) {
 	const members = squad.members
 		.map(
 			(m) => `<li class="member${m.leader ? " leader" : ""}" title="${esc(m.name)}${m.leader ? " · лидер" : ""}">
-		<span class="presence-avatar">${avatar(m.name, m.avatar, m.id, compact ? "" : "large")}<i class="dot ${m.status}"></i></span>
-		${compact ? "" : `<b>${esc(m.name)}</b><small>${m.leader ? "Лидер" : m.status === "online" ? "В сети" : "Не в сети"}</small>${leader && !m.leader ? `<button class="text-button" type="button" data-act="social:kick" data-id="${esc(m.id)}" data-name="${esc(m.name)}">Исключить</button>` : ""}`}
+		<span class="presence-avatar ${m.status}">${avatar(m.name, m.avatar, m.id, compact ? "" : "large")}</span>
+		${compact ? "" : `<button class="name-link" type="button" data-act="go" data-tab="profile" data-sub="user:${esc(m.id)}" title="Открыть профиль">${esc(m.name)}</button><small>${m.leader ? "Лидер" : m.status === "online" ? "В сети" : "Не в сети"}</small>${leader && !m.leader ? `<button class="text-button" type="button" data-act="social:kick" data-id="${esc(m.id)}" data-name="${esc(m.name)}">Исключить</button>` : ""}`}
 	</li>`,
 		)
 		.join("");
@@ -400,7 +400,7 @@ export function panel(model: Model) {
 	const online = friends.filter((f) => f.status === "online");
 	const offline = friends.filter((f) => f.status !== "online");
 	return `<div class="social-head">
-		<div class="me">${avatar(data.me.name, data.me.avatar ?? model.account.avatar, data.me.id)}<span><b>${esc(data.me.name)}</b><small><i class="dot online"></i>В сети</small></span></div>
+		<div class="me">${avatar(data.me.name, data.me.avatar ?? model.account.avatar, data.me.id)}<span><b>${esc(data.me.name)}</b><small class="online-text">В сети</small></span></div>
 		<button class="icon-button" type="button" data-act="panel" aria-label="Скрыть друзей">${icon("x")}</button>
 	</div>
 	<button class="friend-code" type="button" data-act="social:copy-code" title="Скопировать код друга"><small>Ваш код друга</small><code>${esc(friendCode(data.me.friendCode))}</code>${icon("copy")}</button>

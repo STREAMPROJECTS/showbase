@@ -30,6 +30,8 @@ namespace Showbase
 
     static class Entry
     {
+        internal static readonly string InstanceSuffix = ReleaseInfo.Scope + (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) ? "" : "." + Profile.Hash(Profile.Root.ToUpperInvariant()));
+        internal static readonly string ShowSignal = "Local\\Showbase.Host.Show" + InstanceSuffix;
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
         [STAThread]
@@ -39,11 +41,15 @@ namespace Showbase
             // csc builds carry no target framework, so .NET would offer only SSL3/TLS 1.0 and every HTTPS call to the site would fail.
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
             bool first;
-            using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha" + ReleaseInfo.Scope + (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")) ? "" : "." + Profile.Hash(Profile.Root.ToUpperInvariant())), out first))
+            using (var single = new Mutex(true, "Local\\Showbase.Host.Alpha" + InstanceSuffix, out first))
             {
+                // A second launch (the desktop shortcut while Showbase sits in the tray) brings the open window
+                // forward, as Steam does, instead of asking the organizer to look for the tray icon.
                 if (!first)
                 {
-                    MessageBox.Show("Showbase Host уже открыт. Откройте его через системный трей.", "Showbase");
+                    EventWaitHandle show;
+                    if (EventWaitHandle.TryOpenExisting(ShowSignal, out show))
+                        using (show) show.Set();
                     return;
                 }
 
@@ -306,6 +312,8 @@ namespace Showbase
         int presenceIssued, presenceHandled;
         bool loggingOut;
         TcpListener attempt;
+        EventWaitHandle showSignal;
+        RegisteredWaitHandle showWait;
         readonly System.Windows.Forms.Timer presenceTimer = new System.Windows.Forms.Timer
         {
             Interval = 30000
@@ -598,6 +606,17 @@ namespace Showbase
                 firstCheck.Start();
             };
             FormClosing += ClosingApp;
+            // Coming back to the window checks for a new version, as Steam does when it is opened.
+            Activated += delegate
+            {
+                UpdateOnOpen();
+            };
+            showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, Entry.ShowSignal);
+            showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, delegate
+            {
+                if (!closing && IsHandleCreated)
+                    BeginInvoke((MethodInvoker)Restore);
+            }, null, -1, false);
             if (ShellAvailable())
                 CreateShell();
         }
@@ -607,6 +626,7 @@ namespace Showbase
             Show();
             WindowState = FormWindowState.Normal;
             Activate();
+            UpdateOnOpen();
             if (tab == "streams" && DateTime.UtcNow >= lastStreamsCheck.AddSeconds(60))
                 LoadStreams();
         }
@@ -2365,6 +2385,8 @@ namespace Showbase
 
             Presence(false);
             closing = true;
+            showWait.Unregister(null);
+            showSignal.Dispose();
             CloseRoomWindows();
             CancelAttempt();
             presenceTimer.Stop();

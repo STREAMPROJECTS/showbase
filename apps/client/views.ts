@@ -1,6 +1,6 @@
-import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, profileAccents, profileAvatars, profileBackgrounds, profileFrames, rewardBackgrounds, rewardFrames, size, statusLabel, sticker, tone, uploadedAvatar } from "./kit.js";
+import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, size, statusLabel, sticker, tone } from "./kit.js";
 import { friendsPage, isLeader, onlineCount, pendingCount, social, squadPage } from "./social.js";
-import { achievementTitles, statsSection } from "./stats.js";
+import { profilePage } from "./profile.js";
 
 // Screen state that is not owned by the Host: navigation, filters and drafts.
 export const ui = {
@@ -51,15 +51,14 @@ function emptyCard(iconName: string, title: string, text: string, action = "") {
 
 export function topActions(m: Model) {
 	const r = m.runtime;
-	const live = `Лобби идёт${r.publicPilot ? (r.online ? " · на связи" : " · нет связи") : ""}`;
-	// In a narrow window the pill shrinks to its dot; the title keeps the state readable on hover.
+	// No dot for the normal state: the bar speaks only when a lobby runs or the Host has a problem.
 	const host = m.stopped
-		? `<span class="host-pill error" title="Host остановлен"><i></i>Host остановлен</span>`
+		? `<span class="host-pill error">Host остановлен</span>`
 		: !m.acknowledged
-			? `<span class="host-pill" title="Запуск Host…">${icon("circle-notch", "spin")}Запуск Host…</span>`
+			? `<span class="host-pill">${icon("circle-notch", "spin")}Запуск…</span>`
 			: r.running
-				? `<span class="host-pill live" title="${live}"><i></i>${live}</span>`
-				: `<span class="host-pill ok" title="Host готов"><i></i>Host готов</span>`;
+				? `<button class="host-pill live" type="button" data-act="go" data-tab="lobby">${icon("broadcast")}${r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт"}</button>`
+				: "";
 	const count = pendingCount();
 	const account = m.account.id
 		? `<button class="account-chip" type="button" data-act="go" data-tab="profile" aria-label="Профиль ${esc(m.account.name)}">${avatar(m.account.name, m.account.avatar, m.account.id)}<span>${esc(m.account.name)}</span></button>`
@@ -246,7 +245,7 @@ function hostSteps(id: string) {
 	const invite = "<li><b>Позовите игроков</b> ссылкой или кодом — они входят через Twitch и играют с телефона или компьютера.</li>";
 	if (id === "lotomal") return `${first}${obs}${invite}<li><b>Тяните бочонки</b> на экране ведущего. Кто первым закроет карточку, тот и молодец.</li>`;
 	if (id === "quiz-board")
-		return `${first}<li><b>Выберите пак</b>: свой файл .siq, готовый пак сообщества SIGame или собранный в редакторе.</li>${invite}<li><b>Ведите игру</b> за оригинальным столом SIGame: открывайте вопросы и засчитывайте ответы.</li>`;
+		return `${first}<li><b>Выберите пак</b>: из библиотеки вопросов, свой файл .siq или собранный в редакторе. Правила и время настраиваются как в оригинале.</li>${invite}<li><b>Ведите игру</b> за столом «Своей игры»: открывайте вопросы и засчитывайте ответы.</li>`;
 	return `${first}${invite}`;
 }
 
@@ -280,7 +279,7 @@ function library(m: Model) {
 			${labPanel(m)}
 			${
 				r.running
-					? `<section class="page-card live-card"><header class="card-head"><h2><i class="dot live"></i>Лобби запущено</h2><button class="pill small lime" type="button" data-act="go" data-tab="lobby" data-sub="mine">Управлять${icon("arrow-right")}</button></header>
+					? `<section class="page-card live-card"><header class="card-head"><h2>Лобби запущено</h2><button class="pill small lime" type="button" data-act="go" data-tab="lobby" data-sub="mine">Управлять${icon("arrow-right")}</button></header>
 				<p>${players ? `${players} ${plural(players, "участник", "участника", "участников")} в комнате.` : "Пока никто не подключился. Отправьте ссылку игрока."}</p></section>`
 					: ""
 			}
@@ -289,7 +288,7 @@ function library(m: Model) {
 		</div>
 		<div class="stack">
 			<section class="page-card side friends-side"><header class="card-head"><h2>Друзья в сети</h2><span class="count">${onlineCount()}</span></header>
-			${friends.length ? `<ul class="people">${friends.map((f) => `<li class="friend online"><span class="presence-avatar">${avatar(f.name, f.avatar, f.id)}<i class="dot online"></i></span><span class="friend-text"><b>${esc(f.name)}</b><small>В сети</small></span></li>`).join("")}</ul>` : `<p class="quiet">${social.status === "ok" ? "Сейчас никого нет в сети." : "Список друзей появится после входа."}</p>`}</section>
+			${friends.length ? `<ul class="people">${friends.map((f) => `<li class="friend online"><span class="presence-avatar online">${avatar(f.name, f.avatar, f.id)}</span><span class="friend-text"><b>${esc(f.name)}</b><small>В сети</small></span></li>`).join("")}</ul>` : `<p class="quiet">${social.status === "ok" ? "Сейчас никого нет в сети." : "Список друзей появится после входа."}</p>`}</section>
 		</div>
 	</div>`;
 }
@@ -372,14 +371,14 @@ function myLobby(m: Model) {
 	<div class="lobby-grid">
 		<div class="stack">
 			<section class="page-card host-card"><header class="card-head"><h2>Экран ведущего</h2></header>
-				<p>Управление раундом откроется в отдельном окне Showbase.</p>
+				<p>${id === "quiz-board" ? "Здесь вы выбираете пак и ведёте игру." : "Здесь вы ведёте раунд."} Окно открывается само при запуске лобби; закрыли — откройте снова.</p>
 				<button class="play-button" type="button" data-act="link" data-role="local_owner" data-open="true"${dis(!r.localReady || !idle(m))}>${icon("desktop")}Открыть экран ведущего</button>
 			</section>
 			<section class="page-card"><header class="card-head"><h2>Пригласить</h2></header>
 				<div class="invites">
 					${invite(m, "Игрок", r.publicPilot ? "Одна ссылка для всех игроков — отправьте её в чат стрима" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
-					${invite(m, "Оператор", "Помогает ведущему тянуть бочонки", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]])}
-					${invite(m, "Сцена OBS", "Источник «Браузер» 1920×1080", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
+					${id === "lotomal" ? invite(m, "Оператор", "Помогает ведущему тянуть бочонки", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]]) : ""}
+					${invite(m, "Сцена OBS", id === "lotomal" ? "Источник «Браузер» 1920×1080" : "Стол глазами зрителя, без ответов ведущего: источник «Браузер» в OBS", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
 				</div>
 			</section>
 			${pilot}
@@ -478,7 +477,7 @@ function community(m: Model, sub: string) {
 
 // ---------- Profile ----------
 
-function profile(m: Model) {
+function profile(m: Model, sub: string) {
 	const a = m.account;
 	if (!a.id)
 		return `<section class="login-hero">
@@ -492,89 +491,7 @@ function profile(m: Model) {
 			}
 			<ul class="perks"><li>${icon("users-three-fill")}Друзья по коду и кланы до 200 человек</li><li>${icon("game-controller-fill")}Весь клан в лобби одной кнопкой</li><li>${icon("broadcast-fill")}Ваш эфир в каталоге, пока открыто ваше лобби</li></ul>
 		</div></section>`;
-	const titles = a.library.map((id) => gameTitle(m, id));
-	const look = profileLook(m);
-	const title = look.title ? achievementTitles().get(look.title)?.title : "";
-	return `<section class="profile-hero" data-bg="${esc(look.background)}" data-accent="${esc(look.accent)}">
-		<span class="framed" data-frame="${esc(look.frame)}">${avatar(look.name || a.name, shownAvatar(m, look.avatar), a.id, "xl")}</span>
-		<div><span class="eyebrow dark">Профиль</span><h1>${esc(look.name || a.name)}</h1>${title ? `<p class="title-badge">${icon("trophy")}${esc(title)}</p>` : ""}${look.bio ? `<p class="bio">${esc(look.bio)}</p>` : ""}
-			<div class="chip-row">${a.twitch ? `<span class="meta-chip">${icon("twitch-logo")}Twitch подключён</span>` : ""}${social.data ? `<button class="meta-chip" type="button" data-act="social:copy-code">${icon("copy")}Код друга ${esc(social.data.me.friendCode.slice(0, 4))}-${esc(social.data.me.friendCode.slice(4))}</button>` : ""}</div>
-		</div>
-		<div class="button-row">${a.cloud ? `<button class="pill" type="button" data-act="site" data-path="/#profile">${icon("arrow-up-right")}Профиль на сайте</button>` : ""}<button class="pill" type="button" data-act="logout"${dis(a.signingOut)}>${a.signingOut ? "Выходим…" : "Выйти"}</button></div>
-	</section>
-	<div class="game-columns">
-		<div class="stack">
-			<section class="page-card"><h2>Библиотека аккаунта</h2>${titles.length ? `<ul class="owned-list">${a.library.map((id) => `<li data-tone="${tone(id)}"><span class="rail-thumb"><img src="${sticker(id)}" alt=""></span>${esc(gameTitle(m, id))}</li>`).join("")}</ul>` : `<p class="quiet">Пока пусто. Бесплатные игры добавляются со страницы магазина.</p>`}</section>
-			${statsSection()}
-		</div>
-		<div class="stack">${profileEditor(m, look)}<section class="page-card side"><header class="card-head"><h2>Друзья</h2><button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button></header>
-			<p class="quiet">${social.status === "ok" ? `${social.data?.friends.length ?? 0} ${plural(social.data?.friends.length ?? 0, "друг", "друга", "друзей")} · ${onlineCount()} в сети` : esc(social.message || "Список друзей загружается.")}</p></section></div>
-	</div>`;
-}
-
-type Look = { name: string; bio: string; avatar: string; background: string; accent: string; frame: string; title: string };
-function profileLook(m: Model): Look {
-	const s = m.account.style ?? {};
-	return (
-		ui.profileDraft ?? {
-			name: m.account.name,
-			bio: s.bio ?? "",
-			avatar: s.avatar ?? "twitch",
-			background: s.background ?? "violet",
-			accent: s.accent ?? "lime",
-			frame: s.frame ?? "none",
-			title: s.title ?? "",
-		}
-	);
-}
-// The picture for an avatar choice: Twitch, the uploaded one (the session's picture) or a preset.
-function shownAvatar(m: Model, choice: string) {
-	const a = m.account;
-	if (choice === "custom") return uploadedAvatar(a.avatar) ? a.avatar : "";
-	if (choice === "twitch") return a.twitchAvatar ?? "";
-	return profileAvatars[choice] ?? "";
-}
-// Presets, rewards for achievements and one uploaded picture, like Steam's profile.
-function profileEditor(m: Model, look: Look) {
-	const a = m.account;
-	const earned = achievementTitles();
-	const has = (id: string | undefined) => !id || earned.get(id)?.earned === true;
-	const lockNote = (id: string) => `Откроется с достижением «${earned.get(id)?.title ?? "из игры"}»`;
-	const pick = (field: keyof Look, value: string, label: string, face: string, need?: string) => {
-		const open = has(need) || look[field] === value;
-		return `<label class="pick${open ? "" : " locked"}" title="${esc(open ? label : `${label}. ${lockNote(need ?? "")}`)}"><input type="radio" name="${field}" value="${esc(value)}"${look[field] === value ? " checked" : ""}${open ? "" : " disabled"}><span>${face}${open ? "" : `<i class="lock">${icon("lock")}</i>`}</span><b class="sr-only">${esc(label)}</b></label>`;
-	};
-	const uploaded = uploadedAvatar(a.avatar) || Boolean(a.style?.avatarVersion);
-	const avatars = [
-		...(a.twitch ? [pick("avatar", "twitch", "Аватар Twitch", avatar(a.name, a.twitchAvatar ?? "", a.id))] : []),
-		...(uploaded ? [pick("avatar", "custom", "Своя картинка", avatar(a.name, shownAvatar(m, "custom"), a.id))] : []),
-		...Object.entries(profileAvatars).map(([id, emoji]) => pick("avatar", id, emoji, `<span class="emoji">${emoji}</span>`)),
-	].join("");
-	const backgrounds = profileBackgrounds.map(([id, label]) => pick("background", id, label, `<i class="swatch" data-bg="${id}"></i>`, rewardBackgrounds[id])).join("");
-	const frames = profileFrames
-		.map(([id, label]) => pick("frame", id, label, `<i class="frame-swatch" data-frame="${id}"></i>`, rewardFrames[id]))
-		.join("");
-	const accents = profileAccents.map(([id, label]) => pick("accent", id, label, `<i class="swatch accent" data-accent="${id}"></i>`)).join("");
-	const titles = [...earned].filter(([, t]) => t.earned);
-	const titleField = titles.length
-		? `<label class="field dark"><span>Титул под ником</span><select name="title" data-key="profile-title"><option value="">Без титула</option>${titles
-				.map(([id, t]) => `<option value="${esc(id)}"${look.title === id ? " selected" : ""}>${esc(t.title)}</option>`)
-				.join("")}</select></label>`
-		: `<p class="quiet">Титулы под ником открываются достижениями: сыграйте первый раунд.</p><input type="hidden" name="title" value="${esc(look.title)}">`;
-	return `<form class="page-card profile-style" data-form="profile">
-		<header class="card-head"><h2>Оформление профиля</h2>${ui.profileDraft ? `<span class="status-chip wait">Не сохранено</span>` : ""}</header>
-		<label class="field dark"><span>Ник</span><input name="name" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(look.name)}" data-key="profile-name"></label>
-		<label class="field dark"><span>О себе</span><input name="bio" maxlength="140" autocomplete="off" placeholder="Например: закрываю карточку быстрее, чем ведущий тянет бочонок" value="${esc(look.bio)}" data-key="profile-bio"></label>
-		${titleField}
-		<fieldset class="picks avatars"><legend>Аватар</legend>${avatars}</fieldset>
-		<div class="button-row"><label class="pill upload">${icon("upload-simple")}${uploaded ? "Загрузить другую картинку" : "Загрузить свою картинку"}<input type="file" accept="image/png,image/jpeg,image/webp" data-act-file="avatar" hidden></label></div>
-		<p class="quiet">Картинку уменьшим до 256×256 и покажем друзьям и в игровых комнатах. Без пошлости: ведущий может выгнать за неё из комнаты.</p>
-		<fieldset class="picks"><legend>Фон</legend>${backgrounds}</fieldset>
-		<fieldset class="picks"><legend>Рамка аватара</legend>${frames}</fieldset>
-		<fieldset class="picks"><legend>Цвет рамки</legend>${accents}</fieldset>
-		<p class="quiet">${icon("lock")}Замочек — награда за достижение в любой игре Showbase.</p>
-		<div class="button-row"><button class="pill lime" type="submit">Сохранить</button>${ui.profileDraft ? `<button class="pill" type="button" data-act="profile-reset">Отменить</button>` : ""}</div>
-	</form>`;
+	return profilePage(m, sub);
 }
 
 // ---------- Settings and downloads ----------
@@ -640,7 +557,7 @@ export function view(m: Model, route: Route) {
 		case "community":
 			return community(m, route.sub);
 		case "profile":
-			return profile(m);
+			return profile(m, route.sub);
 		case "settings":
 			return settings(m);
 		case "downloads":

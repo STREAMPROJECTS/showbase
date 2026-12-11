@@ -154,7 +154,7 @@ test("a game in the original engine: seats, the table, media only once shown, ch
 	expect(uploaded).toMatchObject({ status: 200, body: { ok: true, pack: { name: "Картинки", questions: 1, media: 2 } } });
 	const packId = (uploaded.body.pack as { id: string }).id;
 	await until("the chosen pack", () => host.lobby()?.packId === packId);
-	expect(await host.send("settings", { players: 2, mode: "Classic", oral: false })).toMatchObject({ ok: true });
+	expect(await host.send("settings", { players: 2, rules: { GameMode: "Classic", Oral: false } })).toMatchObject({ ok: true });
 	expect(await host.send("start")).toMatchObject({ ok: true });
 	expect(await host.send("start")).toMatchObject({ ok: false, code: "RUNNING" });
 
@@ -254,10 +254,13 @@ test("the lobby without an engine, the restart notice and frame parts", async ()
 	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
 	expect(host.lobby()?.engine).toBe(false);
 	expect(await host.send("start")).toMatchObject({ ok: false, code: "NO_ENGINE" });
-	expect(await host.send("settings", { players: 40, mode: "Quiz", oral: true })).toMatchObject({ ok: true });
-	expect(host.lobby()).toMatchObject({ players: 12, mode: "Quiz", oral: true });
-	expect(await host.send("settings", { mode: "Казино" })).toMatchObject({ ok: true });
-	expect(host.lobby()?.mode).toBe("Quiz");
+	// The «Правила» and «Время» tabs keep only valid values; «По умолчанию» brings back the engine's.
+	expect(await host.send("settings", { players: 40, name: "  Пятничная\n игра ", rules: { GameMode: "Quiz", Oral: true, ReadingSpeed: 35 }, time: { Round: 900 } })).toMatchObject({ ok: true });
+	expect(host.lobby()).toMatchObject({ players: 12, name: "Пятничная игра", rules: { GameMode: "Quiz", Oral: true, ReadingSpeed: 35, FalseStart: true }, time: { Round: 900, Answering: 25 } });
+	expect(await host.send("settings", { rules: { GameMode: "Казино", ReadingSpeed: 500, Managed: "да", QuestionWithButtonPenalty: "None" }, time: { Round: -1, ButtonsAccepting: 250 } })).toMatchObject({ ok: true });
+	expect(host.lobby()).toMatchObject({ rules: { GameMode: "Quiz", ReadingSpeed: 35, Managed: false, QuestionWithButtonPenalty: "None" }, time: { Round: 900, ButtonsAccepting: 250 } });
+	expect(await host.send("settings", { reset: "time" })).toMatchObject({ ok: true });
+	expect(host.lobby()).toMatchObject({ rules: { GameMode: "Quiz" }, time: { Round: 3600, ButtonsAccepting: 300 } });
 	expect(await host.send("pack", { pack: "f".repeat(64) })).toMatchObject({ ok: false, code: "BAD_PACK" });
 	const demo = host.lobby()?.packs?.find((p) => p.demo)?.id as string;
 	expect(await host.send("delete-pack", { pack: demo })).toMatchObject({ ok: false, code: "BAD_PACK" });

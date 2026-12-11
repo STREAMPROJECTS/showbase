@@ -21,14 +21,15 @@ import { findHelper, Helper, type HelperCommand, type HelperEvent } from "./help
 import type { PackSummary, StoredPack } from "./model.js";
 import { PackError, packLimits, storeContent, unpackPack } from "./siq.js";
 import { Storage, StorageError } from "./storage.js";
-import { type GameMode, gameModes, Library, type Lobby, LobbyStore } from "./store.js";
+import { cleanRules, cleanTimes, defaultRules, defaultTimes } from "./public/rules.js";
+import { Library, type Lobby, LobbyStore } from "./store.js";
 import { cleanDraft, contentXml, type Draft, DraftError } from "./write.js";
 
 export const manifest = {
 	manifestVersion: 1,
 	sdkVersion: 1,
 	id: "quiz-board",
-	version: "0.2.0",
+	version: "0.3.0",
 	stateVersion: 2,
 } as const;
 
@@ -171,12 +172,21 @@ interface Running {
 	reported: boolean;
 }
 
-const modeNames: Record<GameMode, string> = {
-	Classic: "Классика",
-	Sequential: "Вопросы по порядку",
-	Quiz: "Викторина",
-	TurnTaking: "По очереди",
-};
+/** A saved lobby of any version: 0.5 and earlier kept only `mode` and `oral`. */
+function readLobby(raw: Record<string, unknown> | undefined): Lobby {
+	const v = raw ?? {};
+	const legacy = { GameMode: v.mode, Oral: v.oral };
+	return {
+		packId: typeof v.packId === "string" ? v.packId : "",
+		players: Number.isSafeInteger(v.players) ? Math.max(1, Math.min(12, v.players as number)) : 4,
+		name: typeof v.name === "string" ? cleanName(v.name) : "",
+		rules: cleanRules(v.rules ?? legacy),
+		time: cleanTimes(v.time),
+		running: v.running === true,
+		notice: typeof v.notice === "string" ? v.notice : undefined,
+	};
+}
+const cleanName = (name: string) => name.replace(/\p{Cc}/gu, "").replace(/\s+/g, " ").trim().slice(0, 60);
 
 export function openQuiz(options: QuizOptions): QuizApp {
 	mkdirSync(options.data, { recursive: true });
@@ -224,7 +234,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	}
 
 	// ---- the lobby ----
-	let lobby: Lobby = lobbyStore.load() ?? { packId: "", players: 4, mode: "Classic", oral: false, running: false };
+	let lobby: Lobby = readLobby(lobbyStore.load());
 	if (lobby.running)
 		lobby = {
 			...lobby,
@@ -260,9 +270,9 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			...common,
 			packId: lobby.packId,
 			players: lobby.players,
-			mode: lobby.mode,
-			modes: gameModes.map((id) => ({ id, name: modeNames[id] })),
-			oral: lobby.oral,
+			name: lobby.name,
+			rules: lobby.rules,
+			time: lobby.time,
 			stage: game?.stage ?? null,
 			persons: game?.persons ?? [],
 			waiting: game ? [] : waitingPlayers(),
@@ -502,13 +512,14 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			folder: join(packsDir, pack.id),
 			media: pack.files,
 			mediaDir,
-			name: "Своя игра",
+			name: lobby.name || "Своя игра",
 			showman: showmanName,
 			// As many seats as players already came, up to the organizer's number: an empty seat would get
 			// questions in the original rules. Later players take a free seat or watch.
 			players: waitingPlayers().length ? Math.min(lobby.players, waitingPlayers().length) : lobby.players,
 			language: "ru-RU",
-			rules: { GameMode: lobby.mode, Oral: lobby.oral },
+			rules: lobby.rules,
+			time: lobby.time,
 		});
 		save({ ...lobby, packId: pack.id, running: true, notice: undefined });
 		for (const peer of peers.values()) attach(peer);
@@ -646,9 +657,11 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				case "settings": {
 					if (game) throw new QuizError("RUNNING");
 					const players = Number.isSafeInteger(payload.players) ? Math.max(1, Math.min(12, payload.players as number)) : lobby.players;
-					const mode = gameModes.includes(payload.mode as GameMode) ? (payload.mode as GameMode) : lobby.mode;
-					const oral = typeof payload.oral === "boolean" ? payload.oral : lobby.oral;
-					save({ ...lobby, players, mode, oral });
+					const name = typeof payload.name === "string" ? cleanName(payload.name) : lobby.name;
+					// «По умолчанию» on a tab brings back the engine's values for that tab.
+					const rules = payload.reset === "rules" ? defaultRules : cleanRules(payload.rules ?? {}, lobby.rules);
+					const time = payload.reset === "time" ? defaultTimes : cleanTimes(payload.time ?? {}, lobby.time);
+					save({ ...lobby, players, name, rules, time });
 					break;
 				}
 				case "start":

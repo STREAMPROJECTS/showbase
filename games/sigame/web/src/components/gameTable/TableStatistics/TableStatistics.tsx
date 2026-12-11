@@ -127,7 +127,6 @@ export default function TableStatistics(): JSX.Element | null {
 				))}
 			</div>
 
-			<div className="statisticsFooter">{localization.tableLogoAuthor}</div>
 		</div>
 	);
 }

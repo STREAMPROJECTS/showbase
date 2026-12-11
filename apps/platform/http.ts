@@ -8,6 +8,7 @@ import {
 	avatarUpload,
 	editProfile,
 	friendAction,
+	profileRequest,
 	PlatformError,
 	type PlatformStore,
 	playTicketInput,
@@ -261,6 +262,7 @@ export function createPlatform(options: Options) {
 					// A round of up to 1000 players arrives as 13 batches; retries stay within budget.
 					if (path === "/api/results") limit(`results:${peer}`, 90);
 					if (path === "/api/avatar") limit(`avatar-upload:${peer}`, 10);
+					if (path === "/api/profile-view") limit(`profile-view:${peer}`, 120);
 					const data = await body(req, path === "/api/avatar" ? avatarBody : defaultBody);
 					switch (path) {
 						case "/api/avatar": {
@@ -329,6 +331,10 @@ export function createPlatform(options: Options) {
 								),
 								ctx,
 							);
+							break;
+						// A read sent as POST: the person's id stays out of URLs and logs.
+						case "/api/profile-view":
+							result = await store.profileOf(validate(profileRequest, data, "Профиль не найден.").user, ctx);
 							break;
 						case "/api/library":
 							result = await store.acquire(

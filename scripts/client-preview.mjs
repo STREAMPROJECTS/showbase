@@ -13,7 +13,7 @@ const roots = [
 	["/client.css", resolve("apps/client/client.css")],
 	["/", resolve("dist/apps/client")],
 ];
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain", ".ico": "image/x-icon" };
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff": "font/woff", ".woff2": "font/woff2", ".txt": "text/plain", ".ico": "image/x-icon" };
 createServer(async (req, res) => {
 	const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
 	try {

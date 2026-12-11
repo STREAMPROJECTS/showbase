@@ -33,7 +33,8 @@ assert.ok(game.files.some((f) => f.name === "showbase.js") && game.files.some((f
 // The original engine travels with the module as one program, with its license.
 assert.ok(game.files.some((f) => f.name === "sigame/sigame-host.exe" && f.bytes > 10_000_000), "The SIGame engine is missing");
 assert.ok(game.files.some((f) => f.name === "sigame/LICENSE.txt"));
-assert.equal(game.files.some((f) => f.name.startsWith("public/")), false, "Page scripts belong to the Host, not the module");
+// Page scripts belong to the Host; the module carries only the settings schema it shares with the organizer's page.
+assert.deepEqual(game.files.filter((f) => f.name.startsWith("public/")).map((f) => f.name), ["public/rules.js"], "Page scripts belong to the Host, not the module");
 const modulePath = join(runtime, "dist/games/quiz");
 const library = join(root, "profile", "data", "library", "quiz-board");
 
@@ -129,7 +130,7 @@ try {
 	await owner.getByText("Пак «Проверка установки» готов: 2 вопроса.").waitFor();
 	assert.ok(existsSync(join(library, "library.sqlite")), "The pack library is not in the profile");
 	// In the lobby a fresh pack is chosen at once.
-	await owner.locator(".packs li", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
+	await owner.locator(".storage-card", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
 	await owner.getByRole("button", { name: "Начать игру" }).click();
 	// The organizer sits at the original SIGame table as the showman; the player is seated by the room.
 	// The table page loads sounds and fonts; the next steps wait for its controls, here only the address counts.
@@ -162,7 +163,7 @@ try {
 	await until(() => state.running && state.localReady, "the second lobby");
 	assert.notEqual(state.code, firstCode);
 	await owner.goto(await linkFor("local_owner"));
-	await owner.locator(".packs li", { hasText: "Проверка установки" }).waitFor();
+	await owner.locator(".storage-card", { hasText: "Проверка установки" }).waitFor();
 	await command("stop");
 	console.log("PASS the uploaded pack stays for the next lobby");
 

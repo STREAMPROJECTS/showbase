@@ -1,5 +1,7 @@
 // «Своя игра»: the data shared by the Host rules and the browser pages (types only, no runtime code).
 
+import type { Rules, Times } from "./public/rules.js";
+
 export type MediaKind = "image" | "audio" | "video";
 export type Placement = "screen" | "replic" | "background";
 
@@ -113,9 +115,9 @@ export interface LobbyView {
 	/** The rest is for the organizer's pages. */
 	packId?: string;
 	players?: number;
-	mode?: string;
-	modes?: { id: string; name: string }[];
-	oral?: boolean;
+	name?: string;
+	rules?: Rules;
+	time?: Times;
 	stage?: { stage: string; name: string; current: number; total: number } | null;
 	persons?: PersonInfo[];
 	/** Players already on the table page before the game starts. */
@@ -145,12 +147,15 @@ export interface StorageView {
 	age?: string | undefined;
 	difficulty: number;
 	questions: number;
-	rounds: string[];
+	/** Rounds with their theme names, as the original card's «Раунды и темы». */
+	rounds: { name: string; themes: string[] }[];
 	bytes: number;
 	created: string;
 	downloads: number;
 	language: string;
 	media: string[];
+	/** Items by kind (text, image, audio, video, html), as «Контент». */
+	content: Record<string, number>;
 }
 
 /** One frame of the room app. */

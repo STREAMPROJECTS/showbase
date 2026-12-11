@@ -1,8 +1,7 @@
 import { call, failure } from "./bridge.js";
-import { esc, icon, plural, sticker } from "./kit.js";
 
 // Profile statistics counted by the Showbase platform, one card per game as in Steam:
-// time, rounds, wins, rounds run as the organizer, and the game's own achievements.
+// time, rounds, wins, rounds run as the organizer, and the game's own achievements (shown by profile.ts).
 interface Totals {
 	games: number;
 	wins: number;
@@ -98,63 +97,4 @@ export function playTime(seconds: number) {
 	const minutes = Math.floor((seconds % 3600) / 60);
 	if (hours) return `${hours} ч ${minutes} мин`;
 	return minutes ? `${minutes} мин` : seconds ? "меньше минуты" : "0 мин";
-}
-
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "");
-
-export function statsSection() {
-	const head = `<header class="card-head"><h2>${icon("trophy")}Статистика</h2><button class="text-button" type="button" data-act="stats-refresh"${stats.status === "loading" ? " disabled" : ""}>Обновить</button></header>`;
-	if (stats.status === "loading" && !stats.data)
-		return `<section class="page-card stats-card">${head}<p class="quiet">${icon("circle-notch", "spin")}Загружаем статистику…</p></section>`;
-	if (!stats.data)
-		return `<section class="page-card stats-card">${head}<p class="quiet">${esc(stats.message || "Статистика загрузится через несколько секунд.")}</p></section>`;
-	const { total, games } = stats.data;
-	const tiles = [
-		["clock", "Время в играх", playTime(total.seconds)],
-		["game-controller", "Сыграно раундов", String(total.games)],
-		["trophy", "Побед", String(total.wins)],
-		["check", "Лучшее место", total.bestRank ? `${total.bestRank}-е` : "—"],
-	]
-		.map(([name, label, value]) => `<div class="stat-tile">${icon(name as string)}<b>${esc(value as string)}</b><small>${esc(label as string)}</small></div>`)
-		.join("");
-	// One card per game, as in Steam: its own numbers and its own achievements.
-	const perGame = games.length
-		? games.map(gameCard).join("")
-		: `<section class="page-card"><p class="quiet">Сыграйте раунд в комнате Showbase, войдя через Twitch, — тут появится карточка игры с её достижениями.</p></section>`;
-	return `<section class="page-card stats-card">${head}<div class="stat-tiles">${tiles}</div></section>${perGame}`;
-}
-
-function gameCard(g: GameStats) {
-	const facts = [
-		`${g.games} ${plural(g.games, "раунд", "раунда", "раундов")}`,
-		`${g.wins} ${plural(g.wins, "победа", "победы", "побед")}`,
-		playTime(g.seconds),
-		...(g.bestRank ? [`лучшее место ${g.bestRank}-е`] : []),
-	];
-	const host = g.hosted ? `<p class="stat-host">${icon("broadcast")}Ведущий: ${g.hosted} ${plural(g.hosted, "раунд", "раунда", "раундов")} · рекорд зала ${g.bestCrowd}</p>` : "";
-	const earned = g.achievements.filter((a) => a.earned).length;
-	const badges = g.achievements
-		.map(
-			(a) =>
-				`<li class="achievement${a.earned ? " earned" : ""}"><span class="ach-mark">${icon(a.earned ? "trophy" : "key")}</span><span><b>${esc(a.title)}</b><small>${esc(a.earned && a.earnedAt ? `${a.description} · ${day(a.earnedAt)}` : a.description)}</small></span></li>`,
-		)
-		.join("");
-	return `<section class="page-card stat-game">
-		<header class="stat-game-head"><span class="rail-thumb" data-tone="violet"><img src="${sticker(g.gameId)}" alt=""></span><div><h2>${esc(g.title || g.gameId)}</h2><small>${g.lastPlayed ? `Последний раз ${esc(day(g.lastPlayed))}` : ""}</small></div></header>
-		<p class="stat-facts">${facts.map(esc).join(" · ")}</p>${host}
-		<h3 class="ach-head">Достижения <span class="count">${earned}/${g.achievements.length}</span></h3>
-		<ul class="achievements">${badges}</ul>
-	</section>`;
-}
-
-// Achievements earned in any game, by id with their titles: they unlock profile rewards and titles.
-// Every game has the same list, so the first game that knows a title names it.
-export function achievementTitles() {
-	const all = new Map<string, { title: string; earned: boolean }>();
-	for (const game of stats.data?.games ?? [])
-		for (const a of game.achievements) {
-			const known = all.get(a.id);
-			all.set(a.id, { title: known?.title || a.title, earned: Boolean(known?.earned) || a.earned });
-		}
-	return all;
 }

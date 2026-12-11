@@ -67,11 +67,11 @@ img { display:block; max-width:100% }
  display:inline-flex; align-items:center; gap:8px; height:34px; padding:0 14px; border-radius:var(--pill); background:var(--surface-2);
  border:1.5px solid var(--line-soft); font-weight:680; font-size:13px; color:var(--secondary); white-space:nowrap;
 }
-.host-pill i,.status-chip i,.dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none }
-.host-pill.ok i { background:var(--mint) }
-.host-pill.live { color:#fff; border-color:rgba(184,236,47,.45) }
-.host-pill.live i { background:var(--lime); box-shadow:0 0 0 4px rgba(184,236,47,.18) }
-.host-pill.error { color:var(--error) } .host-pill.error i { background:var(--error) }
+.status-chip i { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none }
+.host-pill svg { width:16px; height:16px; flex:none }
+.host-pill.live { color:var(--lime); border-color:rgba(184,236,47,.45); cursor:pointer }
+.host-pill.live:hover { background:var(--surface-3) }
+.host-pill.error { color:var(--error); border-color:rgba(255,107,107,.4) }
 .account-chip {
  display:inline-flex; align-items:center; gap:10px; height:42px; padding:0 16px 0 4px; border-radius:var(--pill); background:var(--surface-2);
  border:1.5px solid var(--line-soft); font-weight:760; max-width:220px;
@@ -287,7 +287,6 @@ h3.pixel-title { font-size:22px }
 .menu-list button:hover:not(:disabled) { background:var(--surface-3) }
 .menu-list .danger { color:var(--red) }
 .live-card { border-color:rgba(184,236,47,.45); background:linear-gradient(rgba(184,236,47,.08),rgba(184,236,47,.02)),rgba(19,19,20,.94) }
-.live-card h2 .dot,.dot.live { background:var(--lime); box-shadow:0 0 0 4px rgba(184,236,47,.25) }
 .avatar-row { display:flex; margin-bottom:8px }
 .avatar-row li + li { margin-left:-10px }
 .lab .button-row + .button-row { margin-top:10px }
@@ -307,9 +306,11 @@ h3.pixel-title { font-size:22px }
 .avatar .emoji { font:400 1.15em/1 "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif }
 .avatar.xl .emoji { font-size:64px }
 .presence-avatar { position:relative; display:inline-grid }
-.presence-avatar .dot { position:absolute; right:-1px; bottom:-1px; width:12px; height:12px; box-shadow:0 0 0 3px #0d0d0e }
-.dot.online { background:var(--lime) }
-.dot.offline { background:#5a5a60 }
+/* Presence as in Steam: the avatar's ring, lime in the network and grey outside it. */
+.presence-avatar .avatar { box-shadow:0 0 0 2px #0d0d0e,0 0 0 4px #4a4a50 }
+.presence-avatar.online .avatar { box-shadow:0 0 0 2px #0d0d0e,0 0 0 4px var(--lime) }
+.presence-avatar.offline .avatar { filter:grayscale(.6) }
+.online-text { color:var(--lime) }
 .people { display:grid; gap:2px }
 .friend,.request {
  display:flex; align-items:center; gap:11px; min-height:50px; padding:6px 8px; border-radius:14px;
@@ -364,7 +365,8 @@ h3.pixel-title { font-size:22px }
 .squad-members:not(.compact) .member { display:grid; justify-items:center; gap:4px; padding:14px 8px; border-radius:18px; background:rgba(11,11,12,.22); text-align:center }
 .member b { font-weight:780; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .member.leader .presence-avatar::after { content:"★"; position:absolute; top:-8px; left:-6px; color:var(--yellow); font-size:18px; text-shadow:0 1px 0 var(--ink) }
-.member .presence-avatar .dot { box-shadow:0 0 0 3px var(--violet) }
+.member .presence-avatar .avatar { box-shadow:0 0 0 2px var(--violet),0 0 0 4px #4a4a50 }
+.member .presence-avatar.online .avatar { box-shadow:0 0 0 2px var(--violet),0 0 0 4px var(--lime) }
 .member .text-button { color:#fff; opacity:.8 }
 .member.slot { display:grid; place-items:center; border:2px dashed rgba(255,255,255,.35); background:none }
 .slot-ring { display:grid; place-items:center; width:56px; height:56px; border-radius:50%; color:rgba(255,255,255,.6) }
@@ -395,10 +397,11 @@ h3.pixel-title { font-size:22px }
 }
 .tile-card:hover { transform:translateY(-5px) rotate(-.5deg); box-shadow:0 0 0 5px var(--tone),0 22px 40px rgba(0,0,0,.4) }
 .tile-art {
- display:grid; place-items:center; min-width:0; aspect-ratio:4/3; border-radius:18px; background-color:var(--tone);
+ display:grid; place-items:center; min-width:0; min-height:0; overflow:hidden; aspect-ratio:4/3; border-radius:18px; background-color:var(--tone);
  background-image:radial-gradient(rgba(11,11,12,.16) 1.4px,transparent 1.6px); background-size:13px 13px;
 }
-.tile-art img { width:78%; height:82%; min-width:0; object-fit:contain }
+/* min-height:0 keeps every card's picture box at 4:3: a square sticker made it 8 px taller than Lotomal's. */
+.tile-art img { width:78%; height:82%; min-width:0; min-height:0; object-fit:contain }
 .tile-body { display:grid; justify-items:start; gap:10px; padding:14px 6px 6px }
 .tile-body small { font-weight:780; font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-soft) }
 .tile-foot { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
@@ -568,9 +571,9 @@ h3.pixel-title { font-size:22px }
  .app[data-panel=open] { --panel:0px }
  .app[data-panel=open] .social { position:fixed; top:64px; right:0; bottom:46px; z-index:30; width:340px; box-shadow:-20px 0 40px rgba(0,0,0,.5) }
 }
-/* «Лобби идёт · на связи» needs the room the account name leaves at 1280 px: the state stays as a dot with its label. */
-@media (max-width:1360px) {
- .host-pill { width:34px; padding:0; gap:0; justify-content:center; font-size:0 }
+/* In a narrow window the running lobby keeps its icon and the rail says «В игре»; no lone dots. */
+@media (max-width:1100px) {
+ .host-pill.live { display:none }
 }
 @media (max-width:1100px) {
  .app[data-tab=library] { --rail:220px }
@@ -633,7 +636,7 @@ h3.pixel-title { font-size:22px }
 .field.dark input { background:var(--surface-2); border-color:var(--line-soft); color:#fff }
 .field.dark input:focus { border-color:#fff }
 .picks { display:flex; flex-wrap:wrap; gap:8px; border:0; padding:0; margin:0; min-width:0 }
-.picks legend { width:100%; margin-bottom:8px; font-weight:740; font-size:13px; color:var(--muted) }
+.picks legend:not(.sr-only) { width:100%; margin-bottom:8px; font-weight:740; font-size:13px; color:var(--muted) }
 .pick { position:relative; cursor:pointer }
 .pick input { position:absolute; opacity:0; pointer-events:none }
 .pick > span { display:grid; place-items:center; width:44px; height:44px; border-radius:14px; background:var(--surface-2); border:2px solid transparent; transition:border-color var(--motion),transform var(--motion) var(--spring) }
@@ -690,3 +693,73 @@ label.pill.upload { cursor:pointer }
 .field select { height:48px; padding:0 14px; border-radius:14px; border:2px solid rgba(11,11,12,.2); background:#fff; color:var(--ink); font:inherit; font-size:16px; outline:0 }
 .field.dark select { background:var(--surface-2); border-color:var(--line-soft); color:#fff }
 .field.dark select:focus { border-color:#fff }
+
+/* ---------- Profile, as Steam's: header, recent activity and a side column; editing on its own page ---------- */
+.profile-id { min-width:0 }
+.profile-meta { margin:0 0 10px; font-weight:720; opacity:.85 }
+.profile-level { display:grid; justify-items:end; align-self:start }
+.profile-hero h1 { overflow-wrap:break-word }
+.level-box { display:grid; justify-items:center; min-width:96px; padding:10px 16px; border-radius:18px; background:var(--ink); color:#fff }
+.level-box b { font:920 30px/1 var(--display); font-stretch:110%; color:var(--yellow) }
+.level-box small { font-size:12px; color:var(--secondary) }
+.profile-columns { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr); gap:18px; margin-top:18px; align-items:start }
+.preview-note { margin:0 0 14px }
+.showcase-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px }
+.showcase-list li { display:grid; justify-items:start; gap:4px; padding:12px; border-radius:16px; background:var(--surface-2); border:1.5px solid rgba(255,213,46,.45) }
+.showcase-list .ach-mark { background:var(--yellow); color:var(--ink) }
+.showcase-list b { color:#fff; font-size:14px; line-height:1.2 }
+.showcase-list small { color:var(--muted); font-size:12px }
+.activity-list { display:grid }
+.activity { display:grid; grid-template-columns:auto minmax(0,1fr); gap:16px; padding:16px 0; border-top:1.5px solid var(--line-soft) }
+.activity:first-child { border-top:0; padding-top:4px }
+.activity .rail-thumb { width:64px; height:64px; border-radius:16px }
+.activity-main { display:grid; gap:8px; min-width:0 }
+.activity-main header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 12px }
+.activity-main header b { font:840 18px var(--display); color:#fff }
+.activity-main header small { color:var(--muted); font-size:13px }
+.activity-facts { margin:0; color:var(--secondary); font-size:14px }
+.ach-progress { display:grid; grid-template-columns:auto auto minmax(0,1fr); align-items:center; gap:10px; font-size:13px; color:var(--muted) }
+.ach-progress b { color:#fff }
+.ach-progress progress { width:100%; height:8px; border:0; border-radius:var(--pill); background:var(--surface-3); overflow:hidden; appearance:none }
+.ach-progress progress::-webkit-progress-bar { background:var(--surface-3); border-radius:var(--pill) }
+.ach-progress progress::-webkit-progress-value { background:var(--yellow); border-radius:var(--pill) }
+.ach-icons { display:flex; flex-wrap:wrap; gap:6px }
+.ach-icons li { display:grid; place-items:center; width:30px; height:30px; border-radius:9px; background:var(--yellow); color:var(--ink) }
+.ach-icons .icon { width:16px; height:16px }
+.ach-details summary { cursor:pointer; color:var(--lime); font-weight:740; font-size:13px; width:max-content }
+.ach-details[open] summary { margin-bottom:12px }
+.presence-card { padding:16px 22px }
+.presence-card h2 { margin:0; font-size:20px }
+.aside-friends { display:grid; gap:4px }
+.friend-link { display:flex; align-items:center; gap:10px; width:100%; padding:6px; border-radius:12px; text-align:left }
+.friend-link:hover { background:var(--surface-2) }
+.friend-link span { display:grid; min-width:0 }
+.friend-link b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.friend-link small { color:var(--muted); font-size:12px }
+.name-link { padding:0; font-weight:760; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100% }
+.name-link:hover { text-decoration:underline }
+.member .name-link { text-align:center }
+.back-link { display:inline-flex; align-items:center; gap:6px }
+.profile-aside .button-row { justify-content:flex-start }
+.edit-layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:18px; align-items:start }
+.edit-nav { display:grid; gap:4px; position:sticky; top:0 }
+.edit-nav button { display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:14px; color:var(--secondary); font-weight:740; text-align:left }
+.edit-nav button:hover { background:var(--surface-2); color:#fff }
+.edit-nav button[aria-current] { background:var(--surface-2); color:#fff; box-shadow:inset 3px 0 0 var(--lime) }
+.edit-preview { padding:22px 24px; grid-template-columns:auto minmax(0,1fr); gap:20px; border-radius:20px }
+.edit-preview h2 { font:900 28px/1.05 var(--display); margin:0 0 8px; overflow-wrap:anywhere }
+.edit-part { display:grid; gap:14px }
+.edit-part[hidden] { display:none }
+.edit-part .quiet .icon { width:16px; height:16px; margin-right:6px; vertical-align:-3px }
+.edit-part > h2,.edit-part > h3 { margin:0 }
+.picks.named { gap:12px }
+.pick-named { display:grid; justify-items:center; gap:4px; width:72px; text-align:center }
+.pick-named small { color:var(--muted); font-size:11px; line-height:1.2 }
+.edit-actions { padding-top:14px; border-top:1.5px solid var(--line-soft) }
+@media (max-width:1100px) {
+	.profile-columns { grid-template-columns:1fr }
+	.profile-hero { grid-template-columns:auto minmax(0,1fr) }
+	.profile-level { display:none }
+	.edit-layout { grid-template-columns:1fr }
+	.edit-nav { position:static; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)) }
+}

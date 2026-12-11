@@ -698,8 +698,9 @@ test("the profile renders time, rounds, wins, places and locked achievements", (
 			},
 		],
 	});
-	expect(page).toContain("<dd>3 ч 12 мин</dd>");
-	expect(page).toContain("<dd>2-е</dd>");
+	// One card per game as in Steam: its time on the card, no totals across games on top.
+	expect(page).toContain('<div class="stat-game-time"><b>3 ч 12 мин</b>');
+	expect(page).not.toContain("stat-tiles");
 	expect(page).toContain(
 		"21 раунд · 2 победы · лучшее место 2-е · ведущий: 3 раунда, рекорд зала 14",
 	);
@@ -717,7 +718,7 @@ test("the profile renders time, rounds, wins, places and locked achievements", (
 		games: [],
 	});
 	expect(empty).toContain("Сыгранных раундов пока нет");
-	expect(empty).toContain("<dd>—</dd>");
+	expect(empty).not.toContain("<dd>");
 });
 
 test("profile look: presets are saved per account, checked and carried into play tickets", async () => {

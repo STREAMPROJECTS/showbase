@@ -3,16 +3,17 @@
 // not written to disk (a Host restart ends a running game; the lobby and the packs stay).
 import { DatabaseSync } from "node:sqlite";
 import type { StoredPack } from "./model.js";
-
-export type GameMode = "Classic" | "Sequential" | "Quiz" | "TurnTaking";
-export const gameModes: readonly GameMode[] = ["Classic", "Sequential", "Quiz", "TurnTaking"];
+import type { Rules, Times } from "./public/rules.js";
 
 export interface Lobby {
 	packId: string;
+	/** Seats at the table, up to this many of the players who came. */
 	players: number;
-	mode: GameMode;
-	/** Players answer aloud; the showman judges (handy for streams with voice). */
-	oral: boolean;
+	/** «Название» of the game, shown at the table. */
+	name: string;
+	/** The «Правила» and «Время» tabs, as the engine takes them. */
+	rules: Rules;
+	time: Times;
 	/** A game was running when the lobby was last written. */
 	running: boolean;
 	notice?: string | undefined;
@@ -25,9 +26,10 @@ export class LobbyStore {
 		this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=2000;
 		CREATE TABLE IF NOT EXISTS lobby(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL, saved INTEGER NOT NULL);`);
 	}
-	load(): Lobby | undefined {
+	/** The saved lobby as written; the room checks it (older versions kept `mode` and `oral`). */
+	load(): Record<string, unknown> | undefined {
 		const row = this.db.prepare("SELECT json FROM lobby WHERE id=1").get();
-		return row ? (JSON.parse(String(row.json)) as Lobby) : undefined;
+		return row ? (JSON.parse(String(row.json)) as Record<string, unknown>) : undefined;
 	}
 	save(lobby: Lobby, now = Date.now()) {
 		this.db

@@ -86,6 +86,15 @@ describe("room transactions and projections", () => {
 				.prepare("UPDATE departures SET since=0 WHERE session=?")
 				.run(visitor.id);
 			expect(room.attach({ ...request, resume: true })).toEqual(actor);
+			// The organizer opens and closes the host screen again and again: each window is a new
+			// session, and a closed one never locks the organizer out.
+			for (let i = 0; i < 10; i++) {
+				const screen = room.attach({ ...join("owner"), invite: room.invite("owner") });
+				room.detach(screen.id);
+			}
+			const open = [1, 2, 3].map(() => room.attach({ ...join("owner"), invite: room.invite("owner") }));
+			expect(open).toHaveLength(3);
+			expect(() => room.attach({ ...join("owner"), invite: room.invite("owner") })).toThrow("ROOM_FULL");
 		} finally {
 			room.close();
 		}

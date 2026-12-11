@@ -19,12 +19,13 @@ export interface StoragePack {
 	age?: string | undefined;
 	difficulty: number;
 	questions: number;
-	rounds: string[];
+	rounds: { name: string; themes: string[] }[];
 	bytes: number;
 	created: string;
 	downloads: number;
 	language: string;
 	media: string[];
+	content: Record<string, number>;
 }
 
 interface Raw {
@@ -39,7 +40,7 @@ interface Raw {
 	languageId?: number;
 	directContentUri?: string;
 	size?: number;
-	rounds?: { name: string }[];
+	rounds?: { name: string; themeNames?: string[] }[];
 	questionCount?: number;
 	contentTypeStatistic?: Record<string, number>;
 	downloadCount?: number;
@@ -84,6 +85,9 @@ export class Storage {
 	}
 
 	private async load() {
+		// By the owner's decision the platform shows nothing about the SIGame author (ADR 0032): his name is
+		// left out of the pack authors on the cards and in the author filter. Licences stay in /quiz/LICENSE.txt.
+		const hiddenAuthor = /(vladimir|владимир)\s*(khil|хиль)|(khil|хиль)\s*(vladimir|владимир)/i;
 		const [authors, publishers, tags, ages, languages] = await Promise.all([
 			this.names("facets/authors"),
 			this.names("facets/publishers"),
@@ -110,18 +114,26 @@ export class Storage {
 				return {
 					id: p.id,
 					name: p.name.slice(0, 200),
-					authors: (p.authorIds ?? []).map((id) => authors.get(id) ?? "").filter(Boolean),
+					authors: (p.authorIds ?? []).map((id) => authors.get(id) ?? "").filter((name) => name && !hiddenAuthor.test(name)),
 					publisher: p.publisherId ? publishers.get(p.publisherId) : undefined,
 					tags: (p.tagIds ?? []).map((id) => tags.get(id) ?? "").filter(Boolean),
 					age: (p.restrictionIds ?? []).map((id) => ages.get(id)).find(Boolean),
 					difficulty: Number(p.difficulty ?? 0),
 					questions: Number(p.questionCount ?? 0),
-					rounds: (p.rounds ?? []).map((r) => String(r.name).slice(0, 100)),
+					rounds: (p.rounds ?? []).slice(0, 20).map((r) => ({
+						name: String(r.name).slice(0, 100),
+						themes: (Array.isArray(r.themeNames) ? r.themeNames : []).slice(0, 30).map((t) => String(t).slice(0, 100)),
+					})),
 					bytes: Number(p.size ?? 0),
 					created: String(p.createDate ?? ""),
 					downloads: Number(p.downloadCount ?? 0),
 					language: languages.get(p.languageId ?? 0) ?? "",
 					media: Object.keys(p.contentTypeStatistic ?? {}).filter((k) => k !== "text"),
+					content: Object.fromEntries(
+						Object.entries(p.contentTypeStatistic ?? {})
+							.filter(([k, n]) => ["text", "image", "audio", "video", "html"].includes(k) && Number.isSafeInteger(n))
+							.map(([k, n]) => [k, n]),
+					),
 				};
 			})
 			.filter((p) => links.has(p.id));

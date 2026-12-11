@@ -241,9 +241,11 @@ footer a:not(.brand):hover { color:var(--text) }
 .ticket-stub { position:absolute; top:-15px; right:26px; display:flex; gap:8px }
 .ticket-stub .badge { padding:8px 15px; font-size:13px; box-shadow:0 0 0 3px var(--bg) }
 .ticket-stub .players { padding:8px 14px; border-radius:var(--pill); background:var(--ink); color:#fff; font-size:13px; font-weight:720; line-height:1; white-space:nowrap; box-shadow:0 0 0 3px var(--bg) }
-/* The pixel title follows the card, not the window: one word such as LOTOMAL always fits its half of the ticket. */
-.ticket-caption { min-width:0 }
-.ticket-caption h2 { font-size:clamp(20px,7cqi,38px) }
+/* The pixel title follows the card, not the window, and stays on one line at one size on every ticket:
+   «ПОЛЕ ЧУДЕС» and «СВОЯ ИГРА» used to break in two while LOTOMAL did not, so the cards stood out of line. */
+.ticket-caption { min-width:0; container-type:inline-size }
+/* The longest title, «ПОЛЕ ЧУДЕС», is 6.6em wide with its padding: 14.5cqi keeps it inside the caption. */
+.ticket-caption h2 { font-size:clamp(14px,14.5cqi,34px); white-space:nowrap }
 @media (hover:hover) and (pointer:fine) {
  .game-ticket:hover,.game-tile:hover { transform:translateY(-6px) rotate(-.6deg); box-shadow:0 0 0 5px var(--tone,var(--lime)) }
  .game-ticket:hover .ticket-sticker,.game-tile:hover .game-jacket img { transform:rotate(-5deg) scale(1.05) }
@@ -373,6 +375,7 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 .profile-head h2 { font-size:28px; overflow-wrap:anywhere }
 .profile-head p { margin:2px 0 0; opacity:.85 }
 .profile-head .bio { opacity:1; font-weight:650; overflow-wrap:anywhere }
+.profile-head .button.small { min-height:40px; margin-top:12px; padding:0 18px; font-size:14px; border-color:currentColor; color:inherit; background:rgba(11,11,12,.12) }
 [data-bg=violet] { --tone:var(--violet); --tone-ink:#fff }
 [data-bg=sunset] { --tone:#ff7a3d; --tone-ink:var(--ink) }
 [data-bg=ocean] { --tone:#1f5fd6; --tone-ink:#fff }
@@ -410,11 +413,6 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 .stats h3 span { color:var(--muted); font:600 14px var(--ui) }
 .stats-note { margin-top:8px }
 .stats-note .textlink { color:var(--text); font-weight:680 }
-.stat-tiles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:14px 0 0 }
-.stat-tiles > div { display:grid; gap:4px; align-content:start; padding:14px 16px; border-radius:18px; background:var(--surface-2); border:1.5px solid var(--line-soft) }
-.stat-tiles dt { font-size:13px; font-weight:680; color:var(--muted) }
-.stat-tiles dd { margin:0; font:820 22px/1.15 var(--display); font-stretch:108%; color:var(--text); overflow-wrap:anywhere }
-.stat-tiles > div:first-child dd { color:var(--lime) }
 .stat-games,.achievements { margin:0; padding:0; list-style:none }
 .stat-games li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1.5px solid var(--line-soft) }
 .stat-games li > div { min-width:0 }
@@ -440,10 +438,6 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 .stat-game h4 { display:flex; align-items:baseline; gap:10px; margin:18px 0 10px; font-size:15px }
 .stat-game h4 span { color:var(--muted); font:600 14px var(--ui) }
 .stat-game .achievement { background:var(--surface-3) }
-@media (max-width:640px) {
- .stat-tiles > div { padding:12px 14px }
- .stat-tiles dd { font-size:19px }
-}
 .auth-sheet { max-width:520px; margin:24px auto 0; text-align:center; display:grid; justify-items:center; gap:6px }
 .auth-sheet > img { width:72px; height:72px; margin-bottom:6px }
 .auth-sheet .page-title { justify-content:center; margin:0 0 18px }

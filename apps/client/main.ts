@@ -1,6 +1,7 @@
 import { call, embedded, failure, onPush } from "./bridge.js";
 import { esc, icon, type Model } from "./kit.js";
 import { act as socialAct, addFriend, panel, refresh, shareLobby, start } from "./social.js";
+import { loadPerson } from "./profile.js";
 import { loadStats } from "./stats.js";
 import { directory, gameTitle, lobbyList, type Route, railList, rail, statusbar, storeGrid, topActions, ui, updatingScreen, view } from "./views.js";
 
@@ -138,11 +139,18 @@ function render() {
 	}
 }
 
+// Starting a lobby opens the organizer screen by itself once the room is up: no second click.
+let openOwnerOnReady = false;
+
 function applyModel(next: Model) {
 	const previous = model?.account.id;
 	model = next;
 	if (next.notice) toast(next.notice);
 	render();
+	if (openOwnerOnReady && next.runtime.running && next.runtime.localReady) {
+		openOwnerOnReady = false;
+		void broker("link", { role: "local_owner", open: true });
+	}
 	if (previous !== next.account.id) {
 		void refresh();
 		if (route.tab === "profile") void loadStats(next.account.id, render);
@@ -172,7 +180,11 @@ function navigate(next: Route, remember = true) {
 		void call("streams").catch((error) => toast(failure(error), "error"));
 	}
 	if (route.tab === "community" && route.sub !== "streams" && model?.account.id) void refresh();
-	if (route.tab === "profile" && model?.account.id) void loadStats(model.account.id, render);
+	if (route.tab === "profile" && model?.account.id) {
+		void loadStats(model.account.id, render);
+		// A friend's profile is loaded each time it is opened: their look and games may have changed.
+		if (route.sub.startsWith("user:") && route.sub.slice(5) !== model.account.id) void loadPerson(route.sub.slice(5), render);
+	}
 	render();
 	regions.view.focus({ preventScroll: true });
 }
@@ -233,6 +245,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
 		const where = el.dataset.where === "local" ? "local" : "public";
+		openOwnerOnReady = true;
 		await broker("start", { value: where });
 		navigate({ tab: "lobby", sub: "mine" });
 	},
@@ -242,6 +255,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 			return false;
 		});
 		if (!signedIn) return;
+		openOwnerOnReady = true;
 		await broker("start", { value: "public" });
 		navigate({ tab: "lobby", sub: "mine" });
 	},
