@@ -169,7 +169,7 @@ export function gamePage(g: Game, session: Session, back = "#catalog") {
 		else if (!bundled(g)) action = "<p>Покупка пока недоступна.</p>";
 	}
 	if (!action && bundled(g)) {
-		action = `<p>Чтобы провести игру, скачайте Showbase Host: ${html(g.title)} уже внутри. Игроки входят по одной ссылке в браузере.</p>` + hostDownload("button primary");
+		action = `<p>Чтобы провести игру, скачайте Showbase Host — «${html(g.title)}» уже внутри. Игроки входят по одной ссылке в браузере.</p>` + hostDownload("button primary");
 	}
 	return `<a class="crumb" href="${html(back)}">${icon("back")} ${back === "/" ? "На главную" : back === "#library" ? "В библиотеку" : "В каталог"}</a>
 		<section class="game-spread" data-tone="${tone(g)}"><div class="game-banner"><img width="480" height="360" src="${sticker(g)}" alt=""></div>
