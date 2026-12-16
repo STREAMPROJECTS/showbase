@@ -56,6 +56,8 @@ export const quizFiles: readonly (readonly [
 	["/quiz/", `${sigameClient}/index.html`, html],
 	...clientFiles(),
 	["/quiz/LICENSE.txt", "games/sigame/web/LICENSE", "text/plain; charset=utf-8"],
+	// The game engine's own license (MIT): the engine runs on the organizer's computer.
+	["/quiz/ENGINE-LICENSE.txt", "games/sigame/engine/LICENSE", "text/plain; charset=utf-8"],
 	["/quiz/host.html", "games/quiz/public/host.html", html],
 	["/quiz/quiz.css", "games/quiz/public/quiz.css", "text/css"],
 	["/quiz/mark.svg", "games/quiz/public/mark.svg", "image/svg+xml"],

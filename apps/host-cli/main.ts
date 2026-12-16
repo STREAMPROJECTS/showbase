@@ -100,7 +100,9 @@ function invites(only?: string) {
 		"admin",
 		"overlay",
 	] as const) {
-		if ((!only || only === role) && !(fieldPilot && (role === "owner" || role === "overlay"))) {
+		// A game with pages of its own gets links only for the roles it has a page for.
+		const hasPage = role === "player" || !Object.keys(pages).length || Boolean(pages[role]);
+		if (hasPage && (!only || only === role) && !(fieldPilot && (role === "owner" || role === "overlay"))) {
 			const base = role === "player" ? player : screen(origin, role);
 			links[role] =
 				allowGuestCodes && (role === "player" || role === "spectator")

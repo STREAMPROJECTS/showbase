@@ -237,6 +237,9 @@ let host,
 	relayRetry,
 	organizer = { name: "", avatar: "" },
 	crashes = [];
+// Between a crash of the room process and its relaunch on the same data the lobby is still running: the client
+// must not take it for a closed lobby, which would revoke the internet registration the relaunch reuses.
+let recovering = false;
 let queue = Promise.resolve();
 const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
 function presenceKey() {
@@ -270,14 +273,15 @@ function readState() {
 	return {
 		installed: installed(),
 		hasRoomPassword,
-		publicPilot: host ? publicRoom : fieldPilot || (!game.externalPackage && config.publicPilot === true),
+		publicPilot: host || recovering ? publicRoom : fieldPilot || (!game.externalPackage && config.publicPilot === true),
 		closedFieldPilot: fieldPilot,
 		pairingId,
 		presenceDevice: key ? createHash("sha256").update(key).digest("hex") : "",
 		platformReady,
 		participants,
-		running: Boolean(host),
-		room: host ? active : null,
+		running: Boolean(host) || recovering,
+		recovering,
+		room: host || recovering ? active : null,
 		online,
 		localReady,
 		code: links ? new URL(links.player).searchParams.get("room") : null,
@@ -437,6 +441,7 @@ async function stop() {
 	const h = host,
 		r = relay;
 	host = relay = undefined;
+	recovering = false;
 	online = localReady = false;
 	links = active = undefined;
 	pairingId = "";
@@ -508,11 +513,18 @@ function relaunch(id, dir) {
 	clearInterval(heartbeat);
 	heartbeat = undefined;
 	online = false;
+	recovering = true;
 	unpublish();
 	notify();
 	return new Promise((ok) => setTimeout(ok, 500))
 		.then(() => (active === id && !host && !shutting ? launch(id, dir) : undefined))
-		.catch(() => (active === id ? stop() : undefined));
+		.catch(() => (active === id ? stop() : undefined))
+		.finally(() => {
+			if (recovering) {
+				recovering = false;
+				notify();
+			}
+		});
 }
 async function launch(id, dir) {
 	const env = envFor(dir);
@@ -735,6 +747,7 @@ async function action(m) {
 			const fresh = wait(host, "invites_ready", 4000);
 			host.stdin.write(`invite ${m.role}\n`);
 			await fresh;
+			if (!links[m.role]) throw Error("У этой игры нет такой ссылки");
 			emit({ type: "link", open: m.open === true, url: links[m.role] });
 			break;
 		}

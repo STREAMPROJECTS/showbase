@@ -49,6 +49,10 @@ function emptyCard(iconName: string, title: string, text: string, action = "") {
 
 // ---------- Top bar, rail and status bar ----------
 
+function liveLabel(r: Model["runtime"]) {
+	return r.recovering ? "Лобби восстанавливается" : r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт";
+}
+
 export function topActions(m: Model) {
 	const r = m.runtime;
 	// No dot for the normal state: the bar speaks only when a lobby runs or the Host has a problem.
@@ -57,7 +61,7 @@ export function topActions(m: Model) {
 		: !m.acknowledged
 			? `<span class="host-pill">${icon("circle-notch", "spin")}Запуск…</span>`
 			: r.running
-				? `<button class="host-pill live" type="button" data-act="go" data-tab="lobby" title="${r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт"}">${icon("broadcast")}${r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт"}</button>`
+				? `<button class="host-pill live" type="button" data-act="go" data-tab="lobby" title="${liveLabel(r)}">${icon("broadcast")}${liveLabel(r)}</button>`
 				: "";
 	const count = pendingCount();
 	const account = m.account.id

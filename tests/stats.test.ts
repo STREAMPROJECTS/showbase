@@ -569,8 +569,13 @@ test("Twitch sign-in from a game page returns to that page and only that page", 
 	const routeOf = (returnTo: string) =>
 		flow.read(flow.begin(new URLSearchParams({ returnTo })).cookie).route;
 	expect(routeOf("/lotomal/?room=ABCD1234")).toBe("/lotomal/?room=ABCD1234");
+	// «Своя игра»: the invitation used to be lost and the player landed on the home page.
+	expect(routeOf("/quiz/?room=ABCD1234")).toBe("/quiz/?room=ABCD1234");
 	expect(routeOf("#profile")).toBe("#profile");
 	for (const unsafe of [
+		"/quiz/?room=ABCD1234&role=owner",
+		"/quiz/host.html?room=ABCD1234",
+		"/quizz/?room=ABCD1234",
 		"/lotomal/?room=abcd1234",
 		"/lotomal/?room=ABCD1234&role=owner",
 		"/lotomal/?room=ABCD1234#x",

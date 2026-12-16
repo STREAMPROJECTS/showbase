@@ -92,6 +92,7 @@ namespace Showbase
         {
             if (shell == null)
                 return;
+            FollowAutostart();
             try
             {
                 bool developer = Environment.GetEnvironmentVariable("SHOWBASE_CLIENT_DEVTOOLS") == "1" && !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOWBASE_PROFILE"));
@@ -482,6 +483,8 @@ namespace Showbase
                         if (where == "public" && accountId.Length == 0)
                             throw new ShellRefusal("Войдите через Twitch, чтобы игроки могли зайти по ссылке.");
                         deviceAttempt = "";
+                        deviceFailures = 0;
+                        deviceRetryAt = DateTime.MinValue;
                         command["value"] = where;
                         // The game shows the organizer under the name and picture of the signed-in Twitch account.
                         if (accountId.Length != 0 && displayName.Length != 0)
@@ -653,6 +656,10 @@ namespace Showbase
         // and released when it stops; registrations left by a lobby that ended without that are released
         // when the account reaches its limit.
         string deviceAttempt = "", deviceCode = "", devicePairing = "";
+        // A registration that failed is tried again by itself, later each time (5 s up to a minute), while the
+        // lobby runs: a network error or a full device list (freed on the site) no longer leaves it offline.
+        DateTime deviceRetryAt = DateTime.MinValue;
+        int deviceFailures;
 
         async Task<bool> RegisterDevice(string code, string pairing, bool revoke)
         {
@@ -723,7 +730,7 @@ namespace Showbase
                 return;
             }
             if (!running || Flag("online") || accountId.Length == 0 || !Regex.IsMatch(code, @"\A[A-F0-9]{8}\z") ||
-                !Regex.IsMatch(pairing, @"\A[a-f0-9]{64}\z") || deviceAttempt == code)
+                !Regex.IsMatch(pairing, @"\A[a-f0-9]{64}\z") || deviceAttempt == code || DateTime.UtcNow < deviceRetryAt)
                 return;
             deviceAttempt = code;
             try
@@ -732,13 +739,22 @@ namespace Showbase
                 {
                     deviceCode = code;
                     devicePairing = pairing;
+                    deviceFailures = 0;
+                    deviceRetryAt = DateTime.MinValue;
                     return;
                 }
-                notice = "Достигнут лимит устройств. Отзовите ненужные устройства в профиле на сайте.";
+                if (deviceFailures == 0)
+                    notice = "Достигнут лимит устройств. Отзовите ненужные устройства в профиле на сайте — лобби подключится само.";
             }
             catch
             {
-                notice = "Лобби не удалось открыть для интернета. Проверьте вход в аккаунт и соединение.";
+                if (deviceFailures == 0)
+                    notice = "Лобби пока не открылось для интернета. Пробуем снова; проверьте вход в аккаунт и соединение.";
+            }
+            if (deviceAttempt == code)
+            {
+                deviceAttempt = "";
+                deviceRetryAt = DateTime.UtcNow.AddSeconds(Math.Min(60, 5 << Math.Min(deviceFailures++, 4)));
             }
             Render();
         }
@@ -777,10 +793,16 @@ namespace Showbase
             }
             if (players.Count == 0)
                 return;
+            // A slow site (the request times out after 8 s) or a dropped connection is retried for about ten
+            // minutes, batch by batch; one failed batch no longer drops the rest of the round. The site counts a
+            // round once, so a repeat after a lost answer adds nothing. Only sign-out or closing stops it.
+            int epoch = originGeneration, unsent = 0;
+            int[] waits = { 2, 4, 8, 30, 60, 120, 300 };
             for (int i = 0; i < players.Count; i += 80)
             {
                 var batch = players.GetRange(i, Math.Min(80, players.Count - i));
-                for (int attempt = 0; attempt < 3; attempt++)
+                bool sent = false;
+                for (int attempt = 0; !sent; attempt++)
                 {
                     try
                     {
@@ -791,19 +813,35 @@ namespace Showbase
                             { "seconds", seconds }, { "players", batch }
                         }))
                         {
+                            // A refusal (4xx other than 429) will not change on a repeat: the batch is settled.
                             if (response.IsSuccessStatusCode || (int)response.StatusCode < 500 && response.StatusCode != (HttpStatusCode)429)
-                                break;
+                                sent = true;
                         }
                     }
                     catch (OperationCanceledException)
                     {
-                        return;
+                        if (closing || epoch != originGeneration)
+                            return;
                     }
                     catch
                     {
                     }
-                    await Task.Delay(2000 * (attempt + 1));
+                    if (sent)
+                        break;
+                    if (attempt >= waits.Length)
+                    {
+                        unsent += batch.Count;
+                        break;
+                    }
+                    await Task.Delay(waits[attempt] * 1000);
+                    if (closing || epoch != originGeneration)
+                        return;
                 }
+            }
+            if (unsent > 0 && !closing)
+            {
+                notice = "Результаты раунда не дошли до сайта (игроков: " + unsent + "), в профилях они не засчитаны. Проверьте соединение.";
+                Render();
             }
         }
 
@@ -989,6 +1027,35 @@ namespace Showbase
             }
         }
 
+        // An update installs a new version folder beside the old one. Autostart chosen in an older version
+        // still names that version's program: it now names this one, or Windows would start the old version.
+        void FollowAutostart()
+        {
+            if (!AutostartAvailable)
+                return;
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (key == null)
+                        return;
+                    string current = Application.ExecutablePath;
+                    string named = ((key.GetValue("ShowbaseHost", "") as string) ?? "").Trim().Trim('"');
+                    if (named.Length == 0 || String.Equals(named, current, StringComparison.OrdinalIgnoreCase))
+                        return;
+                    string folder = Path.GetDirectoryName(Path.GetDirectoryName(current));
+                    string namedFolder = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(named)));
+                    if (String.Equals(folder, namedFolder, StringComparison.OrdinalIgnoreCase) &&
+                        String.Equals(Path.GetFileName(named), Path.GetFileName(current), StringComparison.OrdinalIgnoreCase))
+                        key.SetValue("ShowbaseHost", "\"" + current + "\"", RegistryValueKind.String);
+                }
+            }
+            catch
+            {
+                // Autostart stays as it was; the settings page shows it off for this version.
+            }
+        }
+
         void SetAutostart(bool enabled)
         {
             if (!AutostartAvailable)
@@ -1114,6 +1181,16 @@ namespace Showbase
             return Uri.TryCreate(uri, UriKind.Absolute, out target) && target.GetLeftPart(UriPartial.Authority) == origin;
         }
 
+        // A player page signs in through Twitch in this window: the site's /api/twitch/start sends it to Twitch's
+        // sign-in pages and Twitch sends it back to the site. Those pages stay here; any other address opens in
+        // the system browser, as before.
+        static bool TwitchSignIn(string uri)
+        {
+            Uri target;
+            return Uri.TryCreate(uri, UriKind.Absolute, out target) && target.Scheme == "https" && target.IsDefaultPort &&
+                target.UserInfo.Length == 0 && (target.Host == "id.twitch.tv" || target.Host == "www.twitch.tv" || target.Host == "passport.twitch.tv");
+        }
+
         void OpenOutside(string uri)
         {
             try
@@ -1147,14 +1224,15 @@ namespace Showbase
                 settings.IsGeneralAutofillEnabled = false;
                 core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
                 {
-                    if (SameOrigin(e.Uri))
+                    if (SameOrigin(e.Uri) || TwitchSignIn(e.Uri))
                         return;
                     e.Cancel = true;
                     OpenOutside(e.Uri);
                 };
                 core.FrameNavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs e)
                 {
-                    if (!SameOrigin(e.Uri))
+                    // Twitch's sign-in page brings its own frames (the check that a person signs in).
+                    if (!SameOrigin(e.Uri) && !TwitchSignIn(core.Source))
                         e.Cancel = true;
                 };
                 core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e)

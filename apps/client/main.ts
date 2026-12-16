@@ -1,6 +1,6 @@
 import { call, embedded, failure, onPush } from "./bridge.js";
 import { esc, icon, type Model } from "./kit.js";
-import { act as socialAct, addFriend, panel, refresh, shareLobby, start } from "./social.js";
+import { act as socialAct, addFriend, panel, refresh, shareLobby, social, start } from "./social.js";
 import { loadPerson } from "./profile.js";
 import { loadStats } from "./stats.js";
 import { directory, gameTitle, lobbyList, type Route, railList, rail, statusbar, storeGrid, topActions, ui, updatingScreen, view } from "./views.js";
@@ -360,6 +360,7 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("input", (event) => {
 	const input = event.target as HTMLInputElement;
+	if (input.dataset.draft === "friend") social.draft = input.value;
 	const key = input.dataset.model as "librarySearch" | "storeSearch" | "lobbySearch" | "joinCode" | undefined;
 	if (!key || !model) return;
 	ui[key] = input.value;
@@ -471,7 +472,10 @@ document.addEventListener("submit", async (event) => {
 	const field = form.elements.namedItem("code") as HTMLInputElement | null;
 	const value = field?.value ?? "";
 	if (kind === "add-friend") {
-		if (await addFriend(value) && field) field.value = "";
+		if (await addFriend(value)) {
+			social.draft = "";
+			if (field) field.value = "";
+		}
 	}
 	if (kind === "join") {
 		const code = value.toUpperCase().replace(/[^0-9A-F]/g, "");

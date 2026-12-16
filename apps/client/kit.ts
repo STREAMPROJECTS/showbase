@@ -20,6 +20,8 @@ export interface Participant {
 export interface Runtime {
 	installed?: boolean;
 	running?: boolean;
+	/** The room process crashed and is starting again on the same data: the lobby stays open. */
+	recovering?: boolean;
 	online?: boolean;
 	localReady?: boolean;
 	publicPilot?: boolean;

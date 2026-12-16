@@ -2,7 +2,8 @@ import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 
-const groups = new Map([
+/** Every API route the site answers on Vercel: its shared quota group, or the reason it has none. */
+export const quotaGroups = new Map([
 	["GET /api/twitch/start", "auth"],
 	["GET /api/twitch/callback", "auth"],
 	["POST /api/twitch/approve", "auth"],
@@ -12,6 +13,7 @@ const groups = new Map([
 	["GET /api/devices", "device"],
 	["POST /api/devices", "device"],
 	["GET /api/session", "read"],
+	["GET /api/catalog", "read"],
 	["GET /api/lobbies", "read"],
 	["POST /api/library", "account"],
 	["POST /api/profile", "account"],
@@ -21,6 +23,9 @@ const groups = new Map([
 	["POST /api/friends", "account"],
 	["POST /api/squads", "account"],
 	["GET /api/profile-stats", "read"],
+	// Uploading a picture and opening another person's profile: on Vercel only this shared quota limits them.
+	["POST /api/avatar", "account"],
+	["POST /api/profile-view", "read"],
 	["POST /api/play-ticket", "read"],
 	// Sent by the organizer's client like its Host heartbeat.
 	["POST /api/results", "presence"],
@@ -31,6 +36,17 @@ const groups = new Map([
 	["GET /api/streamer", "streams"],
 ]);
 
+export const unmetered = new Map([
+	// A picture by a versioned address: the CDN keeps it for a year, so the function sees one request per
+	// picture, and an organizer's room of 1000 players must not use up the visitor's «read» budget.
+	["GET /api/avatar", "CDN cache and a per-instance limit"],
+	["GET /api/twitch/config", "answers a constant, no database"],
+	["POST /api/login", "answers 410, no database"],
+	["POST /api/register", "answers 410, no database"],
+	["POST /api/confirm", "answers 410, no database"],
+	["POST /api/twitch/revoke", "Twitch's signed notification, the signature is checked first"],
+]);
+
 // Called at the Vercel function boundary. Never forward a visitor's IP to Postgres.
 export async function publicQuota(
 	req: IncomingMessage,
@@ -39,7 +55,7 @@ export async function publicQuota(
 	secret: string | undefined,
 	send: typeof fetch = fetch,
 ): Promise<200 | 429 | 503> {
-	const group = groups.get(`${req.method} ${req.url?.split("?")[0]}`);
+	const group = quotaGroups.get(`${req.method} ${req.url?.split("?")[0]}`);
 	// An anonymous session lookup returns an empty local account without contacting Supabase.
 	if (
 		!group ||

@@ -50,6 +50,8 @@ export const social = {
 	message: "",
 	busy: false,
 	account: "",
+	/** The friend code being typed: the panel redraws every few seconds while a lobby runs. */
+	draft: "",
 };
 let shell: Shell;
 let timer = 0;
@@ -159,8 +161,12 @@ export async function refresh() {
 export function start(context: Shell) {
 	shell = context;
 	window.clearInterval(timer);
+	// Every 20 s with the friends panel open, every minute with it closed: the tray badge still updates.
+	let ticks = 0;
 	timer = window.setInterval(() => {
-		if (document.visibilityState === "visible" && shell.model()?.account.id) void refresh();
+		ticks++;
+		const open = document.documentElement.querySelector('[data-panel="open"]') !== null;
+		if (document.visibilityState === "visible" && shell.model()?.account.id && (open || ticks % 3 === 0)) void refresh();
 	}, 20000);
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "visible" && shell.model()?.account.id) void refresh();
@@ -375,7 +381,7 @@ function squadCard(compact: boolean) {
 function addForm(id: string) {
 	return `<form class="add-friend" data-form="add-friend">
 		<label for="${id}">Добавить друга по коду</label>
-		<div class="add-row"><input id="${id}" name="code" maxlength="9" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX" data-key="${id}"><button class="pill small lime" type="submit"${social.busy ? " disabled" : ""}>${icon("plus")}<span class="add-label">Добавить</span></button></div>
+		<div class="add-row"><input id="${id}" name="code" maxlength="9" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX" data-key="${id}" data-draft="friend" value="${esc(social.draft)}"><button class="pill small lime" type="submit" aria-label="Добавить друга"${social.busy ? " disabled" : ""}>${icon("plus")}<span class="add-label">Добавить</span></button></div>
 	</form>`;
 }
 

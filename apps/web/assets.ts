@@ -95,6 +95,7 @@ export const assets = new Map<string, readonly [string, string]>([
 	["/quiz/", [`${sigameClient}/index.html`, "text/html; charset=utf-8"]],
 	...sigameFiles,
 	["/quiz/LICENSE.txt", ["games/sigame/web/LICENSE", "text/plain; charset=utf-8"]],
+	["/quiz/ENGINE-LICENSE.txt", ["games/sigame/engine/LICENSE", "text/plain; charset=utf-8"]],
 	quizSource("/quiz/host.html", "host.html", "text/html; charset=utf-8"),
 	quizSource("/quiz/quiz.css", "quiz.css", "text/css"),
 	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),

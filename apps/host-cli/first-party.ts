@@ -75,7 +75,9 @@ export async function loadGame(id = "showbase.test-game"): Promise<LoadedGame> {
 		return {
 			module: shell(app.manifest),
 			openApp: app.openLotomal,
-			pages: { player: "/lotomal/", owner: "/lotomal/", admin: "/lotomal/admin.html", overlay: "/lotomal/overlay.html", spectator: "/lotomal/" },
+			// No spectator page: Lotomal's audience watches the organizer's stream (ADR 0027); everyone in the room
+			// plays with a card.
+			pages: { player: "/lotomal/", owner: "/lotomal/", admin: "/lotomal/admin.html", overlay: "/lotomal/overlay.html" },
 			store: "lotomal.sqlite",
 		};
 	}

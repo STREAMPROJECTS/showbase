@@ -13,6 +13,9 @@ interface ShowbaseStatus {
 
 const session = openSession();
 const address = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/g;
+const missingPicture = `data:image/svg+xml,${encodeURIComponent(
+	'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1d1d22"/><text x="320" y="190" fill="#f3f3f5" font-family="sans-serif" font-size="28" text-anchor="middle">Картинка не загрузилась</text></svg>',
+)}`;
 const messageListeners: Listener<EngineMessage>[] = [];
 const personListeners: Listener<PersonInfo[]>[] = [];
 const statusListeners: Listener<ShowbaseStatus>[] = [];
@@ -101,7 +104,9 @@ async function loadable(message: EngineMessage, mime: Record<string, string>) {
 		try {
 			url = await session.media(id, mime[id] ?? "application/octet-stream");
 		} catch {
-			// The file did not arrive: the client shows an empty frame instead of a broken address.
+			// The file did not arrive even after the connection came back: a picture says so in words
+			// instead of an empty frame; sound and video are skipped.
+			if ((mime[id] ?? "").startsWith("image/")) url = missingPicture;
 		}
 		text = text.split(`https://sbm.invalid/${id}`).join(url);
 	}

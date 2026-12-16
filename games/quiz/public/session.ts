@@ -104,7 +104,7 @@ const accountReady = (async () => {
 	}
 })();
 
-// ---- sending: the relay closes a browser that sends more than 20 frames a second ----
+// ---- sending: the Host and the relay close a browser that sends more than 20 frames in a second ----
 let ws: WebSocket | undefined;
 let rtc: DirectChannel | undefined;
 let fallback = false;
@@ -113,8 +113,13 @@ let stopped = false;
 let attempt = 0;
 let probe: { id: string; at: number } | undefined;
 let clockOffset = 0;
+// Game commands go before file requests, and both share one budget on every path: at most 6 at once and
+// 12 a second, so no second ever carries more than 18 frames. A big picture used to send a file request
+// every few milliseconds over the direct channel, and the Host cut the player off (RATE_LIMITED).
 const queue: string[] = [];
-let tokens = 12;
+const mediaQueue: string[] = [];
+const burst = 6;
+let tokens = burst;
 let refill: ReturnType<typeof setInterval> | undefined;
 const pending = new Map<string, (ack: Ack) => void>();
 const assembling = new Map<string, string[]>();
@@ -127,27 +132,29 @@ const mediaWaiters = new Map<
 >();
 
 function flush() {
-	while (queue.length && rtc?.open()) rtc.send(queue.shift() as string);
-	if (rtc && rtc.path !== "relay") return;
-	while (queue.length && tokens >= 1 && ws?.readyState === WebSocket.OPEN) {
+	const direct = rtc?.open() === true;
+	const socket = !direct && (!rtc || rtc.path === "relay") && ws?.readyState === WebSocket.OPEN;
+	while ((queue.length || mediaQueue.length) && tokens >= 1 && (direct || socket)) {
 		tokens--;
-		ws.send(queue.shift() as string);
+		const frame = (queue.length ? queue.shift() : mediaQueue.shift()) as string;
+		if (direct) rtc?.send(frame);
+		else ws?.send(frame);
 	}
-	if (!refill && (queue.length || tokens < 12))
+	if (!refill && (queue.length || mediaQueue.length || tokens < burst))
 		refill = setInterval(() => {
-			tokens = Math.min(12, tokens + 1.2);
+			tokens = Math.min(burst, tokens + 1.2);
 			flush();
-			if (!queue.length && tokens >= 12) {
+			if (!queue.length && !mediaQueue.length && tokens >= burst) {
 				clearInterval(refill);
 				refill = undefined;
 			}
 		}, 100);
 }
-function post(text: string) {
-	queue.push(text);
+function post(text: string, media = false) {
+	(media ? mediaQueue : queue).push(text);
 	flush();
 }
-function command(payload: Record<string, unknown>) {
+function command(payload: Record<string, unknown>, media = false) {
 	post(
 		JSON.stringify({
 			v: 1,
@@ -158,11 +165,18 @@ function command(payload: Record<string, unknown>) {
 			payload,
 			expectedRevision: 0,
 		}),
+		media,
 	);
 }
 
 // ---- receiving ----
 function onApp(frame: AppFrame) {
+	if (frame.seatTaken) {
+		stopped = true;
+		sessionStorage.removeItem(key);
+		location.reload();
+		return;
+	}
 	if (typeof frame.now === "number") clockOffset = frame.now - Date.now();
 	if (typeof frame.ack === "string") {
 		const done = pending.get(frame.ack);
@@ -567,6 +581,7 @@ function connect() {
 		online = false;
 		probe = undefined;
 		queue.length = 0;
+		mediaQueue.length = 0;
 		for (const done of pending.values()) done({ ok: false, code: "OFFLINE" });
 		pending.clear();
 		for (const waiter of mediaWaiters.values()) waiter.reject(Error("offline"));
@@ -605,16 +620,52 @@ function chunk(id: string, offset: number) {
 				reject(e);
 			},
 		});
-		command({ op: "media", id, offset });
+		command({ op: "media", id, offset }, true);
 	});
+}
+// A dropped connection pauses a download; it goes on from the same place once the page is back.
+function backOnline(within: number) {
+	return new Promise<boolean>((resolve) => {
+		const until = Date.now() + within;
+		const check = () => {
+			if (online) return resolve(true);
+			if (stopped || Date.now() > until) return resolve(false);
+			setTimeout(check, 250);
+		};
+		check();
+	});
+}
+// At most two file parts in flight across all downloads: one answer is about 87 KB on the wire, and the Host
+// closes a channel whose send buffer passes 256 KB on a slow uplink.
+let partsInFlight = 0;
+const partWaiters: (() => void)[] = [];
+async function part(id: string, offset: number) {
+	while (partsInFlight >= 2) await new Promise<void>((go) => partWaiters.push(go));
+	partsInFlight++;
+	try {
+		return await chunk(id, offset);
+	} finally {
+		partsInFlight--;
+		partWaiters.shift()?.();
+	}
 }
 async function download(id: string, mime: string) {
 	const pieces: Uint8Array[] = [];
 	let offset = 0;
 	let total = Number.POSITIVE_INFINITY;
 	let type = mime;
+	let retries = 0;
 	while (offset < total) {
-		const m = await chunk(id, offset);
+		let m: NonNullable<AppFrame["media"]>;
+		try {
+			if (!online && !(await backOnline(60000))) throw Error("offline");
+			m = await part(id, offset);
+		} catch (error) {
+			if (++retries > 5 || stopped) throw error;
+			if (!(await backOnline(60000))) throw error;
+			continue;
+		}
+		retries = 0;
 		if (m.error || typeof m.data !== "string" || typeof m.total !== "number")
 			throw Error(m.error ?? "media");
 		const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
@@ -658,7 +709,8 @@ export interface Session {
 	local: boolean;
 	onFrame(listener: (frame: AppFrame) => void): void;
 	onStatus(listener: (status: Status) => void): void;
-	send(op: string, data?: Record<string, unknown>): Promise<Ack>;
+	/** `wait`: how long to wait for the Host's answer (15 s; starting a game waits for the engine's table). */
+	send(op: string, data?: Record<string, unknown>, wait?: number): Promise<Ack>;
 	media(id: string, mime: string): Promise<string>;
 	now(): number;
 }
@@ -689,14 +741,14 @@ export function openSession(): Session {
 			statusListeners.push(listener);
 			listener(lastStatus);
 		},
-		send(op, data = {}) {
+		send(op, data = {}, wait = 15000) {
 			if (!online) return Promise.resolve({ ok: false, code: "OFFLINE" });
 			const cid = crypto.randomUUID();
 			return new Promise<Ack>((resolve) => {
 				const timer = setTimeout(() => {
 					pending.delete(cid);
 					resolve({ ok: false, code: "TIMEOUT" });
-				}, 15000);
+				}, wait);
 				pending.set(cid, (ack) => {
 					clearTimeout(timer);
 					resolve(ack);

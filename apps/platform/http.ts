@@ -103,9 +103,9 @@ export function createPlatform(options: Options) {
 		store instanceof SupabasePlatform ? store : undefined,
 	);
 	const attempts = new Map<string, { count: number; until: number }>();
-	function limit(ip: string, max = 20) {
-		// The Vercel entry has already enforced the shared, per-client SQL quota.
-		if (process.env.VERCEL === "1") return;
+	function limit(ip: string, max = 20, always = false) {
+		// The Vercel entry has already enforced the shared, per-client SQL quota; a route outside it keeps this one.
+		if (process.env.VERCEL === "1" && !always) return;
 		const now = Date.now(),
 			prior = attempts.get(ip);
 		if (prior && prior.until > now) {
@@ -198,7 +198,9 @@ export function createPlatform(options: Options) {
 				let result: unknown;
 				// Uploaded avatars are public pictures: friends and game rooms show them by the account id.
 				if (req.method === "GET" && path === "/api/avatar") {
-					limit(`avatar:${peer}`, 600);
+					// On Vercel the socket is the platform's own proxy; the visitor is in its forwarded header.
+					const visitor = process.env.VERCEL === "1" ? String(req.headers["x-vercel-forwarded-for"] ?? "unknown") : peer;
+					limit(`avatar:${visitor}`, 600, true);
 					const user = z.uuid().safeParse(new URL(req.url ?? "", endpoint.origin).searchParams.get("u"));
 					const image = user.success ? await store.avatar(user.data) : null;
 					if (!image) throw new PlatformError(404, "Картинки нет.");
@@ -207,8 +209,9 @@ export function createPlatform(options: Options) {
 						.writeHead(200, {
 							"Content-Type": image.type,
 							"Content-Length": image.bytes.length,
-							// Every upload gets a new ?v= address, so one address never changes.
+							// Every upload gets a new ?v= address, so one address never changes; the CDN keeps it too.
 							"Cache-Control": "public, max-age=31536000, immutable",
+							"CDN-Cache-Control": "public, max-age=31536000, immutable",
 							"Content-Security-Policy": "default-src 'none'; sandbox",
 							"Cross-Origin-Resource-Policy": "cross-origin",
 						})

@@ -89,3 +89,19 @@ describe("production quota admission", () => {
 		).toBe(503);
 	});
 });
+
+describe("quota registry", () => {
+	it("names a shared quota group, or the reason for none, for every API route", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { quotaGroups, unmetered } = await import("../apps/platform/quota.js");
+		const source = ["apps/platform/http.ts", "apps/platform/twitch-routes.ts"].map((f) => readFileSync(f, "utf8")).join("\n");
+		const routes = new Set([...source.matchAll(/"(\/api\/[a-z][a-z/-]*[a-z])"/g)].map((m) => m[1] as string));
+		const known = new Set([...quotaGroups.keys(), ...unmetered.keys()].map((k) => k.split(" ")[1]));
+		const missing = [...routes].filter((r) => !known.has(r));
+		expect(missing).toEqual([]);
+		for (const key of quotaGroups.keys()) expect(unmetered.has(key), key).toBe(false);
+		// The two routes 0.5.7 left out (review of 2026-12-16).
+		expect(quotaGroups.get("POST /api/avatar")).toBe("account");
+		expect(quotaGroups.get("POST /api/profile-view")).toBe("read");
+	});
+});

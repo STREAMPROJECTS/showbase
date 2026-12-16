@@ -39,6 +39,8 @@ function originalRole(actor) {
 	if (actor.role === "owner") return "owner";
 	if (actor.role === "admin") return "operator";
 	if (actor.role === "overlay") return "overlay";
+	// Lotomal has no spectators in the room (ADR 0027): its audience watches the organizer's stream.
+	if (actor.role !== "player") return null;
 	return "player" + actor.id;
 }
 
@@ -269,6 +271,14 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 	function identify(peer, value) {
 		const id = seat(peer);
 		if (!id || peer.role === "operator" || !text(value.ticket, 36) || !ticketPattern.test(value.ticket)) return;
+		// A player's seat and card belong to the account that first named it: the site gives one account the
+		// same ticket in a room. Another account in the same tab (sign-out, sign-in) gets a seat of its own
+		// instead of the previous player's card and results; the first account coming back keeps its card.
+		const prior = accounts.get(peer.role);
+		if (prior && prior.ticket !== value.ticket && peer.role.startsWith("player")) {
+			deliver(peer, { seatTaken: true });
+			return;
+		}
 		const name = typeof value.name === "string" ? value.name.trim().slice(0, 40) : "";
 		const avatar = profilePicture(value.avatar, site);
 		accounts.set(peer.role, { ticket: value.ticket });
@@ -279,6 +289,10 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 	return {
 		manifest,
 		connect(key, actor, out, relay = true) {
+			if (!originalRole(actor)) {
+				for (const frame of parts({ v: 1, type: "app", refused: "NO_SPECTATORS" })) out(frame);
+				return;
+			}
 			const peer = {
 				role: originalRole(actor),
 				name: actor.name,

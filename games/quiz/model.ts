@@ -160,6 +160,8 @@ export interface StorageView {
 
 /** One frame of the room app. */
 export interface AppFrame {
+	/** This seat belongs to another Showbase account: the page starts a seat of its own. */
+	seatTaken?: boolean;
 	type: "app";
 	now?: number;
 	lobby?: LobbyView;

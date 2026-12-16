@@ -71,23 +71,26 @@
 		}
 	})();
 
-	// The relay closes a browser that sends more than 20 frames a second; stay well below it.
+	// The Host and the relay close a browser that sends more than 20 frames in a second. Every path shares one
+	// budget: at most 6 at once and 12 a second, so a burst on page load or after a reconnect stays under it.
 	const queue = [];
-	let tokens = 12;
+	const burst = 6;
+	let tokens = burst;
 	let refill;
 	function flush() {
 		// A direct channel to the organizer's computer carries everything once it is open.
-		while (queue.length && rtc?.open()) rtc.send(queue.shift());
-		if (rtc && rtc.path !== "relay") return;
-		while (queue.length && tokens >= 1 && ws?.readyState === WebSocket.OPEN) {
+		const direct = rtc?.open() === true;
+		const socket = !direct && (!rtc || rtc.path === "relay") && ws?.readyState === WebSocket.OPEN;
+		while (queue.length && tokens >= 1 && (direct || socket)) {
 			tokens--;
-			ws.send(queue.shift());
+			if (direct) rtc.send(queue.shift());
+			else ws.send(queue.shift());
 		}
-		if (!refill && (queue.length || tokens < 12))
+		if (!refill && (queue.length || tokens < burst))
 			refill = setInterval(() => {
-				tokens = Math.min(12, tokens + 1.2);
+				tokens = Math.min(burst, tokens + 1.2);
 				flush();
-				if (!queue.length && tokens >= 12) {
+				if (!queue.length && tokens >= burst) {
 					clearInterval(refill);
 					refill = undefined;
 				}
@@ -119,6 +122,14 @@
 
 	// ---- messages from the Host ----
 	function onApp(body) {
+		// This seat belongs to another account (sign-out and sign-in in this tab): start a seat of our own.
+		if (body.refused) return fail(body.refused);
+		if (body.seatTaken) {
+			stopped = true;
+			sessionStorage.removeItem(key);
+			location.reload();
+			return;
+		}
 		if (body.hello) return lobbyChanged(body.hello.lobby, true);
 		if ("lobby" in body) return lobbyChanged(body.lobby, false);
 		if (typeof body.res === "string") {
@@ -167,9 +178,15 @@
 				if (probe && m.id === probe.id) probe = undefined;
 				return;
 			case "snapshot":
-				// A code typed on the site may belong to the organizer's quiz: its own pages take over.
+				// A code typed on the site may belong to the organizer's quiz: its own pages take over. They read the
+				// session from the same key of this tab, so the person keeps the one seat this page has just taken
+				// instead of leaving it held for 45 s and coming back as a viewer «Имя 2».
 				if (m.game === "quiz-board") {
 					stopped = true;
+					saved.joined = true;
+					delete saved.invite;
+					sessionStorage.removeItem(inviteKey);
+					save();
 					const target = new URL("/quiz/" + (page === "overlay" ? "overlay.html" : page === "admin" || role === "owner" ? "host.html" : ""), location.origin);
 					target.searchParams.set("room", room);
 					if (role !== "player") target.searchParams.set("role", role);
@@ -223,6 +240,7 @@
 		UNAUTHENTICATED: "Ссылка устарела. Попросите ведущего прислать новую.",
 		ROOM_NOT_FOUND: "Такого лобби нет. Проверьте ссылку.",
 		ROOM_FULL: "Лобби заполнено.",
+		NO_SPECTATORS: "В Лотомаль играют все, кто в комнате: смотрите игру на стриме ведущего или войдите по ссылке игрока.",
 		ROOM_LIMIT: "Лобби заполнено.",
 		REPLACED: "Игра открыта в другой вкладке.",
 		RATE_LIMITED: "Слишком много действий подряд. Подключаемся снова…",
@@ -462,6 +480,10 @@
 		if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) throw Error("Только Showbase Host");
 		const method = (options.method || "GET").toUpperCase();
 		if (method === "DELETE" && url.pathname === "/api/session") {
+			// Signing out ends this seat in the tab: the next account in it starts a seat of its own.
+			stopped = true;
+			sessionStorage.removeItem(key);
+			sessionStorage.removeItem(inviteKey);
 			if (!local)
 				await fetch("/api/logout", {
 					method: "POST",

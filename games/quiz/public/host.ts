@@ -160,9 +160,17 @@ function paintGame() {
 			class: "primary big",
 			disabled: !l.pack || l.engine === false || Boolean(l.busy),
 			text: "Начать игру",
-			onclick: async () => {
-				const ack = await act(session, "start");
+			onclick: async (event: Event) => {
+				// The Host answers once the engine's table is ready (up to 40 s on a slow computer).
+				const button = event.currentTarget as HTMLButtonElement;
+				button.disabled = true;
+				button.textContent = "Запускаем…";
+				const ack = await act(session, "start", undefined, 45000);
 				if (ack.ok) location.href = tableLink();
+				else {
+					button.disabled = false;
+					button.textContent = "Начать игру";
+				}
 			},
 		}),
 	]);

@@ -10,9 +10,9 @@ import { PlatformError } from "./contracts.js";
 export const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const port = z.number().int().min(1024).max(65535);
 const desktop = z.object({ state: nonce, challenge: nonce, port });
-// A site route, or exactly the player page of one room on this site.
+// A site route, or exactly the player page of one room on this site: Lotomal's or «Своя игра»'s.
 const siteRoute = /^#[a-z0-9./-]{1,80}$/i;
-export const gameRoute = /^\/lotomal\/\?room=[A-F0-9]{8}$/;
+export const gameRoute = /^\/(?:lotomal|quiz)\/\?room=[A-F0-9]{8}$/;
 const attempt = z.object({
 	exp: z.number(),
 	route: z

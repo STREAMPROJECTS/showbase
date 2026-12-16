@@ -216,8 +216,9 @@ export async function act(
 	session: Session,
 	op: string,
 	data?: Record<string, unknown>,
+	wait?: number,
 ) {
-	const ack = await session.send(op, data);
+	const ack = await session.send(op, data, wait);
 	if (!ack.ok) toast(ack.message ?? errorText(ack.code), "error");
 	return ack;
 }

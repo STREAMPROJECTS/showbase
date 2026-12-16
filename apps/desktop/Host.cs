@@ -1171,7 +1171,10 @@ namespace Showbase
                     Row(Button(moreLobbyActions ? "Свернуть" : "Ещё действия", 150, delegate { moreLobbyActions = !moreLobbyActions; Render(); }));
                     if (moreLobbyActions)
                     {
-                        Row(Link("Ссылка зрителю", "spectator", false, 160), Link("Ссылка оператору", "admin", false, 174),
+                        // Lotomal has no spectators in the room: its audience watches the stream.
+                        if (Value("gameId") != "lotomal")
+                            Row(Link("Ссылка зрителю", "spectator", false, 160));
+                        Row(Link("Ссылка оператору", "admin", false, 174),
                             Flag("publicPilot") ? Link("Открыть как игрок", "player", true, 174) : Link("Скопировать ссылку игрока", "player", false, 225));
                         Row(Link("Ссылка для OBS", "local_overlay", false, 170), Link("Открыть экран OBS", "local_overlay", true, 180));
                         if (Flag("publicPilot"))

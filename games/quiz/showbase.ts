@@ -77,7 +77,8 @@ export interface QuizApp {
 
 // The relay accepts host frames up to 16 KiB; larger bodies travel in parts.
 const frameBytes = 15000;
-const chunkBytes = 48 * 1024;
+// One file request returns 64 KiB (about six frames); the page asks for at most 12 a second.
+const chunkBytes = 64 * 1024;
 const record = (x: unknown): x is Record<string, unknown> =>
 	typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -123,10 +124,15 @@ const graceMs = 45_000;
 const sharedStorage = new Storage();
 
 class QuizError extends Error {
-	constructor(readonly code: string) {
-		super(code);
+	constructor(
+		readonly code: string,
+		readonly detail?: string,
+	) {
+		super(detail ?? code);
 	}
 }
+/** How long «Начать игру» waits for the engine's table before it says the start failed. */
+const startWaitMs = 40_000;
 
 type Seat = "Showman" | "Player" | "Viewer";
 interface Message {
@@ -170,6 +176,8 @@ interface Running {
 	/** Player names of this game → Showbase tickets, for the stats after the game. */
 	tickets: Map<string, string>;
 	reported: boolean;
+	/** Settles the start command: the engine's table is ready, or the engine refused or quit first. */
+	starting?: { resolve: () => void; reject: (error: Error) => void } | undefined;
 }
 
 /** A saved lobby of any version: 0.5 and earlier kept only `mode` and `oral`. */
@@ -211,7 +219,11 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	const tickets = new Map<string, string>();
 	const player = new URL(options.link("player"));
 	const join_ = { url: player.href, site: player.host, code: player.searchParams.get("room") ?? "" };
-	const showmanName = (options.host?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "Ведущий";
+	// The engine refuses a name that starts with «_», «@» or «*» (its own addresses): such a name used to start a
+	// game nobody could sit at. The organizer's Twitch name keeps its letters.
+	const showmanName =
+		(options.host?.name ?? "").replace(/\p{Cc}/gu, "").replace(/\s+/g, " ").trim().replace(/^[_@*]+/, "").trim().slice(0, 40) ||
+		"Ведущий";
 
 	// ---- the library ----
 	const demoXml = contentXml(demoPack, new Date("2026-12-10T00:00:00Z"));
@@ -426,7 +438,13 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			case "ready":
 				running.ready = true;
 				for (const member of members.values()) if (member.state === "waiting") joinGame(member);
+				running.starting?.resolve();
 				return broadcastLobby(true);
+			case "error":
+				// Before the table is ready an engine error means the game did not start; later ones concern one
+				// request and leave the game running.
+				if (!running.ready) running.starting?.reject(new QuizError("START_FAILED", `Игра не запустилась: ${event.message}`));
+				return;
 			case "joined":
 				return joined(event.peer, event.result);
 			case "receive": {
@@ -471,6 +489,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	function ended(reason: string) {
 		const running = game;
 		game = undefined;
+		running?.starting?.reject(new QuizError("START_FAILED", reason));
 		for (const member of members.values()) {
 			if (member.leave) clearTimeout(member.leave);
 			for (const peer of member.peers) {
@@ -484,7 +503,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			broadcastLobby(true);
 		}
 	}
-	function start() {
+	async function start() {
 		if (game) throw new QuizError("RUNNING");
 		const pack = packOf(lobby.packId) ?? packOf(demoId);
 		if (!pack) throw new QuizError("BAD_PACK");
@@ -506,6 +525,22 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				if (game === running) ended(reason ? `${reason}. Начните игру заново.` : "Игра закончилась.");
 			},
 		);
+		const ready = new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(
+				() => reject(new QuizError("START_FAILED", "Игра не запустилась: движок не ответил. Попробуйте ещё раз.")),
+				startWaitMs,
+			);
+			running.starting = {
+				resolve: () => {
+					clearTimeout(timer);
+					resolve();
+				},
+				reject: (error) => {
+					clearTimeout(timer);
+					reject(error);
+				},
+			};
+		});
 		game = running;
 		running.helper.send({
 			op: "start",
@@ -523,6 +558,18 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		});
 		save({ ...lobby, packId: pack.id, running: true, notice: undefined });
 		for (const peer of peers.values()) attach(peer);
+		// «Начать игру» succeeds only with the table ready. A refusal frees the engine and brings the organizer
+		// back to the pack with the reason; a second press starts afresh instead of «already running».
+		try {
+			await ready;
+		} catch (error) {
+			const reason = error instanceof QuizError && error.detail ? error.detail : "Игра не запустилась.";
+			if (game === running) ended(reason);
+			await running.helper.stop();
+			throw error;
+		} finally {
+			running.starting = undefined;
+		}
 	}
 	async function stop(reason = "Ведущий закончил игру.") {
 		const running = game;
@@ -586,10 +633,18 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	}
 
 	// ---- commands ----
+	// Answers belong to the person's session, not to one connection: a page that reconnects and sends the same
+	// command again (same cid) gets the first answer back instead of a second chat line or a second press.
+	const answers = new Map<string, Map<string, Record<string, unknown>>>();
+	// A repeat that arrives while the first is still running waits for the same answer.
+	const inFlight = new Map<string, Set<Peer>>();
+	function reply(peer: Peer, cid: string, body: Record<string, unknown>) {
+		for (const to of inFlight.get(`${peer.actor.id}/${cid}`) ?? [peer]) send(to, { type: "app", ack: cid, ...body });
+	}
 	function answer(peer: Peer, cid: string, result: Record<string, unknown>) {
 		peer.answers.set(cid, result);
 		if (peer.answers.size > 200) peer.answers.delete(peer.answers.keys().next().value as string);
-		send(peer, { type: "app", ack: cid, ...result });
+		reply(peer, cid, result);
 	}
 	function sendMedia(peer: Peer, id: unknown, offset: unknown) {
 		if (typeof id !== "string" || !mediaPattern.test(id)) return;
@@ -630,6 +685,13 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		if (typeof cid !== "string" || !/^[\w-]{1,64}$/.test(cid)) return;
 		const previous = peer.answers.get(cid);
 		if (previous) return send(peer, { type: "app", ack: cid, ...previous });
+		const flight = `${peer.actor.id}/${cid}`;
+		const waiting = inFlight.get(flight);
+		if (waiting) {
+			waiting.add(peer);
+			return;
+		}
+		inFlight.set(flight, new Set([peer]));
 		const owner = showmanPage(peer);
 		try {
 			switch (payload.op) {
@@ -665,7 +727,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					break;
 				}
 				case "start":
-					start();
+					await start();
 					break;
 				case "stop":
 					await stop();
@@ -716,9 +778,16 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			broadcastLobby(true);
 		} catch (error) {
 			const code = error instanceof QuizError ? error.code : error instanceof PackError || error instanceof StorageError ? "PACK" : "INTERNAL";
-			const message = error instanceof PackError || error instanceof StorageError ? error.message : undefined;
-			send(peer, { type: "app", ack: cid, ok: false, code, ...(message ? { message } : {}) });
+			const message =
+				error instanceof PackError || error instanceof StorageError
+					? error.message
+					: error instanceof QuizError
+						? error.detail
+						: undefined;
+			reply(peer, cid, { ok: false, code, ...(message ? { message } : {}) });
 			if (busy === undefined) broadcastLobby();
+		} finally {
+			inFlight.delete(flight);
 		}
 	}
 
@@ -733,11 +802,12 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				actor: { ...actor },
 				out,
 				local: !relay || key.startsWith("local/"),
-				answers: new Map(),
+				answers: answers.get(actor.id) ?? new Map(),
 				said: [],
 				lobbyOnly: false,
 			};
 			peers.set(key, peer);
+			answers.set(actor.id, peer.answers);
 			sendLobby(peer);
 			attach(peer);
 			if (!game && actor.role === "player") broadcastLobby();
@@ -749,6 +819,11 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				if (payload.op === "media") return sendMedia(peer, payload.id, payload.offset);
 				if (payload.op === "identify") {
 					if (typeof payload.ticket === "string" && ticketPattern.test(payload.ticket)) {
+						// A seat belongs to the account that first named it (one account has one ticket in a room):
+						// another account in the same tab gets a seat of its own, not this player's score.
+						const prior = tickets.get(peer.actor.id);
+						if (prior && prior !== payload.ticket && peer.actor.role === "player")
+							return send(peer, { type: "app", seatTaken: true });
 						tickets.set(peer.actor.id, payload.ticket);
 						const member = peer.member;
 						if (game && member?.state === "joined" && member.seat === "Player") game.tickets.set(member.name, payload.ticket);
