@@ -32,6 +32,7 @@ const types = {
 	'.ttf': 'font/ttf',
 	'.otf': 'font/otf',
 	'.woff': 'font/woff',
+	'.woff2': 'font/woff2',
 	'.eot': 'application/vnd.ms-fontobject',
 	'.txt': 'text/plain; charset=utf-8',
 };

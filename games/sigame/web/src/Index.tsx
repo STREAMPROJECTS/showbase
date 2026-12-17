@@ -50,13 +50,35 @@ import { getPressedKey, matchesKey } from './utils/KeyHelpers';
 import './utils/polyfills';
 import './scss/style.scss';
 import './showbase/emoji-picker.css'; // emoji-picker-react's styles as a file (see src/showbase/build/emoji-picker-loader.js)
+import './showbase/ShowbaseTheme.css'; // the Showbase look over the original layout, last so it wins
 
 declare const config: Config | undefined;
 
 /** Interface language when the person has not chosen one. */
 const DEFAULT_LANGUAGE = 'ru';
 
-function setState(state: State, savedState: SavedState | null, c: Config, isDesktop: boolean): State {
+/**
+ * Showbase defaults (owner, 2026-12-17): the game sounds (round start, question types, applause, the final) are on,
+ * as in the desktop SIGame (the web client kept them off, so nobody heard them), and the table uses the Showbase
+ * colours. A state saved before these defaults gets them once; after this key is set, a person's own choice in the
+ * settings stays.
+ */
+const DEFAULTS_KEY = 'showbase/table-defaults';
+const DEFAULTS_VERSION = '1';
+
+function ownChoicesKept(): boolean {
+	try {
+		const kept = localStorage.getItem(DEFAULTS_KEY) === DEFAULTS_VERSION;
+		localStorage.setItem(DEFAULTS_KEY, DEFAULTS_VERSION);
+		return kept;
+	} catch {
+		return false;
+	}
+}
+
+function setState(state: State, savedState: SavedState | null, c: Config, _isDesktop: boolean): State {
+	const kept = ownChoicesKept();
+
 	if (!savedState) {
 		return {
 			...state,
@@ -68,7 +90,7 @@ function setState(state: State, savedState: SavedState | null, c: Config, isDesk
 			},
 			settings: {
 				...state.settings,
-				appSound: isDesktop,
+				appSound: true,
 			},
 		};
 	}
@@ -87,6 +109,7 @@ function setState(state: State, savedState: SavedState | null, c: Config, isDesk
 		settings: savedState.settings ? {
 			...state.settings,
 			...savedState.settings,
+			appSound: kept ? savedState.settings.appSound : true,
 			useProxy2: false,
 			appSettings: {
 				falseStart: appSettings.falseStart ?? true,
@@ -119,7 +142,7 @@ function setState(state: State, savedState: SavedState | null, c: Config, isDesk
 			},
 			theme: {
 				...state.settings.theme,
-				...theme,
+				...(kept ? theme : {}),
 				room: {
 					backgroundImageKey: theme?.room?.backgroundImageKey || null,
 				},

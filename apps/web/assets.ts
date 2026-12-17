@@ -82,7 +82,6 @@ export const assets = new Map<string, readonly [string, string]>([
 	["/brand.webp", ["apps/web/brand.webp", "image/webp"]],
 	["/tokens.css", ["apps/web/tokens.css", "text/css"]],
 	["/style.css", ["apps/web/style.css", "text/css"]],
-	identity("pattern.svg", "image/svg+xml"),
 	identity("chevron.svg", "image/svg+xml"),
 	identity("fonts/roboto-flex-latin-standard-normal.woff2", "font/woff2"),
 	identity("fonts/roboto-flex-cyrillic-standard-normal.woff2", "font/woff2"),
@@ -98,6 +97,7 @@ export const assets = new Map<string, readonly [string, string]>([
 	["/quiz/ENGINE-LICENSE.txt", ["games/sigame/engine/LICENSE", "text/plain; charset=utf-8"]],
 	quizSource("/quiz/host.html", "host.html", "text/html; charset=utf-8"),
 	quizSource("/quiz/quiz.css", "quiz.css", "text/css"),
+	quizSource("/quiz/table.css", "table.css", "text/css"),
 	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),
 	...["session", "ui", "host", "rules", "sigame-session"].map(quizScript),
 ]);

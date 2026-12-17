@@ -4,7 +4,7 @@
 * { box-sizing:border-box }
 html,body { height:100% }
 body {
- margin:0; overflow:hidden; background:var(--bg) url(identity/pattern.svg) 0 0/240px; color:var(--text);
+ margin:0; overflow:hidden; background:var(--bg); color:var(--text);
  font:450 14px/1.45 var(--ui); -webkit-font-smoothing:antialiased; user-select:none;
 }
 h1,h2,h3,p,ul,ol,dl,dd { margin:0 }
@@ -15,7 +15,7 @@ button:disabled { cursor:not-allowed; opacity:.45 }
 input,code,.path,.events { user-select:text }
 img { display:block; max-width:100% }
 :focus-visible { outline:3px solid var(--lime); outline-offset:2px }
-.icon { width:18px; height:18px; flex:none; fill:currentColor }
+.icon { width:16px; height:16px; flex:none; fill:currentColor }
 .spin { animation:spin 1s linear infinite }
 @keyframes spin { to { transform:rotate(360deg) } }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
@@ -125,7 +125,7 @@ img { display:block; max-width:100% }
  background:var(--lime); color:var(--ink); font:880 17px var(--display); font-stretch:108%; letter-spacing:.05em; text-transform:uppercase;
  box-shadow:0 0 0 0 rgba(184,236,47,.0); transition:transform var(--motion) var(--spring),box-shadow 200ms;
 }
-.play-button .icon { width:22px; height:22px }
+.play-button .icon { width:16px; height:16px }
 .play-button:hover:not(:disabled) { box-shadow:0 0 0 5px rgba(184,236,47,.22) }
 .play-button:active:not(:disabled) { transform:scale(.97) }
 .play-button.live { background:#fff }
@@ -199,7 +199,7 @@ h3.pixel-title { font-size:22px }
  display:grid; justify-items:center; gap:10px; padding:40px 24px; text-align:center; border-radius:var(--r-panel); border:1.5px dashed var(--line);
  color:var(--secondary);
 }
-.empty-card > .icon { width:62px; height:62px; padding:17px; border-radius:50%; background:var(--lime); color:var(--ink) }
+.empty-card > .icon { width:64px; height:64px; padding:16px; border-radius:50%; background:var(--lime); color:var(--ink) }
 .empty-card b { font:840 19px var(--display); color:#fff }
 .empty-card p { max-width:46ch; font-size:14px }
 .page-card .empty-card { border:0; padding:26px 10px }
@@ -380,7 +380,7 @@ h3.pixel-title { font-size:22px }
 .empty-squad p { color:var(--secondary); font-size:13px; margin-top:4px }
 .empty-squad .pill { justify-self:start }
 .social-empty { display:grid; justify-items:center; gap:10px; margin-top:24px; padding:26px 18px; border-radius:22px; border:1.5px dashed var(--line); text-align:center }
-.social-empty > .icon { width:54px; height:54px; padding:14px; border-radius:50%; background:var(--violet); color:#fff }
+.social-empty > .icon { width:56px; height:56px; padding:12px; border-radius:50%; background:var(--violet); color:#fff }
 .social-empty b { font:840 17px var(--display) }
 .social-empty p { color:var(--secondary); font-size:13px }
 
@@ -510,7 +510,7 @@ h3.pixel-title { font-size:22px }
 .login-text .pill.twitch .icon { color:var(--twitch) }
 .perks { display:grid; gap:10px; margin-top:6px }
 .perks li { display:flex; align-items:center; gap:10px; font-weight:700 }
-.perks .icon { color:var(--lime); width:22px; height:22px }
+.perks .icon { color:var(--lime); width:16px; height:16px }
 
 /* ---------- Settings ---------- */
 .settings-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:18px; align-items:start }
@@ -536,7 +536,7 @@ h3.pixel-title { font-size:22px }
 
 /* ---------- Toasts and dialogs ---------- */
 /* The Host updating itself covers the window until the new version starts. */
-.updating { position:fixed; inset:0; z-index:80; display:grid; place-items:center; background:var(--bg) url(identity/pattern.svg) 0 0/240px }
+.updating { position:fixed; inset:0; z-index:80; display:grid; place-items:center; background:var(--bg) }
 .updating[hidden] { display:none }
 .updating-card { display:grid; justify-items:center; gap:12px; max-width:420px; padding:36px 40px; text-align:center; border-radius:24px; background:#18181b; border:1px solid #2c2c30 }
 .updating-card h2 { font:800 28px/1.1 var(--display, var(--ui)) }
@@ -574,7 +574,7 @@ h3.pixel-title { font-size:22px }
 /* In a narrow window the running lobby keeps its broadcast icon (the words stay for screen readers); no lone dots. */
 @media (max-width:1100px) {
  .host-pill.live { width:38px; padding:0; gap:0; justify-content:center; font-size:0 }
- .host-pill.live svg { width:18px; height:18px }
+ .host-pill.live svg { width:16px; height:16px }
 }
 @media (max-width:1100px) {
  .app[data-tab=library] { --rail:220px }
@@ -687,9 +687,9 @@ h3.pixel-title { font-size:22px }
 .pick.locked > span { opacity:.45; filter:grayscale(.7) }
 .pick.locked:hover > span { transform:none }
 .title-badge { display:inline-flex; align-items:center; gap:6px; margin:-4px 0 12px; padding:5px 12px; border-radius:var(--pill); background:var(--ink); color:var(--yellow); font-weight:820; font-size:13px }
-.title-badge > svg { width:14px; height:14px }
+.title-badge > svg { width:16px; height:16px }
 .pick .lock { position:absolute; right:-5px; bottom:-5px; display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--ink); color:var(--yellow); opacity:1 }
-.pick .lock svg { width:11px; height:11px }
+.pick .lock svg { width:16px; height:16px }
 label.pill.upload { cursor:pointer }
 .field select { height:48px; padding:0 14px; border-radius:14px; border:2px solid rgba(11,11,12,.2); background:#fff; color:var(--ink); font:inherit; font-size:16px; outline:0 }
 .field.dark select { background:var(--surface-2); border-color:var(--line-soft); color:#fff }

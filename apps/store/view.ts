@@ -1,6 +1,6 @@
 import type { Listing as Game } from "../platform/catalog.js";
-import type { ProfileStats, Session } from "../platform/contracts.js";
-export type { Game, ProfileStats, Session };
+import type { ProfileStats, PublicProfile, Session } from "../platform/contracts.js";
+export type { Game, ProfileStats, PublicProfile, Session };
 export type { Lobby } from "../platform/contracts.js";
 export const statusNames = {
 	available: "Доступно",
@@ -344,7 +344,21 @@ export function profileFace(user: ProfileUser, avatar: string = user.style?.avat
 // The profile header; on the profile itself it carries the way to «Редактировать профиль», as in Steam.
 export function profileHead(user: ProfileUser, editLink = false) {
 	const style = user.style;
-	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="framed" data-frame="${html(style?.frame ?? "none")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span></span><div><h2>${html(user.name)}</h2><p class="title-badge" data-title="${html(style?.title ?? "")}" hidden></p>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p>${editLink ? '<a class="button secondary small" href="#profile/edit">Редактировать профиль</a>' : ""}</div></div>`;
+	return `<div class="profile-head" data-bg="${html(style?.background ?? "violet")}" data-accent="${html(style?.accent ?? "lime")}"><span class="framed" data-frame="${html(style?.frame ?? "none")}"><span class="avatar" aria-hidden="true">${profileFace(user)}</span></span><div><h2>${html(user.name)}</h2><p class="title-badge" data-title="${html(style?.title ?? "")}" hidden></p>${style?.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}<p>${user.twitchLinked ? "Twitch подключён" : "Аккаунт Showbase"}</p>${editLink ? `<div class="profile-actions"><a class="button secondary small" href="#profile/edit">Редактировать профиль</a><a class="button secondary small" href="#user/${html(user.id)}">Публичная страница</a></div>` : ""}</div></div>`;
+}
+// Anyone's profile (profile-public.sql), as Steam's public profile: the picture arrives resolved — a preset
+// emoji, the Twitch picture or the uploaded one — and is shown only from these known places.
+const presetFaces = new Set(Object.values(profileAvatars));
+export function publicFace(p: PublicProfile) {
+	const avatar = p.avatar ?? "";
+	if (presetFaces.has(avatar)) return `<span class="emoji">${avatar}</span>`;
+	const image = twitchPicture(avatar) || uploadedPicture(avatar);
+	if (image) return `<img src="${html(image)}" alt="" referrerpolicy="no-referrer">`;
+	return html(Array.from(p.name)[0] ?? "?");
+}
+export function publicHead(p: PublicProfile, own: boolean) {
+	const style = p.style;
+	return `<div class="profile-head" data-bg="${html(style.background ?? "violet")}" data-accent="${html(style.accent ?? "lime")}"><span class="framed" data-frame="${html(style.frame ?? "none")}"><span class="avatar" aria-hidden="true">${publicFace(p)}</span></span><div><h2>${html(p.name)}</h2><p class="title-badge" data-title="${html(style.title ?? "")}" hidden></p>${style.bio ? `<p class="bio">${html(style.bio)}</p>` : ""}${p.squad ? `<p>Клан «${html(p.squad)}»</p>` : ""}<div class="profile-actions"><button type="button" class="button secondary small" data-copy-profile="${html(p.id)}">Скопировать ссылку</button>${own ? '<a class="button secondary small" href="#profile/edit">Редактировать профиль</a>' : ""}</div></div></div>`;
 }
 // Presets, rewards for achievements and one uploaded picture, like Steam's profile. Reward picks start
 // locked; unlockProfile() opens the earned ones once the statistics arrive.
@@ -410,7 +424,7 @@ export function unlockProfile(root: ParentNode, stats: ProfileStats) {
 	}
 }
 
-export function profileStats(stats: ProfileStats) {
+export function profileStats(stats: ProfileStats, none = "Сыгранных раундов пока нет. Откройте игру по ссылке ведущего и войдите через Twitch: время, победы и достижения появятся здесь после первого раунда.") {
 	// One card per game, as in Steam: its own numbers and its own achievements; no totals across games on top.
 	const games = stats.games.length
 		? stats.games
@@ -432,6 +446,6 @@ export function profileStats(stats: ProfileStats) {
 					<h4>Достижения <span>${earned} из ${g.achievements.length}</span></h4><ul class="achievements">${badges}</ul></article>`;
 				})
 				.join("")
-		: '<p class="stats-note">Сыгранных раундов пока нет. Откройте игру по ссылке ведущего и войдите через Twitch: время, победы и достижения появятся здесь после первого раунда.</p>';
+		: `<p class="stats-note">${html(none)}</p>`;
 	return games;
 }

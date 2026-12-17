@@ -26,6 +26,8 @@ export const quotaGroups = new Map([
 	// Uploading a picture and opening another person's profile: on Vercel only this shared quota limits them.
 	["POST /api/avatar", "account"],
 	["POST /api/profile-view", "read"],
+	// Anyone's public profile on the site, signed in or not.
+	["POST /api/profile-public", "read"],
 	["POST /api/play-ticket", "read"],
 	// Sent by the organizer's client like its Host heartbeat.
 	["POST /api/results", "presence"],

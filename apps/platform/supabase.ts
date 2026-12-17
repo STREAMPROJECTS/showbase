@@ -11,6 +11,7 @@ import {
 	isStatsFailure,
 	loggedOut,
 	type PersonProfile,
+	type PublicProfile,
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
@@ -177,6 +178,16 @@ const personView = statsView.extend({
 	squad: z.string().max(100).nullable(),
 	library: z.array(z.string().regex(/^[a-z0-9.-]{1,80}$/)).max(200),
 });
+// profile-public.sql: anyone's name, picture, look, clan, games and achievements, without signing in.
+const publicView = statsView.extend({
+	card: z.object(socialPerson),
+	look: z.record(z.string(), z.unknown()).nullable(),
+	squad: z.string().max(100).nullable(),
+});
+function publicFailure(status: number) {
+	if (status === 404) return new PlatformError(503, "Открытые профили появятся после обновления сервера.");
+	return undefined;
+}
 function personFailure(status: number) {
 	if (status === 404) return new PlatformError(503, "Профили друзей появятся после обновления сервера.");
 	if (status === 401 || status === 403) return new PlatformError(403, "Профиль видят только друзья и участники вашего клана.");
@@ -801,6 +812,21 @@ export class SupabasePlatform implements PlatformStore {
 			friends: view.friends,
 			squad: view.squad,
 			library: view.library,
+			stats: profileView(view.games, view.achievements),
+		};
+	}
+	async publicProfile(user: string): Promise<PublicProfile> {
+		// The anonymous key alone: the function is granted to anon, and no session is read or refreshed.
+		const raw = await this.call("/rest/v1/rpc/sb_profile_public", "POST", { p_user: user }, undefined, undefined, publicFailure);
+		if (raw === null) throw new PlatformError(404, "Профиль не найден.");
+		const view = this.withPictures(publicView.parse(raw));
+		const { avatar: _avatar, avatarVersion: _version, ...look } = storedStyle.parse(view.look ?? {});
+		return {
+			id: view.card.id,
+			name: view.card.name,
+			avatar: view.card.avatar,
+			style: look,
+			squad: view.squad,
 			stats: profileView(view.games, view.achievements),
 		};
 	}

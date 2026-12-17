@@ -16,7 +16,6 @@ import {
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { demoPack } from "./demo-pack.js";
 import { findHelper, Helper, type HelperCommand, type HelperEvent } from "./helper.js";
 import type { PackSummary, StoredPack } from "./model.js";
 import { PackError, packLimits, storeContent, unpackPack } from "./siq.js";
@@ -226,12 +225,10 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		"Ведущий";
 
 	// ---- the library ----
-	const demoXml = contentXml(demoPack, new Date("2026-12-10T00:00:00Z"));
-	let demoId = "";
 	function packOf(id: string): StoredPack | undefined {
 		return packPattern.test(id) ? library.get(id) : undefined;
 	}
-	function summary(p: StoredPack): PackSummary & { source: string; demo: boolean } {
+	function summary(p: StoredPack): PackSummary & { source: string } {
 		return {
 			id: p.id,
 			name: p.name,
@@ -241,7 +238,6 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			bytes: p.bytes,
 			media: Object.keys(p.media).length,
 			source: p.source?.kind ?? "upload",
-			demo: p.id === demoId,
 		};
 	}
 
@@ -505,7 +501,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	}
 	async function start() {
 		if (game) throw new QuizError("RUNNING");
-		const pack = packOf(lobby.packId) ?? packOf(demoId);
+		const pack = packOf(lobby.packId);
 		if (!pack) throw new QuizError("BAD_PACK");
 		const command = options.helper === null ? undefined : (options.helper ?? findHelper());
 		if (!command) throw new QuizError("NO_ENGINE");
@@ -594,15 +590,11 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	}
 
 	// ---- packs ----
-	function ensureDemo() {
-		storeContent(demoXml, packsDir)
-			.then((pack) => {
-				demoId = pack.id;
-				if (!library.get(pack.id)) library.add({ ...pack, source: { kind: "demo" } }, 0);
-				if (!packOf(lobby.packId) && !closed) save({ ...lobby, packId: pack.id });
-				if (!closed) broadcastLobby();
-			})
-			.catch(() => {});
+	// Up to 0.5.8 every library got a built-in warm-up pack; the owner asked to remove it (2026-12-17).
+	// The organizer picks a pack from the pack library, a file or the editor.
+	function forgetBuiltIn() {
+		for (const pack of library.all()) if (pack.source?.kind === "demo") removePack(pack.id);
+		if (lobby.packId && !packOf(lobby.packId)) save({ ...lobby, packId: "" });
 	}
 	function choose(id: string) {
 		if (!game) save({ ...lobby, packId: id, notice: undefined });
@@ -721,8 +713,10 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					const players = Number.isSafeInteger(payload.players) ? Math.max(1, Math.min(12, payload.players as number)) : lobby.players;
 					const name = typeof payload.name === "string" ? cleanName(payload.name) : lobby.name;
 					// «По умолчанию» on a tab brings back the engine's values for that tab.
-					const rules = payload.reset === "rules" ? defaultRules : cleanRules(payload.rules ?? {}, lobby.rules);
-					const time = payload.reset === "time" ? defaultTimes : cleanTimes(payload.time ?? {}, lobby.time);
+					// «Сбросить все настройки» sends "all"; older pages reset one tab.
+					const reset = payload.reset;
+					const rules = reset === "rules" || reset === "all" ? defaultRules : cleanRules(payload.rules ?? {}, lobby.rules);
+					const time = reset === "time" || reset === "all" ? defaultTimes : cleanTimes(payload.time ?? {}, lobby.time);
 					save({ ...lobby, players, name, rules, time });
 					break;
 				}
@@ -733,10 +727,10 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					await stop();
 					break;
 				case "delete-pack": {
-					if (typeof payload.pack !== "string" || !packOf(payload.pack) || payload.pack === demoId) throw new QuizError("BAD_PACK");
+					if (typeof payload.pack !== "string" || !packOf(payload.pack)) throw new QuizError("BAD_PACK");
 					if (payload.pack === lobby.packId && game) throw new QuizError("PACK_IN_USE");
 					removePack(payload.pack);
-					if (payload.pack === lobby.packId) save({ ...lobby, packId: demoId });
+					if (payload.pack === lobby.packId) save({ ...lobby, packId: "" });
 					break;
 				}
 				case "upload-token":
@@ -791,7 +785,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		}
 	}
 
-	ensureDemo();
+	forgetBuiltIn();
 	// A game the last run left behind is over; the lobby says so once.
 	if (lobbyStore.load()?.running) save(lobby);
 

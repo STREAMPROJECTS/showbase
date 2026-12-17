@@ -212,6 +212,33 @@ export async function statsDatabaseScenario({
 	assert.equal("friendCode" in seen || "email" in seen, false);
 	await assert.rejects(() => adapter.profileOf(anna.id, host.ctx), (e) => e.status === 403);
 
+	// Public profiles (profile-public.sql): anyone may read one without signing in, as on Steam; never
+	// friends, presence, the friend code or sign-in details. The adapter calls it with the anonymous key alone.
+	sql(await readFile(new URL("../../apps/platform/profile-public.sql", import.meta.url), "utf8"));
+	let open;
+	for (let i = 0; !open; i++) {
+		try {
+			open = await adapter.publicProfile(anna.id);
+		} catch (error) {
+			if (error.status !== 503 || i > 50) throw error;
+			await delay(200);
+		}
+	}
+	assert.deepEqual(
+		[open.id, open.name, open.style.background, open.style.frame, open.style.title],
+		[anna.id, own.name, "neon", "laurel", "first-win"],
+	);
+	assert.deepEqual(open.stats, own.stats);
+	assert.deepEqual(Object.keys(open).sort(), ["avatar", "id", "name", "squad", "stats", "style"]);
+	assert.doesNotMatch(JSON.stringify(open), /friendCode|friends|lastSeen|online|library|email|device/);
+	await assert.rejects(() => adapter.publicProfile(randomUUID()), (e) => e.status === 404);
+	// The anonymous role may run it; the result carries no private field.
+	assert.equal(
+		sql(`set role anon; select public.sb_profile_public('${anna.id}') ?| array['friendCode','friends','lastSeen','library','email']`).trim(),
+		"f",
+	);
+	assert.equal(sql(`set role anon; select public.sb_profile_public('${randomUUID()}') is null`).trim(), "t");
+
 	// Achievement times are fixed when first earned.
 	sql(
 		`update public.sb_game_achievements set earned_at='2026-01-01T00:00:00Z' where user_id='${anna.id}'`,

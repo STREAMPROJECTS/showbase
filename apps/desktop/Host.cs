@@ -1176,7 +1176,9 @@ namespace Showbase
                             Row(Link("Ссылка зрителю", "spectator", false, 160));
                         Row(Link("Ссылка оператору", "admin", false, 174),
                             Flag("publicPilot") ? Link("Открыть как игрок", "player", true, 174) : Link("Скопировать ссылку игрока", "player", false, 225));
-                        Row(Link("Ссылка для OBS", "local_overlay", false, 170), Link("Открыть экран OBS", "local_overlay", true, 180));
+                        // «Своя игра» has no OBS scene: the streamer captures the showman's table.
+                        if (Value("gameId") != "quiz-board")
+                            Row(Link("Ссылка для OBS", "local_overlay", false, 170), Link("Открыть экран OBS", "local_overlay", true, 180));
                         if (Flag("publicPilot"))
                             Row(Button("Устройства на сайте", 190, delegate { Open(new Uri(new Uri(PublicSite), "/#profile").AbsoluteUri); }));
                         Row(Button("Остановить лобби", 168, delegate

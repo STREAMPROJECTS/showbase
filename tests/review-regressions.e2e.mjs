@@ -3,7 +3,7 @@
 // Needs `pnpm build`, `pnpm run build:site` and the SIGame engine (`dotnet build games/sigame/host -c Release`).
 import assert from "node:assert/strict";
 import { randomBytes, randomFillSync, randomUUID } from "node:crypto";
-import { mkdtempDisposableSync, readFileSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,6 +19,7 @@ const { openQuiz } = await local("dist/games/quiz/showbase.js");
 const { openLotomal } = await local("games/lotomal-original/showbase.mjs");
 const { stand, processFor, sleep, freePort } = await local("tests/stand.mjs");
 const { zip } = await local("dist/tests/fixtures/quiz-zip.js");
+const { testPack } = await local("dist/tests/fixtures/quiz-draft.js");
 const engine = resolve("games/sigame/host/bin/Release/net10.0/win-x64/sigame-host.exe");
 // A developer shell must not route the fixture to other services.
 for (const key of Object.keys(process.env)) if (key.startsWith("SHOWBASE_")) delete process.env[key];
@@ -51,9 +52,18 @@ async function quizRoom(t, name) {
 	const player = { id: "alice", role: "player", name: "Alice" };
 	app.connect("local/owner", { id: "owner-seat", role: "owner", name }, (frame) => host.push(frame), false);
 	app.connect("guest", player, (frame) => guest.push(frame), true);
-	const packReady = () => host.some((x) => x.lobby?.packs?.some((p) => p.demo));
+	// No built-in pack since 0.5.9: the organizer saves one from the editor, which chooses it.
+	const draft = join(dir.path, "pack.json");
+	writeFileSync(draft, JSON.stringify(testPack));
+	app.receive("local/owner", { op: "draft-token", cid: "token" });
+	for (let i = 0; i < 200 && !host.some((f) => f.ack === "token"); i++) await sleep(25);
+	const token = host.find((f) => f.ack === "token")?.token;
+	assert.ok(token, "No upload token");
+	const saved = await app.upload(token, draft, statSync(draft).size);
+	assert.equal(saved.status, 200);
+	const packReady = () => host.filter((x) => x.lobby).at(-1)?.lobby.packId === saved.body.pack.id;
 	for (let i = 0; i < 200 && !packReady(); i++) await sleep(25);
-	assert.ok(packReady(), "The demo pack is missing");
+	assert.ok(packReady(), "The saved pack is not chosen");
 	app.receive("local/owner", { op: "start", cid: "launch" });
 	for (let i = 0; i < 200; i++) {
 		if (host.some((f) => f.ack === "launch")) break;
@@ -137,6 +147,8 @@ async function room(t, game) {
 			const u = new URL(route.request().url());
 			if (u.hostname !== "127.0.0.1") return route.abort();
 			if (u.pathname === "/api/play-ticket") {
+				// null: a visitor who has not signed in on the site.
+				if (profile === null) return route.fulfill({ status: 401, json: { error: "Войдите через Twitch." } });
 				const name = typeof profile === "function" ? profile() : profile;
 				if (!tickets.has(name)) tickets.set(name, randomUUID());
 				return route.fulfill({ json: { name, ticket: tickets.get(name) } });
@@ -154,6 +166,33 @@ async function room(t, game) {
 	return { links: host.links, open, owner, start };
 }
 
+test("A signed-out player gets a working Twitch button on the quiz invitation", async (t) => {
+	const { links, open } = await room(t, "quiz-board");
+	const guest = await open(links.player, null);
+	const signIn = guest.getByRole("link", { name: "Войти через Twitch" });
+	await signIn.waitFor();
+	// 0.5.8 drew the waiting screen («Войдите на сайте, чтобы играть») over it: the click must reach the link.
+	await signIn.click({ trial: true });
+	const href = new URL(await signIn.getAttribute("href"), links.player);
+	assert.equal(href.pathname, "/api/twitch/start");
+	assert.match(href.searchParams.get("returnTo") ?? "", /^\/quiz\/\?room=[A-F0-9]{8}$/);
+});
+
+// The small pack of the installed check, uploaded on the organizer's screen as an organizer would: since 0.5.9
+// there is no built-in pack.
+const smallPack = readFileSync("scripts/quiz-installed.mjs", "utf8").match(/<\?xml[^\n]*<\/package>/)[0];
+async function choosePack(owner, picture = PNG.sync.write({ width: 2, height: 2, data: Buffer.alloc(16, 255) })) {
+	await owner.locator('input[type=file][accept=".siq"]').setInputFiles({
+		name: "qa.siq",
+		mimeType: "application/octet-stream",
+		buffer: zip([
+			{ name: "content.xml", data: smallPack },
+			{ name: "Images/флаг.png", data: picture },
+		]),
+	});
+	await owner.locator(".storage-card", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
+}
+
 async function seat(page) {
 	await page.waitForFunction(() => !!window.showbaseSigame?.join);
 	return page.evaluate(async () => {
@@ -168,6 +207,7 @@ for (const viaCode of [false, true])
 		await sleep(600);
 		const places = Number(await owner.locator("#players").inputValue());
 		assert.ok(places >= 2 && places <= 12);
+		await choosePack(owner);
 		await start.click();
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 		assert.equal((await seat(owner)).role, "Showman");
@@ -220,21 +260,11 @@ for (const [width, height] of [
 	[1024, 720],
 ])
 	test(`SIGame shows a ${width}×${height} PNG without losing the channel`, async (t) => {
-		const xml = readFileSync("scripts/quiz-installed.mjs", "utf8").match(/<\?xml[^\n]*<\/package>/)[0];
 		const img = PNG.sync.write({ width, height, data: randomFillSync(Buffer.alloc(4 * width * height)) });
-		const pack = zip([
-			{ name: "content.xml", data: xml },
-			{ name: "Images/флаг.png", data: img },
-		]);
 		const { links, open, owner, start } = await room(t, "quiz-board");
 		const player = await open(links.player, "PlayerQA", mediaMetrics);
 		await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
-		await owner.locator('input[type=file][accept=".siq"]').setInputFiles({
-			name: "qa.siq",
-			mimeType: "application/octet-stream",
-			buffer: pack,
-		});
-		await owner.locator(".storage-card", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
+		await choosePack(owner, img);
 		await start.click();
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 		for (const p of [player, owner]) await p.getByRole("button", { name: "Готов к игре" }).click();

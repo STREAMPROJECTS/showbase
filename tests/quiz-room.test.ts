@@ -9,6 +9,7 @@ import { afterEach, expect, test } from "vitest";
 import type { AppFrame } from "../games/quiz/model.js";
 import { openQuiz, parts, type QuizActor, type QuizApp, type QuizOptions } from "../games/quiz/showbase.js";
 import { Storage } from "../games/quiz/storage.js";
+import { testPack } from "./fixtures/quiz-draft.js";
 import { png } from "./fixtures/quiz-packs.js";
 import { zip } from "./fixtures/quiz-zip.js";
 
@@ -104,6 +105,16 @@ async function until<T>(what: string, check: () => T | undefined | false, ms = 3
 	}
 }
 const owner: QuizActor = { id: "owner-seat", role: "owner", name: "Ведущий" };
+/** The organizer saves a pack from the editor (there is no built-in pack); it becomes the chosen one. */
+async function savePack(app: QuizApp, host: ReturnType<typeof screen>, dir: string) {
+	const file = join(dir, `pack-${++counter}.json`);
+	await writeFile(file, JSON.stringify(testPack));
+	const token = (await host.send("draft-token")).token as string;
+	const saved = await app.upload(token, file, statSync(file).size);
+	const id = (saved.body.pack as { id: string }).id;
+	await until("the chosen pack", () => host.lobby()?.packId === id);
+	return id;
+}
 const player = (id: string, name = id): QuizActor => ({ id, role: "player", name });
 
 /** A pack with one image question: one picture is the question, another the answer. */
@@ -142,7 +153,10 @@ test("a game in the original engine: seats, the table, media only once shown, ch
 	expect(host.lobby()?.waiting).toEqual(["Аня", "Аня", "Вера"]);
 	expect(anya.lobby()?.waiting).toBeUndefined();
 	// Organizer pages see the settings and the library; players do not.
-	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	await until("the library", () => host.lobby()?.packs);
+	// No built-in pack: an empty library and nothing chosen until the organizer picks a pack.
+	expect(host.lobby()).toMatchObject({ packs: [], packId: "" });
+	expect(await host.send("start")).toMatchObject({ ok: false, code: "BAD_PACK" });
 	expect(anya.lobby()?.packs).toBeUndefined();
 
 	expect(await anya.send("settings", { players: 2 })).toMatchObject({ ok: false, code: "FORBIDDEN" });
@@ -225,7 +239,7 @@ test("a person who drops out keeps the seat for a moment, then the seat is free"
 	const dir = await temp();
 	const { app } = lobby(dir, { grace: 1500 });
 	const host = screen(app, "local/owner", owner);
-	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	await savePack(app, host, dir);
 	screen(app, "a1", player("a", "Аня"));
 	// Four seats chosen, one player came: one seat, so no question goes to an empty place.
 	expect(await host.send("settings", { players: 4 })).toMatchObject({ ok: true });
@@ -251,8 +265,10 @@ test("the lobby without an engine, the restart notice and frame parts", async ()
 	const dir = await temp();
 	const { app } = lobby(dir, { helper: null });
 	const host = screen(app, "local/owner", owner);
-	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	const saved = await savePack(app, host, dir);
 	expect(host.lobby()?.engine).toBe(false);
+	// The showman is a person on stream: a new lobby starts as a classic oral game.
+	expect(host.lobby()?.rules).toMatchObject({ GameMode: "Classic", Oral: true, OralPlayersActions: true });
 	expect(await host.send("start")).toMatchObject({ ok: false, code: "NO_ENGINE" });
 	// The «Правила» and «Время» tabs keep only valid values; «По умолчанию» brings back the engine's.
 	expect(await host.send("settings", { players: 40, name: "  Пятничная\n игра ", rules: { GameMode: "Quiz", Oral: true, ReadingSpeed: 35 }, time: { Round: 900 } })).toMatchObject({ ok: true });
@@ -261,11 +277,18 @@ test("the lobby without an engine, the restart notice and frame parts", async ()
 	expect(host.lobby()).toMatchObject({ rules: { GameMode: "Quiz", ReadingSpeed: 35, Managed: false, QuestionWithButtonPenalty: "None" }, time: { Round: 900, ButtonsAccepting: 250 } });
 	expect(await host.send("settings", { reset: "time" })).toMatchObject({ ok: true });
 	expect(host.lobby()).toMatchObject({ rules: { GameMode: "Quiz" }, time: { Round: 3600, ButtonsAccepting: 300 } });
+	expect(await host.send("settings", { time: { Round: 900 }, reset: "all" })).toMatchObject({ ok: true });
+	expect(host.lobby()).toMatchObject({ rules: { GameMode: "Classic", Oral: true, ReadingSpeed: 20 }, time: { Round: 3600 } });
 	expect(await host.send("pack", { pack: "f".repeat(64) })).toMatchObject({ ok: false, code: "BAD_PACK" });
-	const demo = host.lobby()?.packs?.find((p) => p.demo)?.id as string;
-	expect(await host.send("delete-pack", { pack: demo })).toMatchObject({ ok: false, code: "BAD_PACK" });
+	expect(await host.send("delete-pack", { pack: "f".repeat(64) })).toMatchObject({ ok: false, code: "BAD_PACK" });
 	app.close();
 	apps.splice(apps.indexOf(app), 1);
+
+	// The warm-up pack that 0.5.8 and earlier put into every library is removed on the next start.
+	const shelf = new DatabaseSync(join(dir, "library", "library.sqlite"));
+	const stored = shelf.prepare("SELECT json FROM library WHERE id=?").get(saved) as { json: string };
+	shelf.prepare("UPDATE library SET json=? WHERE id=?").run(JSON.stringify({ ...JSON.parse(stored.json), source: { kind: "demo" } }), saved);
+	shelf.close();
 
 	// A game the Host lost on restart is reported once in the lobby.
 	const db = new DatabaseSync(join(dir, "room", "quiz.sqlite"));
@@ -274,7 +297,8 @@ test("the lobby without an engine, the restart notice and frame parts", async ()
 	db.close();
 	const again = lobby(dir, { helper: null }).app;
 	const next = screen(again, "local/owner", owner);
-	expect(next.lobby()).toMatchObject({ running: false, notice: expect.stringMatching(/перезапускал/) });
+	expect(next.lobby()).toMatchObject({ running: false, notice: expect.stringMatching(/перезапускал/), packs: [], packId: "" });
+	expect(existsSync(join(dir, "library", "packs", saved))).toBe(false);
 
 	const big = parts({
 		type: "app",
@@ -289,7 +313,7 @@ test("the pack library: an own pack from the editor, choosing, deleting with its
 	const dir = await temp();
 	const { app } = lobby(dir, { helper: null });
 	const host = screen(app, "local/owner", owner);
-	await until("the built-in pack", () => host.lobby()?.packs?.some((p) => p.demo));
+	await until("the library", () => host.lobby()?.packs);
 	const draftFile = join(dir, "draft.json");
 	await writeFile(
 		draftFile,
@@ -317,7 +341,7 @@ test("the pack library: an own pack from the editor, choosing, deleting with its
 	const token3 = (await host.send("draft-token")).token as string;
 	expect(await app.upload(token3, bad, statSync(bad).size)).toMatchObject({ status: 400, body: { message: expect.stringMatching(/Нет ответа/) } });
 
-	// An uploaded pack with media; deleting it removes its files, the choice falls back to the built-in pack.
+	// An uploaded pack with media; deleting the chosen pack removes its files and leaves nothing chosen.
 	const file = join(dir, "pictures.siq");
 	await writeFile(file, imagePack());
 	const token4 = (await host.send("upload-token")).token as string;
@@ -327,7 +351,7 @@ test("the pack library: an own pack from the editor, choosing, deleting with its
 	expect(await host.send("delete-pack", { pack: pictures })).toMatchObject({ ok: true });
 	expect(readdirSync(join(dir, "library", "media"))).toHaveLength(0);
 	expect(existsSync(join(dir, "library", "packs", pictures))).toBe(false);
-	expect(host.lobby()?.packs?.find((p) => p.demo)?.id).toBe(host.lobby()?.packId);
+	expect(host.lobby()?.packId).toBe("");
 	// Another lobby of this organizer sees the same library.
 	const other = openQuiz({ data: join(dir, "room2"), library: join(dir, "library"), link, helper: null });
 	apps.push(other);
@@ -347,6 +371,7 @@ test("the SIGame library: the list once an hour, a download into the library, ho
 		if (url.includes("facets/authors")) return json([{ id: 6, name: "SYLAR" }]);
 		if (url.includes("facets/tags")) return json([{ id: 41, name: "Кино" }]);
 		if (url.includes("facets/restrictions")) return json([{ id: 2, name: "Age", value: "12+" }]);
+		if (url.includes("facets/languages")) return json([{ id: 1, code: "ru-RU" }, { id: 403, code: "en-US" }]);
 		if (url.includes("facets/")) return json([]);
 		if (url.includes("packages?"))
 			return json({
@@ -362,11 +387,14 @@ test("the SIGame library: the list once an hour, a download into the library, ho
 						rounds: [{ name: "Один" }],
 						contentTypeStatistic: { text: 1, image: 2 },
 						downloadCount: 5,
+						languageId: 1,
 						directContentUri: `https://vladimirkhil.com/sistorage/packages/${id}.siq`,
 					},
+					// English packs fill the top of the date order; the Russian library leaves them out.
+					{ id: "00000000-0000-4000-8000-000000000003", name: "SIGame mix 20", languageId: 403, directContentUri: "https://vladimirkhil.com/sistorage/packages/mix.siq" },
 					{ id: "00000000-0000-4000-8000-000000000001", name: "Чужая ссылка", directContentUri: "https://evil.example/pack.siq" },
 				],
-				total: 2,
+				total: 3,
 			});
 		if (url.endsWith(`${id}.siq`)) return new Response(new Uint8Array(siq));
 		return new Response("", { status: 404 });
@@ -377,7 +405,7 @@ test("the SIGame library: the list once an hour, a download into the library, ho
 	expect(await anya.send("storage-list")).toMatchObject({ ok: false, code: "FORBIDDEN" });
 	expect(await host.send("storage-list")).toMatchObject({ ok: true });
 	const list = host.frames.find((f) => f.storage)?.storage;
-	// A pack whose file is not on SIStorage itself is not offered.
+	// A pack whose file is not on SIStorage itself is not offered, nor one in another language.
 	expect(list).toEqual([expect.objectContaining({ id, name: "Кинопак", authors: ["SYLAR"], tags: ["Кино"], age: "12+", media: ["image"] })]);
 	await host.send("storage-list");
 	expect(calls.filter((c) => c.includes("packages?"))).toHaveLength(1);

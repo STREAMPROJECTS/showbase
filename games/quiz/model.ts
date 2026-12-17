@@ -122,7 +122,7 @@ export interface LobbyView {
 	persons?: PersonInfo[];
 	/** Players already on the table page before the game starts. */
 	waiting?: string[];
-	packs?: (PackSummary & { source: string; demo: boolean })[];
+	packs?: (PackSummary & { source: string })[];
 	busy?: string | null;
 	engine?: boolean;
 	join?: { url: string; site: string; code: string };

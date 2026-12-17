@@ -252,6 +252,10 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	assert.match(served.headers()["content-type"], /^image\/(webp|jpeg)$/);
 	assert.ok((await served.body()).length <= 65536);
 	assert.equal(await p.locator('.pick:has(input[name="avatar"][value="custom"]) input').isChecked(), true);
+	// Profiles are public, as in Steam (profile-public.sql): the own profile links its page.
+	await page("profile", "Профиль");
+	const publicPath = await p.getByRole("link", { name: "Публичная страница" }).getAttribute("href");
+	assert.match(publicPath ?? "", /^#user\/[0-9a-f-]{36}$/);
 	// UI fixture. Backend ownership and real enrollment limits run against Postgres.
 	const registrations = [
 		{ device: "a".repeat(64), code: "DAAD0001", active: true },
@@ -313,6 +317,21 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await page("login", "Вход в Showbase");
 	await p.getByText(/Вход через Twitch временно недоступен/).waitFor();
 	assert.equal(await p.locator('input[type=password]').count(), 0);
+	// Signed out, the public page still opens: the look, the bio and the uploaded picture, never devices or the friend code.
+	await page(publicPath.slice(1), "Профиль игрока");
+	await p.locator(".profile-head h2", { hasText: "Ведущий" }).waitFor();
+	await p.locator(".profile-head .bio", { hasText: "Тяну бочонки с 2026 года" }).waitFor();
+	assert.equal(await p.locator(".profile-head").getAttribute("data-bg"), "forest");
+	assert.equal(await p.locator(".profile-head .avatar img").getAttribute("src"), uploaded);
+	assert.equal(await p.getByRole("link", { name: "Редактировать профиль" }).count(), 0);
+	await p.getByRole("button", { name: "Скопировать ссылку" }).waitFor();
+	await p.getByRole("heading", { name: "Игры и достижения" }).waitFor();
+	assert.equal(await p.title(), "Ведущий · Showbase");
+	assert.equal(await p.locator("#device-list").count(), 0);
+	await shot(p, "web-public-profile", { mask: [p.locator(".profile-head .avatar")] });
+	await p.goto(`${origin}/#user/00000000-0000-4000-8000-000000000000`);
+	await p.getByText("Такого профиля нет. Проверьте ссылку.").waitFor();
+	assert.equal(await p.title(), "Профиль не найден · Showbase");
 	const guestCtx = await b.newContext({
 			viewport: { width: 1440, height: 960 },
 		}),

@@ -17,7 +17,7 @@ const peopleBox = byId("people");
 const roomBox = byId("room");
 const packLine = byId("pack");
 
-type Pack = PackSummary & { source: string; demo: boolean };
+type Pack = PackSummary & { source: string };
 let lobby: LobbyView | undefined;
 let tab: "mine" | "storage" | "editor" = "mine";
 let library: StorageView[] | undefined;
@@ -31,10 +31,9 @@ const tableLink = () => `./?room=${encodeURIComponent(session.room)}&role=${role
 const megabytes = (n: number) =>
 	n < 1024 * 1024 ? "меньше 1 МБ" : `${(n / 1024 / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`;
 const sourceNames: Record<string, string> = {
-	demo: "встроенный",
 	upload: "загружен",
 	editor: "создан здесь",
-	storage: "из библиотеки вопросов",
+	storage: "из библиотеки паков",
 };
 
 session.onStatus((status) => {
@@ -96,8 +95,10 @@ function stageLine(stage: LobbyView["stage"]) {
 	return "Игра начинается.";
 }
 
-// «Новая игра» as in the original dialog: the «Комната», «Правила» and «Время» tabs, then one big button.
-let settingsTab: "room" | "rules" | "time" = "room";
+// «Новая игра» as the original dialog shows it first: name, pack, game type and players. The showman is always
+// the organizer and players answer by voice («Устная игра», on by default). The rest of the original «Правила»
+// and «Время» tabs, which organizers seldom touch, waits folded under «Тонкие настройки» (owner, 2026-12-17).
+let fineOpen = false;
 
 function paintGame() {
 	if (!lobby) return;
@@ -124,37 +125,22 @@ function paintGame() {
 		]);
 		return;
 	}
-	const tabs = h(
-		"div",
-		{ class: "tabs settings-tabs", role: "tablist", "aria-label": "Новая игра" },
-		...(
-			[
-				["room", "Комната"],
-				["rules", "Правила"],
-				["time", "Время"],
-			] as const
-		).map(([id, label]) =>
-			h("button", {
-				type: "button",
-				role: "tab",
-				"aria-selected": String(settingsTab === id),
-				class: settingsTab === id ? "active" : "",
-				text: label,
-				"data-keep": `tab-${id}`,
-				onclick: () => {
-					settingsTab = id;
-					paintGame();
-				},
-			}),
-		),
+	const fine = h(
+		"details",
+		{ class: "fine-settings", open: fineOpen },
+		h("summary", { text: "Тонкие настройки" }),
+		h("p", { class: "quiet small", text: "Правила и время оригинальной SIGame. Обычно их не трогают." }),
+		...fineSettings(l),
 	);
-	const body = settingsTab === "rules" ? rulesTab(l) : settingsTab === "time" ? timeTab(l) : roomTab(l);
+	fine.addEventListener("toggle", () => {
+		fineOpen = (fine as HTMLDetailsElement).open;
+	});
 	rebuild(gameBox, () => [
 		h("h2", { text: "Новая игра" }),
 		l.notice ? h("p", { class: "notice-inline", text: l.notice }) : null,
 		l.engine === false ? h("p", { class: "notice-inline", text: "Движок игры не найден на этом компьютере. Переустановите Showbase." }) : null,
-		tabs,
-		h("div", { class: "settings-body", role: "tabpanel" }, ...body),
+		h("div", { class: "settings-body" }, ...mainSettings(l)),
+		fine,
 		h("button", {
 			type: "button",
 			class: "primary big",
@@ -182,7 +168,8 @@ function row(label: string, control: Node, hint?: string, id?: string, kind = ""
 	return h("div", { class: `setting${kind ? ` ${kind}` : ""}` }, h("label", { class: "setting-name", for: id, text: label }), h("div", { class: "setting-value" }, control, hint ? h("small", { class: "hint", text: hint }) : null));
 }
 
-function roomTab(l: LobbyView): Node[] {
+function mainSettings(l: LobbyView): Node[] {
+	const rules = l.rules ?? defaultRules;
 	const name = h("input", {
 		id: "game-name",
 		type: "text",
@@ -194,6 +181,15 @@ function roomTab(l: LobbyView): Node[] {
 	});
 	name.addEventListener("change", () => change({ name: name.value }));
 	const pack = l.packs?.find((p) => p.id === l.packId);
+	const type = gameTypes.find((t) => t.id === rules.GameMode) ?? gameTypes[0];
+	const typeSelect = select(
+		gameTypes.map((t) => [t.id, t.name]),
+		rules.GameMode,
+		(value) => change({ rules: { GameMode: value } }),
+		"game-type",
+	);
+	const oral = h("input", { id: "rule-Oral", type: "checkbox", checked: rules.Oral, "data-keep": "rule-Oral" });
+	oral.addEventListener("change", () => change({ rules: { Oral: oral.checked } }));
 	const players = l.players ?? 4;
 	const range = h("input", { id: "players", type: "range", min: 2, max: 12, value: Math.max(2, players), "data-keep": "players", "aria-valuetext": String(players) });
 	const shown = h("b", { class: "range-value", text: String(Math.max(2, players)) });
@@ -213,7 +209,18 @@ function roomTab(l: LobbyView): Node[] {
 				h("div", { class: "row-buttons" }, h("button", { type: "button", text: pack ? "Сменить пак" : "Выбрать пак", onclick: () => showPacks(pack ? tab : "storage") })),
 			),
 		),
-		row("Моя роль", h("p", { class: "static", text: "Ведущий" }), "Вы ведёте игру за столом, игроки входят по ссылке."),
+		row("Тип игры", typeSelect, type?.short, "game-type"),
+		h(
+			"div",
+			{ class: "setting flag" },
+			oral,
+			h(
+				"label",
+				{ for: "rule-Oral" },
+				h("span", { text: "Устная игра" }),
+				h("small", { class: "hint", text: "Вы ведёте игру сами, игроки отвечают голосом, а вы засчитываете ответ. Снимите, если ответы должны писать." }),
+			),
+		),
 		row("Игроки", h("div", { class: "range" }, shown, range), "Мест за столом будет столько, сколько игроков пришло, но не больше.", "players"),
 	];
 }
@@ -225,28 +232,27 @@ function showPacks(id: typeof tab) {
 	packsBox.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function rulesTab(l: LobbyView): Node[] {
+/** Everything of the original «Правила» and «Время» tabs that is not on the first screen. */
+function fineSettings(l: LobbyView): Node[] {
 	const rules = l.rules ?? defaultRules;
-	const type = gameTypes.find((t) => t.id === rules.GameMode) ?? gameTypes[0];
-	const typeSelect = select(
-		gameTypes.map((t) => [t.id, t.name]),
-		rules.GameMode,
-		(value) => change({ rules: { GameMode: value } }),
-		"game-type",
-	);
-	const out: Node[] = [
+	const time = l.time ?? defaultTimes;
+	const out: Node[] = [];
+	for (const group of ruleGroups) {
+		const items = group.items.filter((item) => item.key !== "Oral");
+		if (!items.length) continue;
+		if (group.title) out.push(h("h3", { class: "setting-group", text: group.title }));
+		for (const item of items) out.push(ruleRow(item, rules));
+	}
+	out.push(h("h3", { class: "setting-group", text: "Время" }));
+	for (const item of timeItems)
+		out.push(row(item.label, number(`time-${item.key}`, time[item.key], item.min, item.max, item.unit, (n) => change({ time: { [item.key]: n } })), undefined, `time-${item.key}`, "time"));
+	out.push(
 		h(
 			"div",
-			{ class: "setting wide" },
-			h("label", { class: "setting-name", for: "game-type", text: "Тип игры" }),
-			h("div", { class: "setting-value" }, typeSelect, ...(type?.hints ?? []).map((text) => h("small", { class: "hint", text }))),
+			{ class: "row-buttons reset" },
+			h("button", { type: "button", class: "ghost", title: "Возвращает правила и время к исходным", text: "Сбросить все настройки", onclick: () => change({ reset: "all" }) }),
 		),
-	];
-	for (const group of ruleGroups) {
-		if (group.title) out.push(h("h3", { class: "setting-group", text: group.title }));
-		for (const item of group.items) out.push(ruleRow(item, rules));
-	}
-	out.push(resetButton("rules"));
+	);
 	return out;
 }
 
@@ -262,16 +268,6 @@ function ruleRow(item: RuleItem, rules: Rules) {
 	return row(item.label, number(id, Number(rules[item.key]), item.min, item.max, item.unit, (n) => change({ rules: { [item.key]: n } })), undefined, id, "time");
 }
 
-function timeTab(l: LobbyView): Node[] {
-	const time = l.time ?? defaultTimes;
-	return [
-		...timeItems.map((item) =>
-			row(item.label, number(`time-${item.key}`, time[item.key], item.min, item.max, item.unit, (n) => change({ time: { [item.key]: n } })), undefined, `time-${item.key}`, "time"),
-		),
-		resetButton("time"),
-	];
-}
-
 function number(id: string, value: number, min: number, max: number, unit: string | undefined, commit: (n: number) => void) {
 	const input = h("input", { id, type: "number", inputmode: "numeric", min, max, step: 1, value, "data-keep": id });
 	input.addEventListener("change", () => {
@@ -283,14 +279,6 @@ function number(id: string, value: number, min: number, max: number, unit: strin
 		}
 	});
 	return h("span", { class: "number" }, input, unit ? h("small", { text: unit }) : null);
-}
-
-function resetButton(which: "rules" | "time") {
-	return h(
-		"div",
-		{ class: "row-buttons reset" },
-		h("button", { type: "button", class: "ghost", title: "Сбрасывает все настройки в их исходное состояние", text: "По умолчанию", onclick: () => change({ reset: which }) }),
-	);
 }
 
 function select(options: string[][], value: string, onChange: (value: string) => void, keep?: string) {
@@ -354,7 +342,7 @@ function paintPacks(force = false) {
 		...(
 			[
 				["mine", "Мои паки"],
-				["storage", "Библиотека вопросов"],
+				["storage", "Библиотека паков"],
 				["editor", "Создать пак"],
 			] as const
 		).map(([id, label]) =>
@@ -394,11 +382,14 @@ function minePanel(): (Node | null)[] {
 					h("button", { type: "button", text: uploading !== undefined ? `Загружаем ${Math.round(uploading * 100)}%` : "Загрузить пак .siq", disabled: uploading !== undefined || Boolean(l.busy), onclick: () => picker.click() }),
 				)
 			: h("p", { class: "quiet", text: "Загружать и создавать паки можно на компьютере ведущего." }),
-		h(
-			"ul",
-			{ class: "storage-list" },
-			...(l.packs ?? []).map((p) => packCard(p, l)),
-		),
+		l.packs?.length
+			? h("ul", { class: "storage-list" }, ...l.packs.map((p) => packCard(p, l)))
+			: h(
+					"div",
+					{ class: "empty-packs" },
+					h("p", { class: "quiet", text: "Своих паков пока нет. Выберите готовый в библиотеке паков или загрузите файл .siq." }),
+					h("button", { type: "button", class: "primary", text: "Открыть библиотеку паков", onclick: () => showPacks("storage") }),
+				),
 	];
 }
 
@@ -415,7 +406,7 @@ function packCard(p: Pack, l: LobbyView) {
 			h("span", { class: "badge", text: count(p.rounds, "раунд", "раунда", "раундов") }),
 			h("span", { class: "badge", text: count(p.questions, "вопрос", "вопроса", "вопросов") }),
 			p.media ? h("span", { class: "badge", text: count(p.media, "файл", "файла", "файлов") }) : null,
-			p.demo ? null : h("span", { class: "badge", text: megabytes(p.bytes) }),
+			h("span", { class: "badge", text: megabytes(p.bytes) }),
 		),
 		h(
 			"div",
@@ -424,18 +415,16 @@ function packCard(p: Pack, l: LobbyView) {
 				? h("span", { class: "chip good", text: "Выбран" })
 				: h("button", { type: "button", text: "Выбрать", disabled: l.running, onclick: () => void act(session, "pack", { pack: p.id }) }),
 			p.source === "editor" && session.local ? h("button", { type: "button", text: "Изменить", onclick: () => void act(session, "draft", { pack: p.id }) }) : null,
-			p.demo
-				? null
-				: h("button", {
-						type: "button",
-						class: "ghost",
-						text: "Удалить",
-						disabled: chosen && l.running,
-						onclick: async () => {
-							if (await confirmDialog({ title: `Удалить «${p.name}»?`, text: "Пак и его файлы удалятся с этого компьютера.", action: "Удалить", danger: true }))
-								await act(session, "delete-pack", { pack: p.id });
-						},
-					}),
+			h("button", {
+				type: "button",
+				class: "ghost",
+				text: "Удалить",
+				disabled: chosen && l.running,
+				onclick: async () => {
+					if (await confirmDialog({ title: `Удалить «${p.name}»?`, text: "Пак и его файлы удалятся с этого компьютера.", action: "Удалить", danger: true }))
+						await act(session, "delete-pack", { pack: p.id });
+				},
+			}),
 		),
 	);
 }
@@ -504,7 +493,7 @@ function storagePanel(): (Node | null)[] {
 	);
 	if (!library)
 		return [
-			libraryLoading ? h("p", { class: "quiet loading", text: "Загружаем библиотеку вопросов…" }) : h("button", { type: "button", text: "Открыть библиотеку", onclick: loadLibrary }),
+			libraryLoading ? h("p", { class: "quiet loading", text: "Загружаем библиотеку паков…" }) : h("button", { type: "button", text: "Открыть библиотеку", onclick: loadLibrary }),
 			disclaimer,
 		];
 	const all = library;

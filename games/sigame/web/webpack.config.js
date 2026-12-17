@@ -116,7 +116,7 @@ module.exports = (env, argv) => {
 						{ use: ['@svgr/webpack', 'url-loader'] }
 					]
 				},
-				{ test: /\.(eot|ttf|woff|otf)$/, type: 'asset/resource' },
+				{ test: /\.(eot|ttf|woff2?|otf)$/, type: 'asset/resource' },
 				{ test: /\.mp3?$/, type: 'asset/resource' },
 			] : [
 				{ test: /\.tsx?$/, use: 'ts-loader' },

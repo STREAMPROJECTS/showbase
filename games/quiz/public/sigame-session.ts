@@ -34,9 +34,13 @@ const screen = document.createElement("div");
 screen.className = "si-wait";
 screen.setAttribute("role", "status");
 screen.setAttribute("aria-live", "polite");
-const style = document.createElement("link");
-style.rel = "stylesheet";
-style.href = "quiz.css";
+// The Showbase tokens and this page's own rules; the lobby's quiz.css stays off the original table.
+const styles = ["/tokens.css", "table.css"].map((href) => {
+	const link = document.createElement("link");
+	link.rel = "stylesheet";
+	link.href = href;
+	return link;
+});
 function paint(text: string, detail = "") {
 	screen.replaceChildren();
 	const box = document.createElement("div");
@@ -59,7 +63,7 @@ function paint(text: string, detail = "") {
 	screen.hidden = false;
 }
 function mount() {
-	document.head.append(style);
+	document.head.append(...styles);
 	document.body.append(screen);
 }
 if (document.body) mount();
@@ -131,7 +135,7 @@ function statusOf(status: Status): ShowbaseStatus {
 		case "connecting":
 			return { state: "connecting" };
 		case "signin":
-			return { state: "failed", text: "Войдите на сайте, чтобы играть." };
+			return { state: "failed", text: "Войдите через Twitch, чтобы сесть за стол." };
 		default:
 			return { state: status.state, text: status.text };
 	}

@@ -1,26 +1,27 @@
-$background-color: #000451;
+// Showbase palette (apps/web/tokens.css) in place of the SIGame blues; the names and uses are the original's.
+$background-color: #131314;
 
-$header-background-color: #04071B;
+$header-background-color: #080808;
 
-$highlighted-text-color: #7da2ff;
+$highlighted-text-color: #ffd52e;
 
-$table-cell-background-color: linear-gradient(180deg, #0737B8 0%, #0F2078 100%);
-$table-cell-border-color: #0D40CD;
-$table-cell-active-background-color: linear-gradient(180deg, #ece8a4 0%, #b6aa43 100%);
+$table-cell-background-color: #1b1b1d;
+$table-cell-border-color: rgba(206, 210, 215, 0.24);
+$table-cell-active-background-color: #ffd52e;
 
-$table-cell-selectable-background-color: #3a53d3;
+$table-cell-selectable-background-color: #252528;
 
-$active-button-background: linear-gradient(360deg, #C73B1C 0%, #e26f1d 100%);
+$active-button-background: #b8ec2f;
 
-$accept-button-background: linear-gradient(180deg, #27CB5C 0%, #0f8735 100%);
-$reject-button-background: linear-gradient(180deg, #ce2013 0%, #770e06 100%);
+$accept-button-background: #2f8a14;
+$reject-button-background: #d6304f;
 
-$cancel-button-background: linear-gradient(360deg, rgba(165, 165, 165, 1) 0%, rgba(128, 128, 128, 1) 100%);
-$cancel-hover-button-background: linear-gradient(360deg, rgba(225, 225, 225, 1) 0%, rgba(200, 200, 200, 1) 100%);
+$cancel-button-background: #303034;
+$cancel-hover-button-background: #3c3c41;
 
-$input-border: 3px solid #FF7C1E;
+$input-border: 3px solid #b8ec2f;
 
-$person-background: #161a3996;
+$person-background: rgba(27, 27, 29, 0.92);
 $person-background-pass: #808080ce;
 
-$me-color: #63a4ff;
+$me-color: #b8ec2f;

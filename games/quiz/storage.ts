@@ -105,6 +105,7 @@ export class Storage {
 			raw.push(...items);
 			if (!items.length || raw.length >= (page.total ?? 0)) break;
 		}
+		const russian = [...languages.values()].includes("ru-RU");
 		const links = new Map<string, string>();
 		const packs = raw
 			.filter((p) => typeof p.id === "string" && /^[0-9a-f-]{36}$/.test(p.id) && typeof p.name === "string")
@@ -136,7 +137,9 @@ export class Storage {
 					),
 				};
 			})
-			.filter((p) => links.has(p.id));
+			// As the original library for a Russian interface: only Russian packs. Sorted by date, the English and Serbian
+			// «SIGame mix» packs used to fill the whole first page (owner, 2026-12-17).
+			.filter((p) => links.has(p.id) && (!russian || p.language === "ru-RU"));
 		this.list = { at: Date.now(), packs, links };
 		return packs;
 	}

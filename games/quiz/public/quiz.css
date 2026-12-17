@@ -11,7 +11,7 @@ body {
 	margin: 0;
 	min-height: 100dvh;
 	color: var(--text);
-	background: var(--bg) url(/identity/pattern.svg) 0 0 / 240px;
+	background: var(--bg);
 	font: 450 16px / 1.45 var(--ui);
 	-webkit-font-smoothing: antialiased;
 }
@@ -119,7 +119,7 @@ select {
 	min-width: 0;
 	max-width: 100%;
 	padding-right: 44px;
-	background: var(--surface) url(/identity/chevron.svg) right 14px center / 18px no-repeat;
+	background: var(--surface) url(/identity/chevron.svg) right 14px center / 16px no-repeat;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	overflow: hidden;
@@ -462,19 +462,48 @@ a.button.primary {
 	font: 500 22px / 1 var(--pixel);
 	color: var(--lime);
 }
-.static {
-	margin: 0;
-	font-weight: 650;
-}
 .row-buttons.reset {
 	justify-content: flex-end;
 	margin-top: 12px;
 }
-/* The three tabs of «Новая игра» share one row. */
-.settings-tabs {
+/* «Тонкие настройки»: the original «Правила» and «Время», folded under the first screen. */
+.fine-settings {
+	margin: 14px 0 4px;
+	border-top: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06));
+}
+.fine-settings summary {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	color: var(--secondary);
+	font-weight: 700;
+	cursor: pointer;
+	list-style: none;
+}
+.fine-settings summary::-webkit-details-marker {
+	display: none;
+}
+/* The same pixel chevron as the lists: it says the row opens, and turns when it is open. */
+.fine-settings summary::after {
+	content: "";
+	width: 16px;
+	height: 16px;
+	background: url(/identity/chevron.svg) center / 16px no-repeat;
+}
+.fine-settings[open] summary::after {
+	transform: rotate(180deg);
+}
+.fine-settings summary:hover {
+	color: var(--text);
+}
+.fine-settings[open] summary {
+	color: var(--lime);
+}
+.empty-packs {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	max-width: 420px;
+	justify-items: start;
+	gap: 10px;
 }
 @media (max-width: 640px) {
 	.setting {
@@ -487,9 +516,6 @@ a.button.primary {
 	.setting-value > input,
 	.setting-value > select {
 		width: 100%;
-	}
-	.settings-tabs button {
-		padding: 0 8px;
 	}
 }
 
@@ -749,33 +775,6 @@ a.button.primary {
 	}
 }
 
-/* ---------- the table page: waiting for a seat ---------- */
-.si-wait {
-	position: fixed;
-	inset: 0;
-	z-index: 1000;
-	display: grid;
-	place-items: center;
-	padding: 24px;
-	background: var(--bg, #0d0d0f) url(/identity/pattern.svg) 0 0 / 240px;
-	color: var(--text, #f4f4f5);
-	font: 450 17px / 1.45 var(--ui, system-ui, sans-serif);
-	text-align: center;
-}
-.si-wait > div {
-	display: grid;
-	justify-items: center;
-	gap: 10px;
-	max-width: 460px;
-}
-.si-wait strong {
-	font-family: var(--display, inherit);
-	font-size: 28px;
-}
-.si-wait small {
-	color: var(--muted, #a1a1aa);
-}
-
 /* ---------- notices and dialogs ---------- */
 .notice {
 	position: fixed;
@@ -825,6 +824,7 @@ a.button.primary {
 .toast.error {
 	border-color: var(--red);
 }
+/* Dialogs of the organizer's lobby (ui.ts: "gate dialog"); the table page has its own in table.css. */
 .gate {
 	position: fixed;
 	inset: 0;

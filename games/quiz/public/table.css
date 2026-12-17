@@ -1,0 +1,93 @@
+/* The table page of «Своя игра» (the original SIGame client): only what this room adds over it, the
+   waiting screen until the engine seats a person and the Twitch sign-in for an invited player. The
+   table itself takes the Showbase look from the fork (games/sigame/web/src/showbase/ShowbaseTheme.css);
+   the lobby's quiz.css is not loaded here, so its generic rules do not reach the original layout.
+   Colours come from /tokens.css; the face is the one the table already bundles ('Showbase Sans', the same
+   Roboto Flex), so a player does not download the font twice. */
+
+[hidden] {
+	/* biome-ignore lint/complexity/noImportantStyles: the hidden attribute must beat the client's display rules */
+	display: none !important;
+}
+
+/* ---------- waiting for a seat ---------- */
+.si-wait {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: var(--bg, #080808);
+	color: var(--text, #f4f4f5);
+	font: 450 17px / 1.45 "Showbase Sans", system-ui, sans-serif;
+	text-align: center;
+}
+.si-wait > div {
+	display: grid;
+	justify-items: center;
+	gap: 10px;
+	max-width: 460px;
+}
+.si-wait strong {
+	font-stretch: 112%;
+	font-size: 28px;
+	font-weight: 800;
+}
+.si-wait p {
+	margin: 0;
+}
+.si-wait small {
+	color: var(--muted, #a1a1aa);
+}
+
+/* ---------- sign-in for an invited player ---------- */
+/* Above the waiting screen (1000): in 0.5.8 that screen covered the Twitch button. */
+.gate {
+	position: fixed;
+	inset: 0;
+	z-index: 1100;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	background: var(--bg, #080808);
+	color: var(--text, #f4f4f5);
+	font: 450 16px / 1.45 "Showbase Sans", system-ui, sans-serif;
+}
+.gate section {
+	width: min(440px, 100%);
+	padding: 28px;
+	border-radius: 24px;
+	background: var(--surface-2, #1b1b1d);
+	border: 1px solid var(--line, rgba(206, 210, 215, 0.24));
+	text-align: center;
+}
+.gate img {
+	width: 64px;
+	height: 64px;
+}
+.gate h2 {
+	margin: 8px 0;
+	font-stretch: 112%;
+	font-size: 28px;
+	font-weight: 800;
+}
+.gate p {
+	margin: 0 0 20px;
+	color: var(--secondary, #c9c9cf);
+}
+.gate .twitch {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 52px;
+	border-radius: 14px;
+	background: #9146ff;
+	color: #fff;
+	font-weight: 750;
+	text-decoration: none;
+}
+.gate .twitch:focus-visible {
+	outline: 3px solid var(--lime, #b8ec2f);
+	outline-offset: 2px;
+}

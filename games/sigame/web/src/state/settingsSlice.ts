@@ -4,7 +4,7 @@ import Constants from '../model/enums/Constants';
 import Sex from '../client/models/enums/Sex';
 import ButtonPressMode from '../model/ButtonPressMode';
 import TimeSettings from '../model/TimeSettings';
-import ThemeSettings, { DefaultHighlightedTextColor } from '../model/ThemeSettings';
+import ThemeSettings from '../model/ThemeSettings';
 import PenaltyType from '../model/enums/PenaltyType';
 
 export interface SettingsState {
@@ -55,11 +55,12 @@ const initialState: SettingsState = {
 	attachContentToTable: true,
 	showVideoAvatars: true,
 	theme: {
+		// Showbase: the table in the Showbase palette instead of the SIGame blue (src/showbase/ShowbaseTheme.css)
 		table: {
 			textColor: '#FFFFFF',
-			backgroundColor: '#0A0E30',
-			backgroundAlpha: 70,
-			highlightedTextColor: DefaultHighlightedTextColor,
+			backgroundColor: '#131314',
+			backgroundAlpha: 100,
+			highlightedTextColor: '#ffd52e',
 			fontFamily: undefined, // Default font family will be used
 			isHexagonal: false,
 			backgroundMode: 'solid',

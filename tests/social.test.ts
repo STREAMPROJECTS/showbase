@@ -739,3 +739,29 @@ test("a profile opens to its owner, friends and clan members only, without priva
 	expect((await eve.squads({ action: "leave" })).status).toBe(200);
 	expect((await view(eve, ann.id)).status).toBe(403);
 });
+
+test("a public profile opens to anyone without signing in, without friends, presence or private details", async () => {
+	const app = await launch();
+	const ann = app.account("Аня");
+	const bob = app.account("Боб");
+	const open = (user: unknown, cookie?: string) => app.call("profile-public", { data: { user }, ...(cookie ? { cookie } : {}) });
+	// Friends and a clan, to check that none of it leaks to strangers.
+	expect((await bob.friends({ action: "request", code: await ann.code() })).status).toBe(200);
+	expect((await ann.friends({ action: "accept", userId: bob.id })).status).toBe(200);
+	expect((await ann.squads({ action: "create", name: "Лото-клуб" })).status).toBe(200);
+	expect((await app.call("profile", { cookie: ann.cookie, data: { name: "Аня", bio: "Закрываю карточку первой", avatar: "cat", background: "ocean", accent: "pink" } })).status).toBe(200);
+	const seen = await open(ann.id);
+	expect(seen.status).toBe(200);
+	expect(seen.body).toMatchObject({ id: ann.id, name: "Аня", avatar: "🐱", squad: "Лото-клуб", style: { bio: "Закрываю карточку первой", background: "ocean", accent: "pink" } });
+	expect(Object.keys(seen.body).sort()).toEqual(["avatar", "id", "name", "squad", "stats", "style"]);
+	expect(Object.keys(seen.body.style as object).sort()).toEqual(["accent", "background", "bio", "frame", "title"]);
+	expect(JSON.stringify(seen.body)).not.toMatch(/friendCode|friends|online|lastSeen|library|email|example\.invalid|device/);
+	// The same for a signed-in visitor; an unknown id is 404, a malformed request 400.
+	expect((await open(ann.id, bob.cookie)).body).toEqual(seen.body);
+	expect((await open(randomUUID())).status).toBe(404);
+	expect((await open("not-a-uuid")).status).toBe(400);
+	expect((await app.call("profile-public", { data: { user: ann.id, extra: 1 } })).status).toBe(400);
+	// A read, but a POST: a page of another site cannot make the visitor's browser ask for it.
+	expect((await app.call("profile-public", { data: { user: ann.id }, headers: { Origin: "https://elsewhere.example" } })).status).toBe(403);
+	expect((await app.call("profile-public", { method: "GET" })).status).toBe(404);
+});

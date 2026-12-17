@@ -111,6 +111,7 @@ function invites(only?: string) {
 		}
 		if (
 			(role === "owner" || role === "overlay") &&
+			hasPage &&
 			(!only || only === `local_${role}`)
 		) {
 			links[`local_${role}`] =

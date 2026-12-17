@@ -8,7 +8,7 @@
 html { background:var(--bg) }
 body {
  margin:0; min-height:100vh; color:var(--text);
- background:var(--bg) url(/identity/pattern.svg) 0 0/240px;
+ background:var(--bg);
  font:450 15px/1.5 var(--ui); font-stretch:100%;
  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
 }
@@ -18,7 +18,7 @@ button,select { cursor:pointer }
 button { background:none; border:0; padding:0 }
 button:disabled { opacity:.6; cursor:wait }
 :focus-visible { outline:3px solid var(--lime); outline-offset:3px }
-svg { width:20px; height:20px; fill:currentColor; flex:none }
+svg { width:16px; height:16px; fill:currentColor; flex:none }
 h1,h2,h3,p,figure,ol { margin:0 }
 h1,h2,h3,.brand { font-family:var(--display) }
 h1 { font-size:clamp(36px,4.6vw,60px); line-height:1.02; font-weight:880; font-stretch:114%; letter-spacing:-.025em }
@@ -46,7 +46,7 @@ nav a {
  background:rgba(255,255,255,.03); color:var(--text); font-weight:640; font-size:15px; white-space:nowrap;
  transition:border-color var(--motion),background var(--motion),color var(--motion);
 }
-nav a svg { display:none; width:20px; height:20px }
+nav a svg { display:none; width:16px; height:16px }
 /* Developers live in the footer on wide screens; the download is the one coloured pill. */
 nav a[href="#developers"] { display:none }
 nav a[href="#download"]:not([aria-current]) { background:var(--lime); border-color:var(--lime); color:var(--ink) }
@@ -61,7 +61,7 @@ nav a[aria-current] .nav-fill { background:var(--paper) }
 }
 #search:focus-within { border-color:var(--paper) }
 #search-icon { display:flex; color:var(--muted) }
-#search-icon svg { width:18px; height:18px }
+#search-icon svg { width:16px; height:16px }
 #query { width:100%; min-width:0; border:0; background:transparent; color:var(--text); outline:0 }
 #query::-webkit-search-cancel-button { filter:invert(1) }
 kbd { display:grid; place-items:center; min-width:22px; height:22px; border-radius:7px; border:1px solid var(--line); color:var(--muted); font:500 12px var(--mono) }
@@ -107,7 +107,7 @@ footer a:not(.brand):hover { color:var(--text) }
  border-radius:var(--pill); border:1.5px solid transparent; font-weight:760; font-size:16px; white-space:nowrap;
  transition:transform var(--motion) var(--spring),background var(--motion),border-color var(--motion),filter var(--motion);
 }
-.button svg { width:20px; height:20px }
+.button svg { width:16px; height:16px }
 .primary { background:var(--lime); color:var(--ink) }
 .secondary { background:rgba(255,255,255,.04); border-color:var(--line); color:var(--text) }
 .button.twitch { background:var(--twitch); color:#fff }
@@ -156,7 +156,7 @@ footer a:not(.brand):hover { color:var(--text) }
 .fields input[type=checkbox] { width:22px; height:22px; accent-color:var(--lime) }
 .genre { display:inline-flex; align-items:center; gap:10px; font-weight:680; color:var(--secondary) }
 .genre select { min-height:44px; border-radius:var(--pill); padding:0 40px 0 18px; appearance:none;
- background:var(--surface-2) url(/identity/chevron.svg) right 14px center/18px no-repeat }
+ background:var(--surface-2) url(/identity/chevron.svg) right 14px center/16px no-repeat }
 
 /* Join by code */
 .join-form label { font-weight:780; font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted) }
@@ -277,12 +277,12 @@ footer a:not(.brand):hover { color:var(--text) }
 .lobby > svg { color:var(--muted) }
 .lobby:hover { border-color:var(--line-strong); transform:translateX(3px) }
 .tile-icon { display:grid; place-items:center; width:48px; height:48px; flex:none; border-radius:16px; background:var(--violet); color:#fff }
-.tile-icon svg { width:24px; height:24px }
+.tile-icon svg { width:32px; height:32px }
 
 /* Empty and quiet states */
 .empty,.live-empty { display:grid; justify-items:center; gap:8px; padding:36px 20px; text-align:center; border-radius:22px; border:1.5px dashed var(--line) }
 .empty > span { display:grid; place-items:center; width:68px; height:68px; margin-bottom:6px; border-radius:50%; background:var(--lime); color:var(--ink) }
-.empty > span svg { width:30px; height:30px }
+.empty > span svg { width:32px; height:32px }
 .empty h1,.empty h2,.live-empty p:first-child { font:820 22px/1.2 var(--display); font-stretch:108%; color:var(--text) }
 .empty p { max-width:46ch }
 .empty .button,.live-empty .button { margin-top:10px }
@@ -376,6 +376,9 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 .profile-head p { margin:2px 0 0; opacity:.85 }
 .profile-head .bio { opacity:1; font-weight:650; overflow-wrap:anywhere }
 .profile-head .button.small { min-height:40px; margin-top:12px; padding:0 18px; font-size:14px; border-color:currentColor; color:inherit; background:rgba(11,11,12,.12) }
+.profile-actions { display:flex; flex-wrap:wrap; gap:0 8px }
+/* On a phone the name and the buttons move under the picture once they no longer fit beside it. */
+@media (max-width:640px) { .profile-head { flex-wrap:wrap } .profile-head > div { flex:1 1 200px; min-width:0 } }
 [data-bg=violet] { --tone:var(--violet); --tone-ink:#fff }
 [data-bg=sunset] { --tone:#ff7a3d; --tone-ink:var(--ink) }
 [data-bg=ocean] { --tone:#1f5fd6; --tone-ink:#fff }
@@ -423,7 +426,7 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 .achievement { display:flex; align-items:flex-start; gap:12px; padding:14px; border-radius:18px; background:var(--surface-2); border:1.5px solid var(--line-soft) }
 .achievement[data-earned="false"] { background:transparent; border-style:dashed; border-color:var(--line) }
 .achievement-mark { display:grid; place-items:center; width:40px; height:40px; flex:none; border-radius:14px; background:var(--lime); color:var(--ink) }
-.achievement-mark svg { width:22px; height:22px }
+.achievement-mark svg { width:16px; height:16px }
 .achievement[data-earned="false"] .achievement-mark { background:var(--surface-3); color:var(--muted) }
 .achievement > div { min-width:0 }
 .achievement b { display:block; font-size:15px }

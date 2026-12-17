@@ -152,6 +152,11 @@ export function profilePage(m: Model, sub: string) {
 	return page(m, ownShown(m), sub === "public" ? "preview" : "own");
 }
 
+// Every profile is public on the site (profile-public.sql): the page opens without signing in.
+const sitePage = (m: Model, id: string) =>
+	m.account.cloud && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)
+		? `<button class="pill" type="button" data-act="site" data-path="/#user/${esc(id)}">${icon("arrow-up-right")}Профиль на сайте</button>`
+		: "";
 const backHead = () => `<div class="page-head"><div><button class="text-button back-link" type="button" data-act="back">${icon("arrow-left")}Назад</button></div></div>`;
 
 function page(m: Model, p: Shown, mode: Mode) {
@@ -164,10 +169,10 @@ function page(m: Model, p: Shown, mode: Mode) {
 			? `<button class="pill" type="button" data-act="go" data-tab="profile" data-sub="edit">${icon("sliders-horizontal")}Редактировать профиль</button><button class="pill" type="button" data-act="go" data-tab="profile" data-sub="public">${icon("eye")}Как видят другие</button>`
 			: mode === "preview"
 				? `<button class="pill" type="button" data-act="go" data-tab="profile" data-sub="">${icon("arrow-left")}Вернуться к своему профилю</button>`
-				: `<button class="pill" type="button" data-act="back">${icon("arrow-left")}Назад</button>`;
+				: `<button class="pill" type="button" data-act="back">${icon("arrow-left")}Назад</button>${sitePage(m, p.id)}`;
 	const banner =
 		mode === "preview"
-			? `<p class="notice preview-note">${icon("eye")}Так ваш профиль видят друзья и участники клана. Код друга, вход и настройки видите только вы.</p>`
+			? `<p class="notice preview-note">${icon("eye")}Так ваш профиль видят друзья и участники клана. На сайте он открыт всем, но без друзей, статуса в сети и кода друга.</p>`
 			: "";
 	return `${banner}<section class="profile-hero" data-bg="${esc(p.look.background)}" data-accent="${esc(p.look.accent)}">
 		<span class="framed" data-frame="${esc(p.look.frame)}">${avatar(p.name, p.picture, p.id, "xl")}</span>
@@ -257,7 +262,7 @@ function aside(m: Model, p: Shown, mode: Mode, earned: ReturnType<typeof earnedL
 		<section class="page-card side"><header class="card-head"><h2>Игры</h2><span class="count">${p.library.length}</span></header>${games}</section>
 		<section class="page-card side"><header class="card-head"><h2>Друзья</h2><span class="count">${p.friends}</span>${own ? `<button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button>` : ""}</header>${friends}</section>
 		${p.squad ? `<section class="page-card side"><header class="card-head"><h2>Клан</h2></header><p><b>${esc(p.squad)}</b></p></section>` : ""}
-		${own ? `<div class="button-row">${m.account.cloud ? `<button class="pill" type="button" data-act="site" data-path="/#profile">${icon("arrow-up-right")}Профиль на сайте</button>` : ""}<button class="pill" type="button" data-act="logout"${attr("disabled", m.account.signingOut)}>${m.account.signingOut ? "Выходим…" : "Выйти"}</button></div>` : ""}`;
+		${own ? `<div class="button-row">${sitePage(m, m.account.id)}<button class="pill" type="button" data-act="logout"${attr("disabled", m.account.signingOut)}>${m.account.signingOut ? "Выходим…" : "Выйти"}</button></div>` : ""}`;
 }
 
 // ---------- «Редактировать профиль» ----------

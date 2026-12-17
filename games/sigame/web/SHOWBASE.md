@@ -88,7 +88,12 @@ Added:
   creation, PIN), which Showbase does not use.
 - `src/showbase/ShowbaseOverlay.tsx`, `ShowbaseOverlay.css`: the OBS scene (`view: 'overlay'`): the
   game table with players' names and scores, as in the upstream table-only library build, in a 16:9
-  frame on a solid background, without chat, menus, side panels or buttons.
+  frame on a solid background, without chat, menus, side panels or buttons. Since Showbase 0.5.9 no
+  room links it (the owner found it useless, 2026-12-17); the code stays for a later decision.
+- `src/showbase/ShowbaseTheme.css`: the Showbase look over the original layout (2026-12-17): flat
+  page background instead of the hexagon picture, Showbase surfaces, lime main action, yellow prices
+  in the Showbase pixel face, the Roboto Flex face. Positions, sizes and behaviour are not touched.
+- `assets/showbase/fonts/`: Roboto Flex (SIL OFL, `ROBOTO-FLEX-OFL.txt`) and Showbase's own pixel face.
 - `src/showbase/index-template.ejs`: page template that loads `sigame-session.js` as a module and
   `config.js` deferred before the bundle, without inline scripts or styles.
 - `src/showbase/build/emoji-picker-loader.js`, `src/showbase/emoji-picker.css` (placeholder): the
@@ -104,7 +109,9 @@ Changed:
 
 - `src/Index.tsx`: start-up without server discovery, Firebase, service worker, host detection,
   login, license or menu: creates `ShowbaseHostClient`, renders the app and dispatches the Showbase
-  join; imports the emoji picker stylesheet. Interface language Russian unless the person chose another one in the settings; the page title is «Своя игра · Showbase» (`showbaseTitle`).
+  join; imports the emoji picker stylesheet and `ShowbaseTheme.css`. Game sounds are on by default,
+  as in the desktop SIGame (the web client had them off); a state saved before 0.5.9 gets the sounds
+  and the Showbase table colours once, later choices in the settings stay. Interface language Russian unless the person chose another one in the settings; the page title is «Своя игра · Showbase» (`showbaseTitle`).
 - `src/logic/actionCreators.ts`: `initShowbaseAsync` (join, set the login to the returned name,
   enter `Path.Room` with the returned role, or show the join error) and `leaveShowbaseGame`;
   `connectToSIHostAsync` no longer connects to SignalR.
@@ -126,8 +133,14 @@ Changed:
 - `src/components/tableContext/ReportPanel/ReportPanel.tsx`: no Steam rating link.
 - `src/components/views/Error/ErrorView.tsx`: a «Back to Showbase» button when the session script is present.
 - `src/model/resources/localization.ts`: includes the Showbase strings.
+- `src/scss/_variables.scss`: the shared colours (backgrounds, table cells, main, accept, reject and
+  cancel buttons, input border, own name) in the Showbase palette.
+- `src/state/settingsSlice.ts`: the default table theme in the Showbase palette.
+- `src/components/common/ChatInputEmojiPicker/ChatInputEmojiPicker.tsx`: Russian category names and
+  no English-only search in a Russian room.
 - `webpack.config.js`: `--env showbase=true` build (no Workbox, plain `config.js`, Showbase template,
-  deferred scripts in `<head>`, CSS extracted with `experiments.css`, emoji picker loader, stubs).
+  deferred scripts in `<head>`, CSS extracted with `experiments.css`, emoji picker loader, stubs);
+  `.woff2` fonts as files.
 - `package.json`: `build-showbase` script.
 
 The upstream build scripts are kept, but `src/Index.tsx` now always starts the Showbase variant.

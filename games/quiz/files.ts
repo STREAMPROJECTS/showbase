@@ -1,5 +1,5 @@
 // The public files of «Своя игра»: the only paths the site and the local screen serve for it.
-// The table (players, spectators, the showman and the OBS scene) is the original SIGame web client,
+// The table (players, spectators and the showman) is the original SIGame web client,
 // a GPL-3.0 fork of SIOnline built into games/sigame/web/dist; the organizer's lobby is ours.
 // HTML, CSS and images are served from the source; our page scripts are compiled from public/*.ts.
 import { existsSync, readdirSync } from "node:fs";
@@ -9,7 +9,8 @@ export const quizPages = {
 	spectator: "/quiz/",
 	owner: "/quiz/host.html",
 	admin: "/quiz/host.html",
-	overlay: "/quiz/",
+	// No OBS scene: the original SIGame has none, and the owner found it useless (2026-12-17). A streamer
+	// captures the showman's own table.
 } as const;
 
 /** The transport shim: the server writes the relay origin and the local flag into it. */
@@ -60,6 +61,7 @@ export const quizFiles: readonly (readonly [
 	["/quiz/ENGINE-LICENSE.txt", "games/sigame/engine/LICENSE", "text/plain; charset=utf-8"],
 	["/quiz/host.html", "games/quiz/public/host.html", html],
 	["/quiz/quiz.css", "games/quiz/public/quiz.css", "text/css"],
+	["/quiz/table.css", "games/quiz/public/table.css", "text/css"],
 	["/quiz/mark.svg", "games/quiz/public/mark.svg", "image/svg+xml"],
 	script("session"),
 	script("ui"),

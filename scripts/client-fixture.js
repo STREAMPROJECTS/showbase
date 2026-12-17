@@ -3,11 +3,13 @@
 (() => {
 	const scene = new URLSearchParams(location.search).get("scene") || "idle";
 	const now = Date.now();
+	// The signed-in account; a real id, as the client opens its public page on the site by it.
+	const me = "5b0c9a7e-3f1d-4c2a-9e6b-7d8f0a1b2c3d";
 	// Mirrors the production /api/catalog (December 2026) so the review sees every real card.
 	const catalog = [
 		{"id": "lotomal", "title": "Lotomal", "tagline": "Числа, карточки и живой ведущий.", "description": "Русское лото для стрима с живым ведущим. Стример запускает игру в Showbase на своём компьютере — он же и сервер игры, сайт Showbase только помогает игрокам его найти. Зрители заходят по одной ссылке с телефона или компьютера, входят через Twitch и получают свою карточку: 15 чисел от 1 до 90.\n\nВедущий тянет бочонки на своём экране или поручает это оператору. Каждое выпавшее число появляется у всех игроков и на сцене OBS, а отмечать его на карточке каждый игрок должен сам: зевнул — пропустил. Кто первым закроет все 15 чисел, забирает раунд.\n\nПока лобби набирается, сцена OBS показывает код комнаты и кто уже зашёл, во время игры — последний бочонок и все выпавшие числа. Пока ждут начала, игроки выбирают, чем закрашивать числа: готовые стили или свой. Победы и достижения попадают в профиль Showbase. Очки виртуальные: без ставок и денежных призов.", "status": "available", "category": "Лото", "version": "0.2.1", "developer": "Showbase", "players": "До 1000 игроков", "free": false},
 		{"id": "wheel-show", "title": "Поле чудес", "tagline": "Три игрока, слово и барабан.", "description": "Будущий формат шоу со словами. Игроки открывают буквы, ведущий управляет очередностью и раундами. Пакет для Showbase пока не опубликован.", "status": "soon", "category": "Слова", "version": "", "developer": "Showbase", "players": "3 игрока", "free": false},
-		{"id": "quiz-board", "title": "Своя игра", "tagline": "Оригинальная «Своя игра»: табло тем, кнопка, кот в мешке и финал.", "description": "Оригинальная «Своя игра» (SIGame): те же правила и тот же стол, что в SIGame Online. Ведущий выбирает пак в библиотеке вопросов — готовые паки сообщества скачиваются в один клик — загружает свой файл .siq или собирает пак прямо в лобби. Картинки, звук и видео из пака видят игроки и сцена OBS.\n\nЗа столом до 12 игроков, остальные смотрят. Тип игры на выбор: классическая, упрощённая, квиз и игра по очереди; есть устная игра для эфира. Вопросы со ставкой, кот в мешке, вопросы без риска и финальный раунд работают как в оригинале.\n\nИгроки заходят по одной ссылке и входят через Twitch. Игра идёт на компьютере ведущего, паки остаются у него. Очки виртуальные: без ставок на деньги и призов.", "status": "available", "category": "Викторина", "version": "0.2.0", "developer": "Paracetamol", "players": "До 12 игроков и зрители", "free": false},
+		{"id": "quiz-board", "title": "Своя игра", "tagline": "Оригинальная «Своя игра»: табло тем, кнопка, кот в мешке и финал.", "description": "Оригинальная «Своя игра» (SIGame): те же правила и тот же стол, что в SIGame Online. Ведущий выбирает пак в библиотеке паков — готовые русские паки сообщества скачиваются в один клик — загружает свой файл .siq или собирает пак прямо в лобби. Картинки, звук и видео из пака видят все за столом.\n\nЗа столом до 12 игроков, остальные смотрят. Ведущий — человек, игроки по умолчанию отвечают голосом, как на эфире; тип игры можно сменить на упрощённую, квиз или игру по очереди. Вопросы со ставкой, кот в мешке, вопросы без риска и финальный раунд работают как в оригинале.\n\nИгроки заходят по одной ссылке и входят через Twitch. Игра идёт на компьютере ведущего, паки остаются у него. Очки виртуальные: без ставок на деньги и призов.", "status": "available", "category": "Викторина", "version": "0.2.0", "developer": "Paracetamol", "players": "До 12 игроков и зрители", "free": false},
 	];
 	const running = scene === "running";
 	const signedIn = scene !== "guest";
@@ -24,13 +26,13 @@
 		},
 		acknowledged: true, busy: false, stopped: false, notice: "",
 		events: ["12:01:04    Открыт Showbase Host", "12:03:40    Лобби запущено", "12:03:42    Связь с relay установлена"],
-		account: { id: signedIn ? "me" : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true, twitchAvatar: "", style: { bio: "", background: "violet", avatar: "twitch", accent: "lime", frame: "none", title: "", avatarVersion: 0 } },
+		account: { id: signedIn ? me : "", name: signedIn ? "Ведущий Олег" : "", avatar: "", twitch: signedIn, discovery: true, library: signedIn ? ["lotomal"] : [], signingIn: false, signingOut: false, cloud: true, twitchAvatar: "", style: { bio: "", background: "violet", avatar: "twitch", accent: "lime", frame: "none", title: "", avatarVersion: 0 } },
 		streams: { loading: false, status: "ok", items: [] },
 		update: { busy: false, status: "", pending: "" },
 		autostart: { available: true, enabled: false },
 	};
 	const social = {
-		me: { id: "me", name: "Ведущий Олег", avatar: null, friendCode: "K7M2Q9XD" },
+		me: { id: me, name: "Ведущий Олег", avatar: null, friendCode: "K7M2Q9XD" },
 		friends: [
 			{ id: "f1", name: "Арина", avatar: null, status: "online", lastSeen: now - 20000, squadId: "s1" },
 			{ id: "f2", name: "Max_Play", avatar: null, status: "online", lastSeen: now - 40000, squadId: "s1" },
@@ -40,8 +42,8 @@
 		],
 		incoming: [{ id: "r1", name: "Pixel_Gosha", avatar: null, at: now - 600000 }],
 		outgoing: [{ id: "r2", name: "Соня", avatar: null, at: now - 7200000 }],
-		squad: { id: "s1", name: "Вечерний лото-клуб", leaderId: "me", createdAt: now - 86400000, members: [
-			{ id: "me", name: "Ведущий Олег", avatar: null, status: "online", leader: true },
+		squad: { id: "s1", name: "Вечерний лото-клуб", leaderId: me, createdAt: now - 86400000, members: [
+			{ id: me, name: "Ведущий Олег", avatar: null, status: "online", leader: true },
 			{ id: "f1", name: "Арина", avatar: null, status: "online", leader: false },
 			{ id: "f2", name: "Max_Play", avatar: null, status: "online", leader: false },
 		], invited: [{ id: "f3", name: "Тимур" }], lobby: running ? { code: "7F3A91C2", gameId: "lotomal", sharedAt: now - 60000 } : null },
@@ -81,7 +83,7 @@
 				const emoji = { fox: "🦊", owl: "🦉", robot: "🤖", crown: "👑" };
 				Object.assign(model.account, { name, style, avatar: emoji[style.avatar] ?? (style.avatar === "twitch" ? "" : "🎲") });
 				push();
-				return reply(id, { status: 200, body: { user: { id: "me", name, style }, library: model.account.library } });
+				return reply(id, { status: 200, body: { user: { id: me, name, style }, library: model.account.library } });
 			}
 			if (op === "platform" && args.path === "/api/profile-stats") return reply(id, signedIn ? { status: 200, body: stats } : { status: 401, body: {} });
 			// A friend's profile as the platform returns it (profile-view.sql): their look, games and achievements.

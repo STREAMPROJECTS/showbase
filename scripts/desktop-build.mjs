@@ -114,7 +114,7 @@ for (const file of ["index.html", "client.css"]) copy(join("apps/client", file),
 }
 for (const file of readdirSync("dist/apps/client").filter((name) => name.endsWith(".js")))
 	copy(join("dist/apps/client", file), join(clientFolder, file));
-for (const part of ["fonts", "fonts.css", "icons.svg", "pattern.svg", "chevron.svg", "stickers", "licenses", "DESIGN_TOKENS.css"])
+for (const part of ["fonts", "fonts.css", "icons.svg", "chevron.svg", "stickers", "licenses", "DESIGN_TOKENS.css"])
 	copy(join("apps/store/identity", part), join(clientFolder, "identity", part));
 copy("apps/web/brand.webp", join(clientFolder, "brand.webp"));
 // WebView2 asks for a favicon on its own; without one every start logs a missing file.

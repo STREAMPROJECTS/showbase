@@ -415,6 +415,16 @@ export interface PersonProfile {
 	library: string[];
 	stats: ProfileStats;
 }
+// Anyone's profile on the site, as Steam's public profile: no sign-in needed (profile-public.sql). The name,
+// the picture, the look, the clan and the games with achievements; never friends, presence or private details.
+export interface PublicProfile {
+	id: string;
+	name: string;
+	avatar: string | null;
+	style: Omit<ProfileStyle, "avatar" | "avatarVersion">;
+	squad: string | null;
+	stats: ProfileStats;
+}
 // The SQL functions in stats.sql raise exactly these keys as messages.
 const statsFailures = {
 	invalid: [400, "Проверьте результаты раунда."],
@@ -459,5 +469,7 @@ export interface PlatformStore {
 	profileStats(ctx: Context): Promise<ProfileStats>;
 	// Only for oneself, friends and members of the same clan; anyone else gets 403.
 	profileOf(user: string, ctx: Context): Promise<PersonProfile>;
+	// Public: anyone, signed in or not; an unknown id gets 404.
+	publicProfile(user: string): Promise<PublicProfile>;
 	close(): void;
 }

@@ -1,6 +1,7 @@
-// The built-in pack: a game is possible before anyone downloads anything. Written by Paracetamol.
-import type { QuestionType } from "./model.js";
-import type { Draft, DraftQuestion } from "./write.js";
+// A full pack for tests, saved through the editor path as an organizer would. Until 0.5.8 it shipped as the
+// built-in warm-up pack; the owner removed it from the product (2026-12-17).
+import type { QuestionType } from "../../games/quiz/model.js";
+import type { Draft, DraftQuestion } from "../../games/quiz/write.js";
 
 type Line = [
 	price: number,
@@ -23,8 +24,8 @@ const theme = (name: string, lines: Line[]) => ({
 	),
 });
 
-export const demoPack: Draft = {
-	name: "Разминка от Paracetamol",
+export const testPack: Draft = {
+	name: "Проверочный пак",
 	authors: ["Paracetamol"],
 	rounds: [
 		{

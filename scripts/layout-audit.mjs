@@ -37,6 +37,8 @@ function inspect() {
 	};
 	const shown = (el) => {
 		if (!el.getClientRects().length) return false;
+		// Content of a closed <details> (and other content-visibility: hidden) has boxes but is not drawn.
+		if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return false;
 		const style = getComputedStyle(el);
 		if (style.clip === "rect(0px, 0px, 0px, 0px)" || style.clipPath === "inset(50%)") return false;
 		return style.visibility !== "hidden" && Number(style.opacity) > 0.05;
@@ -290,13 +292,13 @@ try {
 		stops.unshift(() => server.stop());
 		await server.ready("alpha_ready");
 		const origin = `http://127.0.0.1:${port}`;
-		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "download", "developers", "settings", "missing"];
+		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "user/00000000-0000-4000-8000-000000000000", "download", "developers", "settings", "missing"];
 		for (const width of [320, 360, 390, 768, 1024, 1280, 1440, 1920]) {
 			await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
 			for (const route of routes) {
 				await page.goto(`${origin}/${route ? `#${route}` : ""}`);
 				await page.locator('main[aria-busy="false"]').waitFor();
-				await page.getByText(/^(Проверяем эфиры|Ищем активные комнаты)…$/).first().waitFor({ state: "hidden" });
+				await page.getByText(/^(Проверяем эфиры|Ищем активные комнаты|Загружаем профиль)…$/).first().waitFor({ state: "hidden" });
 				const label = `site-${width}-${route || "home"}`;
 				await check(label, null);
 				if (shots && (width === 390 || width === 1440)) await page.screenshot({ path: join(out, `${label.replace(/[^\w.-]+/g, "_")}.png`), fullPage: true });

@@ -6,11 +6,12 @@
 export type GameMode = "Classic" | "Sequential" | "Quiz" | "TurnTaking";
 export const gameModes: readonly GameMode[] = ["Classic", "Sequential", "Quiz", "TurnTaking"];
 
-/** «Тип игры» with the hints the original shows under the list. */
-export const gameTypes: { id: GameMode; name: string; hints: string[] }[] = [
+/** «Тип игры» with the hints the original shows under the list and one plain line for the first screen. */
+export const gameTypes: { id: GameMode; name: string; short: string; hints: string[] }[] = [
 	{
 		id: "Classic",
 		name: "Классическая",
+		short: "Как в телеигре: игроки выбирают вопросы на табло и жмут кнопку, в конце финал со ставками.",
 		hints: [
 			"Перед началом игры показываются темы раундов",
 			"Таблица: вопросы выбираются игроками. Основной тип вопроса: с кнопкой",
@@ -20,6 +21,7 @@ export const gameTypes: { id: GameMode; name: string; hints: string[] }[] = [
 	{
 		id: "Sequential",
 		name: "Упрощённая",
+		short: "Вопросы табло идут по порядку, выбирать не нужно.",
 		hints: [
 			"Таблица: вопросы играются по очереди. Основной тип вопроса: с кнопкой",
 			"Список тем: удаляются темы и играется последняя. Основной тип вопроса: для всех со ставкой",
@@ -28,11 +30,13 @@ export const gameTypes: { id: GameMode; name: string; hints: string[] }[] = [
 	{
 		id: "Quiz",
 		name: "Квиз",
+		short: "На каждый вопрос отвечают все игроки.",
 		hints: ["Таблица: вопросы играются по очереди. Основной тип вопроса: для всех", "Список тем: вопросы играются по очереди. Основной тип вопроса: для всех"],
 	},
 	{
 		id: "TurnTaking",
 		name: "Игра по очереди",
+		short: "Игроки ходят по очереди и отвечают на свой вопрос.",
 		hints: [
 			"Таблица: вопросы выбираются игроками. Основной тип вопроса: для себя. После каждого вопроса ход переходит к следующему игроку",
 			"Список тем: удаляются темы и играется последняя. Основной тип вопроса: для всех со ставкой",
@@ -62,10 +66,11 @@ export interface Rules {
 	DisplayAnswerOptionsLabels: boolean;
 }
 
-/** The engine's defaults (RulesSettings.Default). */
+/** The engine's defaults (RulesSettings.Default), except «Устная игра»: on Showbase the showman is the organizer,
+ * a person on stream, and players answer by voice (owner, 2026-12-17). */
 export const defaultRules: Rules = {
 	GameMode: "Classic",
-	Oral: false,
+	Oral: true,
 	OralPlayersActions: true,
 	Managed: false,
 	PlayAllThemesInThemesRemovalRound: false,

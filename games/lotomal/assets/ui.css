@@ -16,7 +16,7 @@ body[data-game="lotomal"] #game {
 body[data-game="lotomal"]:not(.overlay) {
 	background:
 		radial-gradient(ellipse at 72% 18%, rgba(53, 35, 72, 0.85), transparent 62%) fixed,
-		var(--bg) url(/identity/pattern.svg) 0 0 / 240px;
+		var(--bg);
 }
 
 .lm {

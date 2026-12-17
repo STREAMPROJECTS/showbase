@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { quizFiles, quizPages, quizSession } from "../games/quiz/files.js";
-import { demoPack } from "../games/quiz/demo-pack.js";
+import { testPack } from "./fixtures/quiz-draft.js";
 import { PackError, parseContent, storeContent, unpackPack } from "../games/quiz/siq.js";
 import { cleanDraft, contentXml, DraftError } from "../games/quiz/write.js";
 import { parseXml, XmlError } from "../games/quiz/xml.js";
@@ -131,8 +131,8 @@ test("a pack made in the lobby is written in format 5 and reads back", async () 
 	expect(() => cleanDraft({ name: "x", rounds: Array.from({ length: 11 }, () => ({ themes: [] })) })).toThrow(/10 раундов/);
 });
 
-test("the built-in pack is a valid format-5 pack by Paracetamol", () => {
-	const parsed = parseContent(contentXml(demoPack));
+test("the editor writes a valid format-5 pack with a final round", () => {
+	const parsed = parseContent(contentXml(testPack));
 	expect(parsed.authors).toEqual(["Paracetamol"]);
 	expect(parsed.rounds.length).toBeGreaterThanOrEqual(2);
 	expect(parsed.rounds.at(-1)?.final).toBe(true);
@@ -260,8 +260,9 @@ test("the public file list points at real sources and keeps the pages separate",
 		spectator: "/quiz/",
 		owner: "/quiz/host.html",
 		admin: "/quiz/host.html",
-		overlay: "/quiz/",
 	});
+	// No OBS scene for «Своя игра» (owner, 2026-12-17).
+	expect(quizPages).not.toHaveProperty("overlay");
 	expect(quizSession).toBe("/quiz/session.js");
 	const urls = quizFiles.map(([url]) => url);
 	expect(new Set(urls).size).toBe(urls.length);

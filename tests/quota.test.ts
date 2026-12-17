@@ -103,5 +103,7 @@ describe("quota registry", () => {
 		// The two routes 0.5.7 left out (review of 2026-12-16).
 		expect(quotaGroups.get("POST /api/avatar")).toBe("account");
 		expect(quotaGroups.get("POST /api/profile-view")).toBe("read");
+		// The public profile is read without signing in: the shared «read» budget limits it on Vercel.
+		expect(quotaGroups.get("POST /api/profile-public")).toBe("read");
 	});
 });

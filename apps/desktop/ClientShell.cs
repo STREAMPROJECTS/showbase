@@ -414,8 +414,10 @@ namespace Showbase
                     return null;
                 case "site":
                     {
-                        var path = ArgText(args, "path", 40);
-                        if (!new HashSet<string> { "/", "/#profile", "/#catalog", "/#lobbies", "/#streams", "/#download" }.Contains(path))
+                        var path = ArgText(args, "path", 60);
+                        // A fixed page, or anyone's public profile by the account id (open without signing in).
+                        if (!new HashSet<string> { "/", "/#profile", "/#catalog", "/#lobbies", "/#streams", "/#download" }.Contains(path)
+                            && !Regex.IsMatch(path, @"\A/#user/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"))
                             throw new ShellRefusal("Некорректный адрес.");
                         Open(new Uri(new Uri(PublicSite), path).AbsoluteUri);
                         return null;

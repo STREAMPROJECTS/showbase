@@ -19,6 +19,7 @@ import {
 	friendCodeAlphabet,
 	loggedOut,
 	type PersonProfile,
+	type PublicProfile,
 	PlatformError,
 	type PlatformStore,
 	type PlayTicket,
@@ -726,6 +727,23 @@ export class LocalPlatform implements PlatformStore {
 				.prepare("SELECT game_id FROM library WHERE user_id=? ORDER BY game_id")
 				.all(user)
 				.map((r) => String(r.game_id)),
+			stats: this.statsOf(user),
+		};
+	}
+	// Anyone's public profile, signed in or not (profile-public.sql on the hosted platform).
+	async publicProfile(user: string): Promise<PublicProfile> {
+		const account = this.get("SELECT name FROM accounts WHERE id=?", user);
+		if (!account) throw new PlatformError(404, "Профиль не найден.");
+		const style = storedStyle.parse(
+			this.get("SELECT bio,background,avatar,accent,frame,title,avatar_version FROM profile_style WHERE user_id=?", user) ?? {},
+		);
+		const { avatar: _avatar, avatarVersion: _version, ...look } = style;
+		return {
+			id: user,
+			name: String(account.name),
+			avatar: picture(style, null, this.uploaded(user)),
+			style: look,
+			squad: optionalText(this.get("SELECT s.name FROM squad_members m JOIN squads s ON s.id=m.squad_id WHERE m.user_id=?", user)?.name),
 			stats: this.statsOf(user),
 		};
 	}

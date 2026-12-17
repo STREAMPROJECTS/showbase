@@ -21,6 +21,7 @@ import {
 	profileFace,
 	profileForm,
 	profileHead,
+	publicHead,
 	unlockProfile,
 	profileStats,
 	statsFailed,
@@ -28,6 +29,7 @@ import {
 	statusNames,
 	type Game,
 	type ProfileStats,
+	type PublicProfile,
 	type Session,
 	type Lobby,
 } from "./view.js";
@@ -191,7 +193,7 @@ function route() {
 }
 function updateAccountLink(path: string) {
 	const guest = !accountError && !session.user;
-	const destination = /^(?:home|catalog|library|lobbies|streams|download|developers|settings|game\/[\w.-]+|streamer\/[\w.-]+)$/.test(path) ? "#" + path : afterLogin || "#profile";
+	const destination = /^(?:home|catalog|library|lobbies|streams|download|developers|settings|game\/[\w.-]+|streamer\/[\w.-]+|user\/[0-9a-f-]{36})$/.test(path) ? "#" + path : afterLogin || "#profile";
 	profile.href = guest ? (twitchAvailable ? "/api/twitch/start?returnTo=" + encodeURIComponent(destination) : "#login") : "#profile";
 	profile.classList.toggle("twitch-entry", guest);
 	if (guest) {
@@ -427,6 +429,43 @@ function statsData(v: unknown): v is ProfileStats {
 		)
 	);
 }
+// Anyone's profile: the look is checked against nothing but its type; the page escapes every value.
+function publicData(v: unknown): v is PublicProfile {
+	if (!record(v) || !strings(v, ["id", "name"]) || !record(v.style) || !statsData(v.stats)) return false;
+	const style = v.style;
+	return (
+		/^[0-9a-f-]{36}$/.test(String(v.id)) &&
+		(v.avatar === null || typeof v.avatar === "string") &&
+		(v.squad === null || typeof v.squad === "string") &&
+		strings(style, ["bio", "background", "accent", "frame", "title"])
+	);
+}
+async function loadPublic(id: number, user: string) {
+	const target = byId("public-profile");
+	try {
+		const person = await request(publicData, "profile-public", { user });
+		if (id !== epoch || !target.isConnected) return;
+		target.innerHTML =
+			publicHead(person, session.user?.id === person.id) +
+			'<section class="privacy stats" aria-labelledby="stats-title"><h2 id="stats-title">Игры и достижения</h2><div>' +
+			profileStats(person.stats, "Сыгранных раундов пока нет.") +
+			"</div></section>";
+		unlockProfile(target, person.stats);
+		target.removeAttribute("aria-busy");
+		document.title = `${person.name} · Showbase`;
+	} catch (error) {
+		if (id !== epoch || !target.isConnected) return;
+		target.removeAttribute("aria-busy");
+		if (error instanceof ApiError && error.status === 404) {
+			target.innerHTML = '<p class="stats-note">Такого профиля нет. Проверьте ссылку.</p><a class="button primary" href="#home">На главную</a>';
+			document.title = "Профиль не найден · Showbase";
+			return;
+		}
+		// A limit, an outage or a pending update: the server explains it; a lost connection says so too.
+		const message = error instanceof ApiError && [429, 503].includes(error.status) ? error.message : error instanceof ApiError ? "Не удалось открыть профиль." : error instanceof Error ? error.message : "Не удалось открыть профиль.";
+		target.innerHTML = `<p class="stats-note" role="status">${html(message)} <button type="button" class="textlink" data-public-retry>Повторить</button></p>`;
+	}
+}
 async function loadStats(id: number) {
 	const target = byId("profile-stats");
 	try {
@@ -516,7 +555,7 @@ function render() {
 			'<div class="empty"><h1>Нет связи с платформой</h1><p>Не удалось получить каталог игр.</p><button class="button primary" data-retry>Повторить</button></div>';
 	} else if (
 		document.querySelector('meta[name="showbase-catalog-preview"]') &&
-		["login", "profile", "library", "lobbies"].includes(path)
+		(["login", "profile", "library", "lobbies"].includes(path) || path.startsWith("user/"))
 	) {
 		page = empty("Это тестовая витрина", "Аккаунты и игровые комнаты на этом стенде отключены.", "#catalog", "В каталог");
 	} else if (accountError && ["profile", "library"].includes(path)) {
@@ -590,6 +629,11 @@ function render() {
 							"#catalog",
 							"Открыть каталог",
 						));
+	} else if (/^user\/[0-9a-f-]{36}$/.test(path)) {
+		// Anyone's profile, open without signing in, as Steam's public profile.
+		page =
+			heading("Профиль игрока") +
+			'<section class="panel narrow" id="public-profile" aria-live="polite" aria-busy="true"><p class="stats-note" role="status">Загружаем профиль…</p></section>';
 	} else if (path === "profile/edit") {
 		// Customization lives on its own page; the hidden statistics only open the earned rewards.
 		page = session.user
@@ -651,6 +695,7 @@ function render() {
 	const gameId = path.startsWith("game/") ? path.slice(5) : undefined;
 	if (byId("device-list")) void loadDevices(id);
 	if (byId("profile-stats")) void loadStats(id);
+	if (byId("public-profile")) void loadPublic(id, path.slice(5));
 	if (byId("live-list")) void loadLobbies(id, gameId);
 	if (byId("streams-list")) void loadStreams(id, gameId);
 	if (authMessage && path !== "login") {
@@ -711,6 +756,19 @@ main.addEventListener("click", (e) => {
 	if (!b) return;
 	if (b.hasAttribute("data-device-retry")) {
 		void loadDevices(epoch);
+		return;
+	}
+	if (b.hasAttribute("data-public-retry")) {
+		b.disabled = true;
+		void loadPublic(epoch, screen.slice(5));
+		return;
+	}
+	if (b.dataset.copyProfile) {
+		const link = `${location.origin}/#user/${b.dataset.copyProfile}`;
+		void navigator.clipboard.writeText(link).then(
+			() => announce("Ссылка на профиль скопирована."),
+			() => announce(`Скопируйте ссылку: ${link}`),
+		);
 		return;
 	}
 	if (b.hasAttribute("data-stats-retry")) {

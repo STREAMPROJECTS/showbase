@@ -146,8 +146,7 @@ try {
 	// The picture travels to the player over the room connection, only now that it is on screen.
 	await player.locator("img[src^='blob:']").first().waitFor({ timeout: 30000 });
 	await player.locator("button.can-press").click({ timeout: 30000 });
-	await player.getByPlaceholder("Напишите ответ").fill("Париж");
-	await player.getByPlaceholder("Напишите ответ").press("Enter");
+	// «Устная игра» is the default: the player says the answer on stream, nothing is typed.
 	// The showman judges the answer (on a wide screen in the side panel, on a narrow one in a dialog).
 	// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
 	await owner.locator("button.validationButton.acceptButton:visible").first().evaluate((button) => button.click());
