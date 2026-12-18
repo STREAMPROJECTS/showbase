@@ -125,6 +125,12 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await owner.goto(host.links.local_owner);
 		await owner.page.locator('input[type=file][accept=".siq"]').setInputFiles({ name: "proverka.siq", mimeType: "application/octet-stream", buffer: pack });
 		await owner.see({ css: ".storage-card", part: "Выбран" });
+		if (engine === "ios") {
+			// Five seconds for the button are fair for a person, not for a simulator that answers its driver in ten.
+			await owner.page.getByText("Тонкие настройки").click();
+			await owner.page.getByLabel(/^Нажатие кнопки/).fill("60");
+			await owner.page.getByLabel(/^Нажатие кнопки/).press("Tab");
+		}
 		await player.goto(host.links.player);
 		await player.see({ css: "body", part: "Ведущий ещё выбирает пак" });
 		await owner.click(button("Начать игру"));

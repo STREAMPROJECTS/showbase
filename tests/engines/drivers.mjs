@@ -148,10 +148,14 @@ async function safari(capabilities) {
 		reload: () => call("POST", `${at}/refresh`, {}),
 		see: async (what, timeout) => void (await element(what, timeout)),
 		click: (what, timeout) => persist(async (left) => {
-			const id = await element(what, left);
-			if (!phone) return void (await call("POST", `${at}/element/${id}/click`, {}));
-			for (const deadline = Date.now() + 10000; !(await run(press, [{ [reference]: id }])); await new Promise((done) => setTimeout(done, 300)))
-				if (Date.now() > deadline) throw Error(`${told(what)}: something lies over it`);
+			if (!phone) return void (await call("POST", `${at}/element/${await element(what, left)}/click`, {}));
+			// Found and pressed in one go: between two calls a slow simulator loses the seconds given for an answer.
+			const pressed = `(what) => { const e = (${find})(what); return e && (${press})(e); }`;
+			for (const deadline = Date.now() + (left ?? wait); ; await new Promise((done) => setTimeout(done, 200))) {
+				const result = await run(pressed, [what]).catch(() => null);
+				if (result) return;
+				if (Date.now() > deadline) throw missing(what, result === false ? "something lies over it" : "not on the page");
+			}
 		}, timeout),
 		type: async (what, value) => {
 			const id = await element(what);

@@ -105,11 +105,17 @@ if ($source.Count -ne 1) {throw 'Expected one installed Showbase Host'}
 function Start-Window($exe) {
   $appPid = [PreviewMeasureWindow]::StartHost($exe)
   $proc = Get-Process -Id $appPid
-  for ($i=0; $i -lt 60; $i++) {
-    if ([PreviewMeasureWindow]::HostWindow($appPid) -ne [IntPtr]::Zero) {return $proc}
+  # A program installed a second ago is scanned on its first start: slow is not broken, a process that ended is.
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  while ($watch.Elapsed.TotalSeconds -lt 60) {
+    if ([PreviewMeasureWindow]::HostWindow($appPid) -ne [IntPtr]::Zero) {
+      [Console]::WriteLine("Test window after $([Math]::Round($watch.Elapsed.TotalSeconds,1)) s")
+      return $proc
+    }
+    if ($proc.HasExited) {throw "Host ended before its window appeared, code $($proc.ExitCode)"}
     Start-Sleep -Milliseconds 250
   }
-  throw 'Test window did not appear'
+  throw 'Test window did not appear in 60 s'
 }
 function Find-Button($name) {
   $proc.Refresh()
