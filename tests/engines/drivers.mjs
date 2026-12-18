@@ -29,7 +29,6 @@ function playwrightPage(page) {
 		click: async (what, timeout) => (await element(what, timeout)).click(),
 		type: async (what, value) => (await element(what)).fill(value),
 		read: (script, arg) => page.evaluate(script, arg),
-		shot: async (path) => void (await page.screenshot({ path })),
 		page,
 	};
 }
@@ -111,10 +110,6 @@ async function safari(capabilities) {
 		click: async (what, timeout) => void (await call("POST", `${at}/element/${await element(what, timeout)}/click`, {})),
 		type: async (what, value) => void (await call("POST", `${at}/element/${await element(what)}/value`, { text: value })),
 		read: (script, arg) => run(script, [arg ?? null]),
-		async shot(path) {
-			const { writeFileSync } = await import("node:fs");
-			writeFileSync(path, Buffer.from(await call("GET", `${at}/screenshot`), "base64"));
-		},
 	};
 	const { browserVersion, platformName } = session.capabilities;
 	return {
@@ -138,7 +133,8 @@ export async function browsers(name, ports) {
 	const start = {
 		android: () => android(phone, ports),
 		safari: () => safari({}),
-		ios: () => safari({ platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone" }),
+		ios: () => safari({ platformName: "iOS", "safari:useSimulator": true,
+			...(process.env.SHOWBASE_IOS_UDID ? { "safari:deviceUDID": process.env.SHOWBASE_IOS_UDID } : { "safari:deviceType": "iPhone" }) }),
 	}[name];
 	if (!start) throw Error(`Unknown browser: ${name}`);
 	const owner = await desktop(chromium, { channel: "chrome" }, phone);

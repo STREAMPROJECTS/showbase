@@ -29,3 +29,68 @@ jobs:
       - run: pnpm build
       - name: Rooms between home, mobile and closed networks
         run: sudo env "PATH=$PATH" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" node --test tests/field-net.mjs
+  browsers:
+    name: ${{ matrix.engine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: firefox, os: ubuntu-latest, rid: linux-x64, install: 'firefox' }
+          - { engine: msedge, os: windows-latest, rid: win-x64 }
+          - { engine: webkit, os: macos-latest, rid: osx-arm64, install: 'webkit' }
+          - { engine: safari, os: macos-latest, rid: osx-arm64 }
+          - { engine: ios, os: macos-latest, rid: osx-arm64 }
+          - { engine: android, os: ubuntu-latest, rid: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      SHOWBASE_ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: SIGame engine for this system
+        run: |
+          dotnet build games/sigame/host -c Release -r ${{ matrix.rid }} -p:RestoreLockedMode=false
+          echo "SHOWBASE_SIGAME_HOST=$PWD/games/sigame/host/bin/Release/net10.0/${{ matrix.rid }}/sigame-host.dll" >> "$GITHUB_ENV"
+      - name: Browser engine
+        if: matrix.install
+        run: pnpm exec playwright-core install --with-deps ${{ matrix.install }}
+      - name: Safari driver
+        if: matrix.engine == 'safari' || matrix.engine == 'ios'
+        run: sudo safaridriver --enable
+      - name: iPhone simulator
+        if: matrix.engine == 'ios'
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0)); const phones = Object.entries(devices).filter(([name]) => name.includes("iOS")).flatMap(([, list]) => list).filter((d) => d.name.startsWith("iPhone")); console.log(phones.at(-1).udid)')
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list devices booted
+          echo "SHOWBASE_IOS_UDID=$udid" >> "$GITHUB_ENV"
+      - name: Android phone
+        if: matrix.engine == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          yes | "$tools/sdkmanager" "platform-tools" "emulator" "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -30 emulator.log; exit 1; }
+          "$ANDROID_HOME/platform-tools/adb" shell dumpsys package com.android.chrome | grep -m1 versionName
+      - name: Counter, Lotomal and «Своя игра»
+        run: node --test tests/engines.mjs
