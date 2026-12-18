@@ -1,0 +1,31 @@
+name: Field stands
+# What a person would otherwise check by hand: rooms between separate networks, other browsers and phones,
+# a long lobby, OBS. Nothing here talks to the production site, its relay or its database.
+on:
+  push:
+    branches: [main, 'codex/**']
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: field-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  networks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Rooms between home, mobile and closed networks
+        run: sudo env "PATH=$PATH" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" node --test tests/field-net.mjs

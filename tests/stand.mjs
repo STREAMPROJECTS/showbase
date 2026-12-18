@@ -15,8 +15,10 @@ export async function freePort() {
 	await new Promise((r) => s.close(r));
 	return port;
 }
-export function processFor(entry, env, args = []) {
-	const child = spawn(process.execPath, [entry, ...args], {
+// `within` runs the process somewhere else, e.g. in a network namespace of a field stand.
+export function processFor(entry, env, args = [], within = []) {
+	const [program, ...line] = [...within, process.execPath, entry, ...args];
+	const child = spawn(program, line, {
 		env,
 		stdio: ["ignore", "pipe", "pipe", "ipc"],
 		windowsHide: true,

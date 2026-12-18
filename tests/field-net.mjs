@@ -1,0 +1,205 @@
+// Rooms between separate networks: the real Host, relay and room page in Chrome, each computer behind its own
+// router (tests/field/topology.mjs). Linux only, as root; CI runs it in .github/workflows/field.yml:
+//   sudo env "PATH=$PATH" node --test tests/field-net.mjs
+// It proves how the product behaves behind a given kind of router, not which kind a certain provider has.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { chromium } from "playwright-core";
+import { processFor, sleep } from "./stand.mjs";
+import { site, topology } from "./field/topology.mjs";
+
+const supported = process.platform === "linux" && process.getuid?.() === 0;
+const origin = `https://${site.name}`;
+const base = supported ? mkdtempSync(join(tmpdir(), "showbase-field-")) : "";
+const certificate = join(base, "site.pem");
+const key = join(base, "site.key");
+const results = [];
+
+/** The same room page a player of any game connects through; the counter makes lost and repeated commands visible. */
+async function field(t, tag, network) {
+	const net = topology(tag, network);
+	const procs = [];
+	const browsers = [];
+	const dir = join(base, tag);
+	mkdirSync(dir, { recursive: true });
+	t.after(async () => {
+		await Promise.allSettled(browsers.map((b) => b.close()));
+		await Promise.allSettled(procs.map((p) => p.stop()));
+		net.remove();
+		for (const name of ["inet", "host", "player"]) rmSync(`/etc/netns/${net.ns(name)}`, { recursive: true, force: true });
+	});
+	const addresses = [`${site.v4} ${site.name}`, ...(network.v6 ? [`${site.v6} ${site.name}`] : [])];
+	for (const name of ["inet", "host", "player"]) {
+		mkdirSync(`/etc/netns/${net.ns(name)}`, { recursive: true });
+		writeFileSync(`/etc/netns/${net.ns(name)}/hosts`, `127.0.0.1 localhost\n${addresses.join("\n")}\n`);
+	}
+	const env = {
+		...process.env,
+		SHOWBASE_DATA: join(dir, "host"),
+		SHOWBASE_REGISTRY_DIR: dir,
+		SHOWBASE_PORT: "4317",
+		SHOWBASE_LOCAL_PORT: "0",
+		SHOWBASE_WEB_ORIGIN: origin,
+		SHOWBASE_RELAY_ORIGIN: `wss://${site.name}`,
+		SHOWBASE_RELAY_ONLY: "0",
+		SHOWBASE_DIRECTORY_JWT_FILE: "",
+		SHOWBASE_PUBLIC_LISTING: "no",
+		SHOWBASE_SIGNALING: "wss",
+		// What the desktop Host sets for an internet lobby (apps/desktop/supervisor.mjs).
+		SHOWBASE_TRANSPORT: "direct-only",
+		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
+		SHOWBASE_STUN: `stun:${site.name}:3478`,
+		NODE_EXTRA_CA_CERTS: certificate,
+	};
+	const within = (name) => ["ip", "netns", "exec", net.ns(name)];
+	const run = (name, entry, args = []) => {
+		const proc = processFor(entry, env, args, within(name));
+		procs.push(proc);
+		return proc;
+	};
+	await run("inet", "tests/field/edge.mjs", [certificate, key, "4317", site.v4, ...(network.v6 ? [site.v6] : [])]).ready("edge_ready");
+	await run("inet", "dist/apps/relay/main.js").ready("relay_ready");
+	assert.equal(await run("host", "scripts/setup.mjs").done, 0);
+	const host = run("host", "dist/apps/host-cli/main.js");
+	await host.ready("room_online");
+	const links = JSON.parse(readFileSync(join(env.SHOWBASE_DATA, "invites.json"), "utf8"));
+
+	async function computer(name) {
+		const file = join(dir, `chrome-${name}`);
+		writeFileSync(file, `#!/bin/sh\nexec ${within(name).join(" ")} google-chrome "$@"\n`, { mode: 0o755 });
+		const browser = await chromium.launch({ executablePath: file });
+		browsers.push(browser);
+		const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+		page.setDefaultTimeout(40000);
+		return page;
+	}
+	async function enter(page, link, name) {
+		const url = new URL(link);
+		if (url.origin === origin) url.pathname = "/";
+		await page.goto(url.href);
+		await page.getByLabel("Имя", { exact: true }).fill(name);
+		await page.getByRole("button", { name: "Войти" }).click();
+	}
+	const [owner, player] = await Promise.all([computer("host"), computer("player")]);
+	await enter(owner, links.local_owner, "Ведущий");
+	await owner.getByRole("button", { name: "Начать раунд" }).click();
+	let points = 0;
+	return {
+		net,
+		host,
+		owner,
+		player,
+		async join() {
+			const started = performance.now();
+			await enter(player, links.player, "Игрок");
+			const add = player.getByRole("button", { name: "Добавить очко" });
+			const refusal = player.getByText("Прямое подключение не удалось");
+			await add.or(refusal).first().waitFor();
+			return { joined: await add.isVisible(), ms: Math.round(performance.now() - started) };
+		},
+		/** Every press counts exactly once on the organizer's own screen. */
+		async score(times) {
+			for (let i = 0; i < times; i++) {
+				const add = player.getByRole("button", { name: "Добавить очко" });
+				await add.click();
+				points++;
+				await player.waitForFunction((n) => document.querySelector("#score")?.textContent === String(n), points);
+			}
+			await owner.waitForFunction((n) => document.querySelector("#score")?.textContent === String(n), points);
+			assert.equal((await host.stats()).rtc.ready, 1, "The game goes over one direct channel");
+		},
+		seat: () => player.locator("#personal").textContent(),
+		/** From the break until the page plays again on its own, without a reload. */
+		async back(breakIt) {
+			const started = performance.now();
+			await breakIt();
+			await player.waitForFunction(() => !document.body.classList.contains("online"));
+			const noticed = Math.round(performance.now() - started);
+			await player.waitForFunction(() => document.body.classList.contains("online"), null, { timeout: 60000 });
+			return { noticed, ms: Math.round(performance.now() - started) };
+		},
+	};
+}
+function record(t, row) {
+	results.push(row);
+	t.diagnostic(JSON.stringify(row));
+}
+
+describe("rooms between separate networks", { concurrency: 4, skip: supported ? false : "needs Linux network namespaces and root" }, () => {
+	before(() => {
+		execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${site.name}`,
+			"-addext", `subjectAltName=DNS:${site.name}`, "-keyout", key, "-out", certificate], { stdio: "ignore" });
+	});
+	after(() => {
+		mkdirSync("test-results", { recursive: true });
+		writeFileSync("test-results/field-net.json", JSON.stringify(results, null, 2));
+		if (process.env.GITHUB_STEP_SUMMARY)
+			writeFileSync(process.env.GITHUB_STEP_SUMMARY,
+				`| Сеть ведущего → сеть игрока | Итог | Вход, мс | Возврат, мс |\n| --- | --- | --- | --- |\n${results
+					.map((r) => `| ${r.name} | ${r.joined ? "играет" : "отказ с причиной"} | ${r.ms} | ${r.back ?? "—"} |`).join("\n")}\n`, { flag: "a" });
+		rmSync(base, { recursive: true, force: true });
+	});
+
+	const plays = [
+		["Домашний роутер → домашний роутер", { host: "home", player: "home" }],
+		["Одна домашняя сеть", { host: "home", shared: true }],
+		["Открытый порт у ведущего → мобильная сеть", { host: "open", player: "strict" }],
+		["Мобильная сеть ведущего → открытый порт у игрока", { host: "strict", player: "open" }],
+		["Строгие сети с IPv6 у обоих", { host: "strict", player: "strict", v6: true }],
+		["Плохая связь: 120±30 мс, потери 4%", { host: "home", player: "home", quality: "delay 60ms 15ms loss 2%" }],
+	];
+	for (const [i, [name, network]] of plays.entries())
+		test(`plays: ${name}`, { timeout: 120000 }, async (t) => {
+			const room = await field(t, `p${i}`, network);
+			const { joined, ms } = await room.join();
+			assert.ok(joined, "The player must get in");
+			await room.score(5);
+			record(t, { name, joined, ms });
+		});
+
+	// A direct connection is impossible here. The player must learn that soon and in words, not wait at a spinner.
+	const refusals = [
+		["Домашний роутер → мобильная сеть", { host: "home", player: "strict" }],
+		["Мобильная сеть → домашний роутер", { host: "strict", player: "home" }],
+		["Мобильная сеть → мобильная сеть", { host: "strict", player: "strict" }],
+		["Домашний роутер → сеть без UDP", { host: "home", player: "blocked" }],
+	];
+	for (const [i, [name, network]] of refusals.entries())
+		test(`explains: ${name}`, { timeout: 120000 }, async (t) => {
+			const room = await field(t, `r${i}`, network);
+			const { joined, ms } = await room.join();
+			record(t, { name, joined, ms });
+			assert.equal(joined, false, "This pair of networks has started to work: move it to the playing ones");
+			assert.ok(ms < 20000, `The explanation took ${ms} ms`);
+		});
+
+	const breaks = [
+		["Игрок ушёл с Wi-Fi на другую сеть посреди раунда", { second: "home" }, (room) => () => room.net.roam()],
+		["У ведущего на 20 с пропал интернет", {}, (room) => async () => {
+			room.net.uplink("host", false);
+			await sleep(20000);
+			room.net.uplink("host", true);
+		}],
+		["У игрока на 20 с пропал интернет", {}, (room) => async () => {
+			room.net.uplink("home", false);
+			await sleep(20000);
+			room.net.uplink("home", true);
+		}],
+	];
+	for (const [i, [name, network, act]] of breaks.entries())
+		test(`comes back: ${name}`, { timeout: 180000 }, async (t) => {
+			const room = await field(t, `b${i}`, network);
+			const { joined, ms } = await room.join();
+			assert.ok(joined, "The player must get in");
+			await room.score(2);
+			const seat = await room.seat();
+			const { noticed, ms: back } = await room.back(act(room));
+			await room.score(2);
+			assert.equal(await room.seat(), seat, "The same seat");
+			record(t, { name, joined, ms, noticed, back });
+		});
+});
