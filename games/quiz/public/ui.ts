@@ -103,6 +103,8 @@ export function statusBanner(session: Session) {
 		box.hidden = false;
 		box.dataset.busy = String(s.state !== "failed");
 		box.textContent = "text" in s ? s.text : "Подключаемся к ведущему…";
+		if (s.state === "failed" && s.again)
+			box.append(" ", h("button", { type: "button", class: "notice-retry", text: "Попробовать ещё раз", onclick: () => location.reload() }));
 	});
 }
 

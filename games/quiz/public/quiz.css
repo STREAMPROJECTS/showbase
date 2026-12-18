@@ -790,6 +790,13 @@ a.button.primary {
 	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 	font-weight: 600;
 }
+.notice-retry {
+	min-height: 36px;
+	margin: 8px 0 0;
+	padding: 0 16px;
+	border-radius: 999px;
+	font-weight: 700;
+}
 .notice[data-busy="true"]::before {
 	content: "";
 	display: inline-block;

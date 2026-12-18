@@ -9,6 +9,7 @@ type Listener<T> = (value: T) => void;
 interface ShowbaseStatus {
 	state: "online" | "connecting" | "offline" | "failed";
 	text?: string;
+	again?: boolean;
 }
 
 const session = openSession();
@@ -41,7 +42,7 @@ const styles = ["/tokens.css", "table.css"].map((href) => {
 	link.href = href;
 	return link;
 });
-function paint(text: string, detail = "") {
+function paint(text: string, detail = "", again = false) {
 	screen.replaceChildren();
 	const box = document.createElement("div");
 	const mark = document.createElement("img");
@@ -58,6 +59,13 @@ function paint(text: string, detail = "") {
 		const small = document.createElement("small");
 		small.textContent = detail;
 		box.append(small);
+	}
+	if (again) {
+		const retry = document.createElement("button");
+		retry.type = "button";
+		retry.textContent = "Попробовать ещё раз";
+		retry.addEventListener("click", () => location.reload());
+		box.append(retry);
 	}
 	screen.append(box);
 	screen.hidden = false;
@@ -95,7 +103,7 @@ function repaint() {
 		return;
 	}
 	const pack = lobby?.pack;
-	paint(waitingText(), pack ? `Пак: ${pack.name}${pack.authors.length ? ` · ${pack.authors.join(", ")}` : ""}` : "");
+	paint(waitingText(), pack ? `Пак: ${pack.name}${pack.authors.length ? ` · ${pack.authors.join(", ")}` : ""}` : "", lastStatus.again);
 }
 
 // ---- pack media: the engine names them by sha256, this page turns them into local addresses ----
@@ -136,8 +144,10 @@ function statusOf(status: Status): ShowbaseStatus {
 			return { state: "connecting" };
 		case "signin":
 			return { state: "failed", text: "Войдите через Twitch, чтобы сесть за стол." };
+		case "failed":
+			return { state: "failed", text: status.text, again: status.again === true };
 		default:
-			return { state: status.state, text: status.text };
+			return { state: "offline", text: status.text };
 	}
 }
 session.onStatus((status) => {

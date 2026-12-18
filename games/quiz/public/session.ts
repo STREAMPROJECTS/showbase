@@ -15,7 +15,9 @@ export interface Ack {
 }
 export type Status =
 	| { state: "connecting" | "online" }
-	| { state: "offline" | "failed"; text: string }
+	| { state: "offline"; text: string }
+	/** `again`: the cause may pass, so the page offers one more try. */
+	| { state: "failed"; text: string; again?: boolean }
 	| { state: "signin" };
 
 const roleNames: Record<Role, string> = {
@@ -274,6 +276,7 @@ function receive(text: string) {
 async function joined() {
 	online = true;
 	attempt = 0;
+	refusals = 0;
 	saved.joined = true;
 	saved.invite = undefined;
 	sessionStorage.removeItem(inviteKey);
@@ -300,15 +303,21 @@ const messages: Record<string, string> = {
 	RATE_LIMITED: "Слишком много нажатий подряд. Подключаемся снова…",
 	HOST_OFFLINE: "Ведущий сейчас не в сети. Ждём, когда лобби снова появится…",
 	DIRECT_UNAVAILABLE:
-		"Не удалось подключиться к компьютеру ведущего. Обновите страницу или попробуйте другую сеть.",
+		"Не получилось подключиться к компьютеру ведущего. Выключите VPN, если он включён, или зайдите с другого интернета: с Wi-Fi вместо мобильного или наоборот.",
 };
+/** Why the next attempt is needed, in words, for the moment the connection closes. */
+let cause = "";
+let refusals = 0;
 function fail(code: string) {
-	const retry = code === "HOST_OFFLINE" || code === "RATE_LIMITED";
-	if (!retry) stopped = true;
-	status({
-		state: retry ? "offline" : "failed",
-		text: messages[code] ?? "Не удалось подключиться к лобби.",
-	});
+	// Somebody who already plays is never turned away by a network: it may come back, and the seat waits.
+	const away = code === "DIRECT_UNAVAILABLE" && saved.joined;
+	if (away && ++refusals > 1)
+		cause = "Сеть не пускает к компьютеру ведущего. Выключите VPN или смените интернет: игра продолжится сама.";
+	else if (!away) cause = messages[code] ?? "Не удалось подключиться к лобби.";
+	if (!away && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
+		stopped = true;
+		status({ state: "failed", text: cause, again: code === "DIRECT_UNAVAILABLE" || code === "ROOM_FULL" });
+	}
 	rtc?.close();
 	ws?.close();
 }
@@ -587,11 +596,12 @@ function connect() {
 		for (const waiter of mediaWaiters.values()) waiter.reject(Error("offline"));
 		mediaWaiters.clear();
 		if (stopped) return;
-		if (saved.joined)
+		if (saved.joined || cause)
 			status({
 				state: "offline",
-				text: "Связь с ведущим прервалась. Подключаемся снова…",
+				text: cause || "Связь с ведущим прервалась. Подключаемся снова…",
 			});
+		cause = "";
 		setTimeout(
 			connect,
 			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300,

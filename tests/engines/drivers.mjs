@@ -45,7 +45,7 @@ async function desktop(engine, options, phone) {
 	};
 }
 
-async function android(phone, ports) {
+async function android(ports) {
 	const [device] = await _android.devices();
 	if (!device) throw Error("No Android device is connected");
 	// The stand listens on this computer only: the phone reaches it under the same address.
@@ -131,7 +131,7 @@ export async function browsers(name, ports) {
 		return { player, owner: player, close: player.close };
 	}
 	const start = {
-		android: () => android(phone, ports),
+		android: () => android(ports),
 		safari: () => safari({}),
 		ios: () => safari({ platformName: "iOS", "safari:useSimulator": true,
 			...(process.env.SHOWBASE_IOS_UDID ? { "safari:deviceUDID": process.env.SHOWBASE_IOS_UDID } : { "safari:deviceType": "iPhone" }) }),

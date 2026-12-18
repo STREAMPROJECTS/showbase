@@ -113,7 +113,7 @@ test("browser and native host play over RTC, delta delivery and session recovery
 	);
 	assert.equal(await p.locator("#personal").innerText(), privateValue);
 	const blocked = await page("player", true);
-	await blocked.p.getByText(/Резервный транспорт выключен/).waitFor();
+	await blocked.p.getByText(/Не получилось подключиться к компьютеру ведущего/).waitFor();
 	assert.ok(!blocked.types.includes("snapshot"));
 });
 test("direct rooms stay isolated when one host is revoked; invalid owner gets no SDP", {

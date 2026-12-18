@@ -323,13 +323,13 @@ function invite(m: Model, title: string, text: string, iconName: string, actions
 const slowLine = 300;
 const shakyLine = 3;
 function lineText(p: Participant) {
-	const who = p.role === "player" ? "Игрок" : "Зритель";
-	if (!p.path) return who;
+	if (!p.path) return p.role === "player" ? "Игрок" : "Зритель";
+	const who = p.role === "player" ? "" : "Зритель · ";
 	const drops = p.drops ?? 0;
 	const delay = p.rtt === undefined ? "" : ` · ${p.rtt} мс`;
-	if (drops >= shakyLine) return `${who} · связь рвётся, обрывов: ${drops}${delay}`;
-	if ((p.rtt ?? 0) >= slowLine) return `${who} · слабая связь${delay}`;
-	return `${who} · ${p.path === "direct" ? "напрямую" : "через сервер"}${delay}`;
+	if (drops >= shakyLine) return `${who}Обрывов: ${drops}${delay}`;
+	if ((p.rtt ?? 0) >= slowLine) return `${who}Слабая связь${delay}`;
+	return `${who}${p.path === "direct" ? "Напрямую" : "Через сервер"}${delay}`;
 }
 const isWeak = (p: Participant) => (p.rtt ?? 0) >= slowLine || (p.drops ?? 0) >= shakyLine;
 const refusals: Record<NonNullable<Waiting["reason"]>, string> = {
@@ -361,7 +361,7 @@ function readyCard(m: Model) {
 	const verdict = check.checking ? "Проверяем" : stops ? "Не готово" : warns ? "Есть замечания" : "Можно начинать";
 	return `<section class="page-card ready-card"><header class="card-head"><h2>Готовность к эфиру</h2><span class="status-chip ${check.checking || stops || warns ? "wait" : "ok"}"><i></i>${verdict}</span></header>
 		<ul class="ready-list">${check.items
-			.map((i) => `<li class="${i.status}"><span class="ready-mark">${icon(readyIcons[i.status])}<span class="visually-hidden">${readyWords[i.status]}</span></span><span><b>${esc(i.title)}</b><small>${esc(i.text)}</small></span></li>`)
+			.map((i) => `<li class="${i.status}"><span class="ready-mark">${icon(readyIcons[i.status])}<span class="sr-only">${readyWords[i.status]}</span></span><span><b>${esc(i.title)}</b><small>${esc(i.text)}</small></span></li>`)
 			.join("")}</ul>
 		<button class="pill small" type="button" data-act="check" data-key="check"${dis(check.checking || !idle(m))}>${icon("arrow-clockwise")}Проверить ещё раз</button></section>`;
 }
@@ -425,14 +425,14 @@ function myLobby(m: Model) {
 				<p>${id === "quiz-board" ? "Здесь вы выбираете пак и ведёте игру." : "Здесь вы ведёте раунд."} Окно открывается само при запуске лобби; закрыли — откройте снова.</p>
 				<button class="play-button" type="button" data-act="link" data-role="local_owner" data-open="true"${dis(!r.localReady || !idle(m))}>${icon("desktop")}Открыть экран ведущего</button>
 			</section>
+			${readyCard(m)}
 			<section class="page-card"><header class="card-head"><h2>Пригласить</h2></header>
 				<div class="invites">
-					${invite(m, "Игрок", r.publicPilot ? "Одна ссылка для всех игроков — отправьте её в чат стрима" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
-					${id === "lotomal" ? invite(m, "Оператор", "Помогает ведущему тянуть бочонки", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]]) : ""}
+					${invite(m, "Игрок", r.publicPilot ? "Одна ссылка на всех, для чата стрима" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
+					${id === "lotomal" ? invite(m, "Оператор", "Тянет бочонки за вас", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]]) : ""}
 					${id === "quiz-board" ? "" : invite(m, "Сцена OBS", id === "lotomal" ? "Источник «Браузер» 1920×1080" : "Источник «Браузер» в OBS", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
 				</div>
 			</section>
-			${readyCard(m)}
 			${r.publicPilot && r.online && r.readiness?.items.length ? "" : pilot}
 		</div>
 		<div class="stack">

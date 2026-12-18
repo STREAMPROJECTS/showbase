@@ -40,6 +40,22 @@
 .si-wait small {
 	color: var(--muted, #a1a1aa);
 }
+.si-wait button {
+	min-height: 48px;
+	margin-top: 8px;
+	padding: 0 24px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--lime, #b8ec2f);
+	color: var(--ink, #0b0b0c);
+	font: inherit;
+	font-weight: 760;
+	cursor: pointer;
+}
+.si-wait button:focus-visible {
+	outline: 3px solid #fff;
+	outline-offset: 3px;
+}
 
 /* ---------- sign-in for an invited player ---------- */
 /* Above the waiting screen (1000): in 0.5.8 that screen covered the Twitch button. */

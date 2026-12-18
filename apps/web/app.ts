@@ -319,7 +319,8 @@ function connect() {
 				fallback = true;
 				return;
 			}
-			if (!m.id && m.code !== "HOST_OFFLINE") stopped = true;
+			// Somebody who already plays is never turned away by a network: it may come back, and the seat waits.
+			if (!m.id && m.code !== "HOST_OFFLINE" && !(m.code === "DIRECT_UNAVAILABLE" && saved.joined)) stopped = true;
 			report(m.code === "HOST_OFFLINE" ? ru.offline : explain(m.code));
 			draw();
 			return;

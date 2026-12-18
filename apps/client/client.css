@@ -444,7 +444,6 @@ h3.pixel-title { font-size:22px }
 .squad-call { background:linear-gradient(rgba(122,99,255,.18),rgba(122,99,255,.04)),rgba(19,19,20,.94); border-color:rgba(122,99,255,.5) }
 .squad-call h2 .icon { color:var(--violet) }
 .danger-card .pill { margin-top:12px }
-.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .ready-list { display:grid; gap:4px; margin-bottom:14px }
 .ready-list li { display:grid; grid-template-columns:28px minmax(0,1fr); gap:12px; padding:9px 0; border-bottom:1.5px solid var(--line-soft) }
 .ready-list li:last-child { border-bottom:0 }

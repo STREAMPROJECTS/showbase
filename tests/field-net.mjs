@@ -113,7 +113,7 @@ async function field(t, tag, network) {
 			const started = performance.now();
 			await enter(player, links.player, "Игрок");
 			const add = player.getByRole("button", { name: "Добавить очко" });
-			const refusal = player.getByText("Прямое подключение не удалось");
+			const refusal = player.getByText("Не получилось подключиться к компьютеру ведущего");
 			await add.or(refusal).first().waitFor();
 			const ms = Math.round(performance.now() - started);
 			const joined = await add.isVisible();

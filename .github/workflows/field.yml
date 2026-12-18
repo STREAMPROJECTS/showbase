@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { engine: firefox, os: ubuntu-latest, rid: linux-x64, install: 'firefox' }
+          - { engine: firefox, os: windows-latest, rid: win-x64, install: 'firefox' }
           - { engine: msedge, os: windows-latest, rid: win-x64 }
           - { engine: webkit, os: macos-latest, rid: osx-arm64, install: 'webkit' }
           - { engine: safari, os: macos-latest, rid: osx-arm64 }
@@ -86,7 +86,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-35;google_apis;x86_64"
-          yes | "$tools/sdkmanager" "platform-tools" "emulator" "$image" > /dev/null
+          (yes || true) | "$tools/sdkmanager" "platform-tools" "emulator" "$image" > /dev/null
           echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
@@ -94,3 +94,28 @@ jobs:
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys package com.android.chrome | grep -m1 versionName
       - name: Counter, Lotomal and «Своя игра»
         run: node --test tests/engines.mjs
+  obs:
+    name: OBS Studio
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: The official portable build
+        run: |
+          curl --fail --location --silent --show-error --output obs.zip https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip
+          echo "18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107  obs.zip" | sha256sum --check
+          unzip -q obs.zip -d obs
+          echo "SHOWBASE_OBS_ROOT=$(cygpath -w "$PWD/obs")" >> "$GITHUB_ENV"
+      - name: The Lotomal scene in a Browser Source
+        run: node tests/lotomal-obs.mjs

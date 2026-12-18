@@ -226,6 +226,7 @@
 	async function joined() {
 		online = true;
 		attempt = 0;
+		refusals = 0;
 		saved.joined = true;
 		delete saved.invite;
 		sessionStorage.removeItem(inviteKey);
@@ -245,12 +246,24 @@
 		REPLACED: "Игра открыта в другой вкладке.",
 		RATE_LIMITED: "Слишком много действий подряд. Подключаемся снова…",
 		HOST_OFFLINE: "Ведущий сейчас не в сети. Ждём, когда лобби снова появится…",
-		DIRECT_UNAVAILABLE: "Не удалось подключиться к компьютеру ведущего. Обновите страницу или попробуйте другую сеть.",
+		DIRECT_UNAVAILABLE: "Не получилось подключиться к компьютеру ведущего. Выключите VPN, если он включён, или зайдите с другого интернета: с Wi-Fi вместо мобильного или наоборот.",
 	};
+	// Why the next attempt is needed, in words, for the moment the connection closes.
+	let cause = "";
+	let refusals = 0;
 	function fail(code) {
-		const retry = code === "HOST_OFFLINE" || code === "RATE_LIMITED";
-		if (!retry) stopped = true;
-		notice(messages[code] || "Не удалось подключиться к лобби.", retry);
+		// Somebody who already plays is never turned away by a network: it may come back, and the seat waits.
+		const away = code === "DIRECT_UNAVAILABLE" && saved.joined;
+		if (away && ++refusals > 1) cause = "Сеть не пускает к компьютеру ведущего. Выключите VPN или смените интернет: игра продолжится сама.";
+		else if (!away) cause = messages[code] || "Не удалось подключиться к лобби.";
+		if (!away && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
+			stopped = true;
+			notice(cause, false);
+			if (code === "DIRECT_UNAVAILABLE" || code === "ROOM_FULL")
+				dialog(cause, "Попробовать ещё раз").then((again) => {
+					if (again) location.reload();
+				});
+		}
 		rtc?.close();
 		ws?.close();
 	}
@@ -469,7 +482,8 @@
 			pending.clear();
 			for (const open of [...channels.values()]) open.drop();
 			if (stopped) return;
-			if (saved.joined) notice("Связь с ведущим прервалась. Подключаемся снова…", true);
+			if (saved.joined || cause) notice(cause || "Связь с ведущим прервалась. Подключаемся снова…", true);
+			cause = "";
 			setTimeout(connect, Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300);
 		}
 	}
