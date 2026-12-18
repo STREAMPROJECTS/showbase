@@ -20,8 +20,8 @@ const certificate = join(base, "site.pem");
 const key = join(base, "site.key");
 const results = [];
 
-/** The same room page a player of any game connects through; the counter makes lost and repeated commands visible. */
-async function field(t, tag, network) {
+/** The counter makes lost and repeated commands visible; the other games bring their own pages and reconnection code. */
+async function field(t, tag, network, game = "showbase.test-game") {
 	const net = topology(tag, network);
 	const procs = [];
 	const browsers = [];
@@ -41,6 +41,7 @@ async function field(t, tag, network) {
 	}
 	const env = {
 		...process.env,
+		SHOWBASE_GAME_ID: game,
 		SHOWBASE_DATA: join(dir, "host"),
 		SHOWBASE_REGISTRY_DIR: dir,
 		SHOWBASE_PORT: "4317",
@@ -101,6 +102,7 @@ async function field(t, tag, network) {
 		await page.getByRole("button", { name: "Войти" }).click();
 	}
 	const [owner, player] = await Promise.all([computer("host"), computer("player")]);
+	if (game !== "showbase.test-game") return { net, host, owner, player, links };
 	await enter(owner, links.local_owner, "Ведущий");
 	await owner.getByRole("button", { name: "Начать раунд" }).click();
 	let points = 0;
@@ -172,6 +174,7 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 		["Открытый порт у ведущего → мобильная сеть", { host: "open", player: "strict" }],
 		["Мобильная сеть ведущего → открытый порт у игрока", { host: "strict", player: "open" }],
 		["Строгие сети с IPv6 у обоих", { host: "strict", player: "strict", v6: true }],
+		["Домашние роутеры с неработающим IPv6", { host: "home", player: "home", v6: "dead" }],
 		["Плохая связь: 120±30 мс, потери 4%", { host: "home", player: "home", quality: "delay 60ms 15ms loss 2%" }],
 	];
 	for (const [i, [name, network]] of plays.entries())
@@ -185,18 +188,20 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 
 	// A direct connection is impossible here. The player must learn that soon and in words, not wait at a spinner.
 	const refusals = [
-		["Домашний роутер → мобильная сеть", { host: "home", player: "strict" }],
-		["Мобильная сеть → домашний роутер", { host: "strict", player: "home" }],
-		["Мобильная сеть → мобильная сеть", { host: "strict", player: "strict" }],
-		["Домашний роутер → сеть без UDP", { host: "home", player: "blocked" }],
+		["Домашний роутер → мобильная сеть", { host: "home", player: "strict" }, "network"],
+		["Мобильная сеть → домашний роутер", { host: "strict", player: "home" }, "network"],
+		["Мобильная сеть → мобильная сеть", { host: "strict", player: "strict" }, "network"],
+		["Домашний роутер → сеть без UDP", { host: "home", player: "blocked" }, "player"],
+		["Сеть без UDP у ведущего → домашний роутер", { host: "blocked", player: "home" }, "host"],
 	];
-	for (const [i, [name, network]] of refusals.entries())
+	for (const [i, [name, network, cause]] of refusals.entries())
 		test(`explains: ${name}`, { timeout: 120000 }, async (t) => {
 			const room = await field(t, `r${i}`, network);
 			const { joined, ms, reason } = await room.join();
 			record(t, { name, joined, ms, reason });
 			assert.equal(joined, false, "This pair of networks has started to work: move it to the playing ones");
 			assert.ok(ms < 20000, `The explanation took ${ms} ms`);
+			assert.equal(reason, cause, "The organizer must hear whose network it is");
 		});
 
 	const breaks = [
@@ -224,4 +229,55 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 			assert.equal(await room.seat(), seat, "The same seat");
 			record(t, { name, joined, ms, noticed, back });
 		});
+
+	// Lotomal and «Своя игра» connect through code of their own.
+	const outage = async (room, name) => {
+		room.net.uplink(name, false);
+		await room.player.getByText("Связь с ведущим прервалась").first().waitFor({ timeout: 60000 });
+		room.net.uplink(name, true);
+		const started = performance.now();
+		await room.player.getByText("Связь с ведущим прервалась").first().waitFor({ state: "hidden", timeout: 60000 });
+		return Math.round(performance.now() - started);
+	};
+	test("comes back: Lotomal, у игрока и у ведущего пропадал интернет", { timeout: 180000 }, async (t) => {
+		const room = await field(t, "lo", {}, "lotomal");
+		const { owner, player, links } = room;
+		await owner.goto(links.local_owner);
+		await owner.getByRole("button", { name: "Начать игру" }).waitFor();
+		const started = performance.now();
+		await player.goto(links.player);
+		await player.getByText("Ждём начала игры").waitFor();
+		const ms = Math.round(performance.now() - started);
+		const operator = await owner.context().newPage();
+		await operator.goto(links.admin);
+		await operator.getByText("Панель ведущего").waitFor();
+		await owner.getByRole("button", { name: "Начать игру" }).click();
+		await player.getByText("0 / 90").waitFor();
+		const numbers = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => Number(cell.dataset.number)));
+		const barrel = async (i) => {
+			await operator.getByRole("button", { name: String(numbers[i]), exact: true }).click();
+			await player.locator("#gameDrawnList").getByText(String(numbers[i]), { exact: true }).first().waitFor();
+			await player.locator(`.cell[data-number="${numbers[i]}"]`).click();
+			await player.getByText(`${i + 1} / 90`).waitFor();
+		};
+		await barrel(0);
+		await barrel(1);
+		const back = [await outage(room, "home")];
+		await barrel(2);
+		back.push(await outage(room, "host"));
+		await operator.getByText("Панель ведущего").waitFor();
+		await barrel(3);
+		assert.equal(await player.locator(".cell.marked[data-number], .cell[data-number][aria-pressed='true']").count(), 4);
+		record(t, { name: "Lotomal: у игрока и у ведущего пропадал интернет", joined: true, ms, back: Math.max(...back) });
+	});
+	test("comes back: «Своя игра», у игрока и у ведущего пропадал интернет", { timeout: 180000 }, async (t) => {
+		const room = await field(t, "qu", {}, "quiz-board");
+		const started = performance.now();
+		await room.player.goto(room.links.player);
+		await room.player.getByText("Ведущий ещё выбирает пак").waitFor();
+		const ms = Math.round(performance.now() - started);
+		const back = [await outage(room, "home"), await outage(room, "host")];
+		await room.player.getByText("Ведущий ещё выбирает пак").waitFor();
+		record(t, { name: "«Своя игра»: у игрока и у ведущего пропадал интернет", joined: true, ms, back: Math.max(...back) });
+	});
 });

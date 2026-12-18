@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -41,24 +42,31 @@ export async function openLotomalObs(url) {
 				filter: (path) => !/\.(pdb|log)$/i.test(path),
 			});
 		};
-		for (const dir of [
-			"bin/64bit",
-			"data/libobs",
-			"data/obs-studio",
-			"data/obs-plugins/obs-browser",
-			"data/obs-plugins/rtmp-services",
-			"data/obs-plugins/obs-ffmpeg",
-			"data/obs-plugins/obs-transitions",
-		])
-			await copy(dir);
 		// Only the browser and bundled startup dependencies. No device capture modules.
-		for (const file of await readdir(join(installation, plugins)))
-			if (
-				/^(locales|rtmp-services\.dll|obs-outputs\.dll|obs-ffmpeg\.dll|obs-transitions\.dll|obs-x264\.dll|obs-browser\.dll|obs-browser-page\.exe|libcef\.dll|chrome_elf\.dll|libEGL\.dll|libGLESv2\.dll|.*\.pak|icudtl\.dat|v8_context_snapshot\.bin)$/i.test(
-					file,
+		if (existsSync(join(installation, "core"))) {
+			// OBS Studio 33 keeps every module in a folder of its own.
+			const modules = ["obs-browser", "rtmp-services", "obs-ffmpeg", "obs-transitions", "obs-outputs", "obs-x264"];
+			for (const dir of ["bin/64bit", "data/libobs", "data/obs-studio", ...modules.map((name) => `core/${name}`)])
+				if (existsSync(join(installation, dir))) await copy(dir);
+		} else {
+			for (const dir of [
+				"bin/64bit",
+				"data/libobs",
+				"data/obs-studio",
+				"data/obs-plugins/obs-browser",
+				"data/obs-plugins/rtmp-services",
+				"data/obs-plugins/obs-ffmpeg",
+				"data/obs-plugins/obs-transitions",
+			])
+				await copy(dir);
+			for (const file of await readdir(join(installation, plugins)))
+				if (
+					/^(locales|rtmp-services\.dll|obs-outputs\.dll|obs-ffmpeg\.dll|obs-transitions\.dll|obs-x264\.dll|obs-browser\.dll|obs-browser-page\.exe|libcef\.dll|chrome_elf\.dll|libEGL\.dll|libGLESv2\.dll|.*\.pak|icudtl\.dat|v8_context_snapshot\.bin)$/i.test(
+						file,
+					)
 				)
-			)
-				await copy(join(plugins, file));
+					await copy(join(plugins, file));
+		}
 		const scenes = join(scratch, "config/obs-studio/basic/scenes");
 		await mkdir(scenes, { recursive: true });
 		const source = "Lotomal Browser Source",

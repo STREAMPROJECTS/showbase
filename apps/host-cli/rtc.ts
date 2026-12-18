@@ -30,14 +30,16 @@ export function offer(
 		hostVisible = true,
 		playerVisible = true;
 	const timeout = setTimeout(fail, 12000);
+	let search: NodeJS.Timeout | undefined;
 	// Only a room with a STUN server expects addresses that are visible from the internet.
 	const why = (): Reason =>
-		!answered ? "silent" : stun && !hostVisible ? "host" : stun && !playerVisible ? "player" : "network";
+		stun && !hostVisible ? "host" : !answered ? "silent" : stun && !playerVisible ? "player" : "network";
 	function close() {
 		if (closed) return;
 		closed = true;
 		ready = false;
 		clearTimeout(timeout);
+		clearTimeout(search);
 		pc.close();
 	}
 	function fail(code?: string) {
@@ -134,8 +136,11 @@ export function offer(
 		if (state === "failed" || state === "disconnected" || state === "closed")
 			fail();
 	});
-	pc.onGatheringStateChange((state) => {
-		if (closed || state !== "complete") return;
+	let offered = false;
+	function send() {
+		if (closed || offered) return;
+		offered = true;
+		clearTimeout(search);
 		const sdp = pc.localDescription()?.sdp;
 		if (!sdp || Buffer.byteLength(sdp) > 12000) {
 			fail();
@@ -149,7 +154,13 @@ export function offer(
 			...(stun ? { stun } : {}),
 			...(turn ? { turn } : {}),
 		});
+	}
+	pc.onGatheringStateChange((state) => {
+		if (state === "complete") send();
 	});
+	// One address that never answers (a dead IPv6 route, closed UDP) must not eat the whole attempt: after three
+	// seconds the offer goes with the addresses found so far. The page waits for its own no longer than that.
+	search = setTimeout(send, 3000);
 	try {
 		pc.setLocalDescription("offer");
 	} catch (e) {

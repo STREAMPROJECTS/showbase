@@ -72,8 +72,13 @@ export function topology(tag, { host = "home", player = "home", v6 = false, shar
 				`ip -n ${router} addr add 2001:db8:${n}::1/64 dev lan nodad`,
 				`ip -n ${ns("inet")} route add 2001:db8:${n}::/48 via 2001:db8:ffff::${n}`,
 				`ip netns exec ${router} ip6tables -P FORWARD DROP`,
-				`ip netns exec ${router} ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`,
-				`ip netns exec ${router} ip6tables -A FORWARD -i lan -o wan -j ACCEPT`,
+				// "dead": the router hands out IPv6 addresses, but nothing gets through. Common after a provider's change.
+				...(v6 === "dead"
+					? []
+					: [
+							`ip netns exec ${router} ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`,
+							`ip netns exec ${router} ip6tables -A FORWARD -i lan -o wan -j ACCEPT`,
+						]),
 				`ip -n ${router} -6 route add default via ${site.v6}`,
 			);
 	};

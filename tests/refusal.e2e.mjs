@@ -1,5 +1,7 @@
 // A network that lets nobody through: a newcomer gets advice and one more try, somebody who already plays
 // is connected again by itself as soon as the network allows it.
+import { createSocket } from "node:dgram";
+import { once } from "node:events";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
 import { stand } from "./stand.mjs";
@@ -54,5 +56,34 @@ describe("a refused direct connection", { concurrency: 2 }, () => {
 			await page.evaluate(() => localStorage.setItem("open", "yes"));
 			await page.getByText(inside).first().waitFor();
 			await page.getByText("игра продолжится сама", { exact: false }).first().waitFor({ state: "hidden" });
+		});
+});
+
+// One address that never answers (a dead IPv6 route, closed UDP) must not eat the time given to the connection:
+// both sides go on with the addresses they already know.
+describe("a STUN server that keeps silent", { concurrency: 3 }, () => {
+	const games = [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]];
+	for (const [id, inside] of games)
+		test(id, { timeout: 60000 }, async (t) => {
+			const silent = createSocket("udp4").bind(0, "127.0.0.1");
+			await once(silent, "listening");
+			t.after(() => silent.close());
+			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "direct-only", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+			t.after(() => lab.close());
+			const device = await lab.setup("silent");
+			device.env.SHOWBASE_STUN = `stun:127.0.0.1:${silent.address().port}`;
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const page = await browser.newPage();
+			t.after(() => page.close());
+			const started = performance.now();
+			await page.goto(host.links.player);
+			if (id === "showbase.test-game") {
+				await page.getByLabel("Имя", { exact: true }).fill("Игрок");
+				await page.getByRole("button", { name: "Войти" }).click();
+				await page.locator("#transport").filter({ hasText: "Прямой WebRTC" }).waitFor({ state: "attached", timeout: 11500 });
+			} else await page.getByText(inside).first().waitFor({ timeout: 11500 });
+			t.diagnostic(`${Math.round(performance.now() - started)} ms`);
 		});
 });

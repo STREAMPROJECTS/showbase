@@ -10,12 +10,14 @@ on:
     - cron: '17 2 * * *'
 permissions:
   contents: read
-concurrency:
-  group: field-${{ github.ref }}
-  cancel-in-progress: true
+# A new push replaces the jobs of the last one, except on macOS: those wait long for a machine, and a busy day
+# would cancel them forever.
 jobs:
   networks:
     runs-on: ubuntu-latest
+    concurrency:
+      group: field-networks-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -42,6 +44,9 @@ jobs:
           - { engine: ios, os: macos-15, rid: osx-arm64 }
           - { engine: android, os: ubuntu-latest, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: field-${{ matrix.engine }}-${{ github.ref }}
+      cancel-in-progress: ${{ !startsWith(matrix.os, 'macos') }}
     timeout-minutes: 40
     defaults:
       run:
@@ -101,6 +106,9 @@ jobs:
   obs:
     name: OBS Studio
     runs-on: windows-latest
+    concurrency:
+      group: field-obs-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 20
     defaults:
       run:
@@ -126,6 +134,9 @@ jobs:
   evening:
     name: One lobby for a whole evening
     runs-on: ubuntu-latest
+    concurrency:
+      group: field-evening-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 90
     env:
       # Every push checks twelve minutes, every night an hour.

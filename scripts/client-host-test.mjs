@@ -212,6 +212,10 @@ try {
 	}
 	// The original Lotomal organizer screen opens straight in the room's lobby.
 	await roomPage.getByRole("button", { name: "Начать игру" }).waitFor({ timeout: 15000 });
+	// «Готовность к эфиру» knows about that window, and the organizer may ask again.
+	await page.locator(".ready-card li.ok").filter({ hasText: "Экран ведущего" }).waitFor({ timeout: 15000 });
+	await page.locator(".ready-card [data-act=check]").click();
+	await page.locator(".ready-card [data-act=check]:enabled").waitFor({ timeout: 15000 });
 	assert.doesNotMatch(lobby, /\b[0-9A-F]{4}\s?[0-9A-F]{4}\b/, "Room code shown before the organiser reveals it");
 	assert.match(await page.locator("#top-actions").innerText(), /Лобби идёт/);
 

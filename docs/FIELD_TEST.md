@@ -1,5 +1,18 @@
 # Приёмка через домашнюю и мобильную сети
 
+## Стенды в GitHub Actions с 0.6
+
+`.github/workflows/field.yml` запускается на каждый push рабочей ветки и каждую ночь на `main`. Рабочий сайт, relay и база в нём не участвуют. Решения — [ADR 0035](adr/0035-field-stands-and-readiness.md), результаты — [STATUS](STATUS.md).
+
+| Задание | Что проверяет | Запуск вручную |
+| --- | --- | --- |
+| `networks` | Комнаты между раздельными сетями с разными роутерами, обрывы, смена сети | Linux, root: `sudo env "PATH=$PATH" node --test tests/field-net.mjs` |
+| `firefox`, `msedge`, `webkit`, `safari`, `ios`, `android` | Один вечер в трёх играх | `SHOWBASE_ENGINE=msedge node --test tests/engines.mjs` |
+| `OBS Studio` | Сцена Lotomal в источнике «Браузер» | `node tests/lotomal-obs.mjs`, см. «Локальный OBS Studio на Windows» |
+| `One lobby for a whole evening` | 12 минут на push, час ночью: раунды с падениями Host, пропажей сайта, обновлением страниц | `node tests/long-lobby.mjs <минуты>` |
+
+Стенд показывает, как продукт ведёт себя за роутером известного вида. Какой вид сети у конкретного провайдера, он не знает.
+
 ## Вход через Twitch на основном сайте 0.4.5, 4 декабря 2026 года
 
 **PASS — начало входа.** Основной сайт обслуживает выпущенный `0.4.5`, SHA `0b0ef595bc115c3c1e96f02dfe0a90abd1333518`. В проекте Vercel команды Showbase добавлен единственный production-флаг `SHOWBASE_TWITCH_AUTH=yes`. Гостевой Chrome открыл экран входа и подтвердил доступную ссылку «Войти через Twitch». [Экран входа](https://showbase-swart.vercel.app/#login)

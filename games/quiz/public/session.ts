@@ -409,9 +409,10 @@ class DirectChannel {
 			};
 			await pc.setRemoteDescription({ type: "offer", sdp });
 			await pc.setLocalDescription(await pc.createAnswer());
-			const submit = () => {
-				if (this.ended || pc.iceGatheringState !== "complete") return;
-				pc.onicegatheringstatechange = null;
+			let submitted = false;
+			const submit = (enough = false) => {
+				if (this.ended || submitted || (!enough && pc.iceGatheringState !== "complete")) return;
+				submitted = true;
 				const body = JSON.stringify({
 					v: 1,
 					type: "signal",
@@ -433,7 +434,9 @@ class DirectChannel {
 					signal: AbortSignal.timeout(5000),
 				}).catch(() => {});
 			};
-			pc.onicegatheringstatechange = submit;
+			pc.onicegatheringstatechange = () => submit();
+			// An address that never answers must not eat the whole attempt (apps/host-cli/rtc.ts).
+			setTimeout(submit, 3000, true);
 			submit();
 		} catch {
 			this.fail();

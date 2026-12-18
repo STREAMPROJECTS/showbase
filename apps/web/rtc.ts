@@ -89,9 +89,10 @@ export class BrowserChannel {
 			};
 			await pc.setRemoteDescription({ type: "offer", sdp });
 			await pc.setLocalDescription(await pc.createAnswer());
-			const submit = () => {
-				if (this.ended || pc.iceGatheringState !== "complete") return;
-				pc.onicegatheringstatechange = null;
+			let submitted = false;
+			const submit = (enough = false) => {
+				if (this.ended || submitted || (!enough && pc.iceGatheringState !== "complete")) return;
+				submitted = true;
 				const body = JSON.stringify({
 					v: 1,
 					type: "signal",
@@ -116,7 +117,9 @@ export class BrowserChannel {
 					// can be lost after the host has already accepted the answer.
 				} else this.ws.send(body);
 			};
-			pc.onicegatheringstatechange = submit;
+			pc.onicegatheringstatechange = () => submit();
+			// An address that never answers must not eat the whole attempt (apps/host-cli/rtc.ts).
+			setTimeout(submit, 3000, true);
 			submit();
 		} catch {
 			this.fail();
