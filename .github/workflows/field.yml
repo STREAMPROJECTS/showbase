@@ -82,7 +82,7 @@ jobs:
         run: |
           udid=$(xcrun simctl list devices available -j | node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0)); const phones = Object.entries(devices).filter(([name]) => name.includes("iOS")).flatMap(([, list]) => list).filter((d) => d.name.startsWith("iPhone")); console.log(phones.at(-1).udid)')
           xcrun simctl bootstatus "$udid" -b
-          xcrun simctl launch "$udid" com.apple.mobilesafari
+          node tests/engines/warm-iphone.mjs "$udid"
           xcrun simctl list devices booted
           echo "SHOWBASE_IOS_UDID=$udid" >> "$GITHUB_ENV"
       - name: Android phone

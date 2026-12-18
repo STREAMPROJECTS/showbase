@@ -23,6 +23,7 @@ async function room(id) {
 	return { lab, host };
 }
 async function pages(t, id) {
+	rooms[id] ??= await room(id);
 	const { host } = rooms[id];
 	const began = performance.now();
 	const steps = [];
@@ -66,7 +67,8 @@ const pack = zip([
 const atOnce = engine === "safari" || engine === "ios" ? 1 : 3;
 describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 	before(async () => {
-		await Promise.all(["showbase.test-game", "lotomal", "quiz-board"].map(async (id) => (rooms[id] = await room(id))));
+		// One after another takes longer than the five minutes an organizer's link lives: those rooms open in their turn.
+		if (atOnce > 1) await Promise.all(["showbase.test-game", "lotomal", "quiz-board"].map(async (id) => (rooms[id] = await room(id))));
 		use = await browsers(engine, Object.values(rooms).map(({ host }) => Number(new URL(host.links.player).port)));
 	}, { timeout: 600000 });
 	after(async () => {

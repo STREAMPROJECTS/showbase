@@ -81,8 +81,14 @@ async function android(ports) {
 
 /**
  * The iPhone simulator of GitHub's machines delivers a finger up to four seconds late, and iOS takes that for a long
- * press. There the page presses its button itself, provided that nothing lies over it.
+ * press; keys come late as well. There the page presses its button itself, provided that nothing lies over it, and
+ * fills its own field.
  */
+const fill = (e, text) => {
+	e.focus();
+	e.value = text;
+	e.dispatchEvent(new Event("input", { bubbles: true }));
+};
 const press = (e) => {
 	e.scrollIntoView({ block: "center" });
 	const { x, y, width, height } = e.getBoundingClientRect();
@@ -94,6 +100,7 @@ const press = (e) => {
 
 /** Safari answers to its own driver only (W3C WebDriver over HTTP). One session at a time. */
 async function safari(capabilities) {
+	const phone = capabilities.platformName === "iOS";
 	const port = await freePort();
 	const driver = spawn("safaridriver", ["--port", String(port)], { stdio: "ignore" });
 	const call = async (method, path, body, timeout = 120000) => {
@@ -120,9 +127,9 @@ async function safari(capabilities) {
 	// A cold simulator needs minutes for its first page, and the driver gives up on it after one.
 	for (const deadline = Date.now() + 420000; !session; )
 		try {
-			session = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari", ...capabilities } } }, 420000);
+			session = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari", ...capabilities } } }, 150000);
 		} catch (error) {
-			if (Date.now() < deadline && /timed out/.test(error.message)) continue;
+			if (Date.now() < deadline && /timed out|timeout/i.test(error.message)) continue;
 			driver.kill();
 			throw error;
 		}
@@ -142,11 +149,14 @@ async function safari(capabilities) {
 		see: async (what, timeout) => void (await element(what, timeout)),
 		click: (what, timeout) => persist(async (left) => {
 			const id = await element(what, left);
-			if (capabilities.platformName !== "iOS") return void (await call("POST", `${at}/element/${id}/click`, {}));
+			if (!phone) return void (await call("POST", `${at}/element/${id}/click`, {}));
 			for (const deadline = Date.now() + 10000; !(await run(press, [{ [reference]: id }])); await new Promise((done) => setTimeout(done, 300)))
 				if (Date.now() > deadline) throw Error(`${told(what)}: something lies over it`);
 		}, timeout),
-		type: async (what, value) => void (await call("POST", `${at}/element/${await element(what)}/value`, { text: value })),
+		type: async (what, value) => {
+			const id = await element(what);
+			await (phone ? run(fill, [{ [reference]: id }, value]) : call("POST", `${at}/element/${id}/value`, { text: value }));
+		},
 		read: (script, arg) => run(script, [arg ?? null]),
 	};
 	const { browserVersion, platformName } = session.capabilities;
@@ -154,7 +164,7 @@ async function safari(capabilities) {
 		version: `Safari ${browserVersion}, ${platformName}`,
 		open: async () => page,
 		async close() {
-			await call("DELETE", at).catch(() => {});
+			await call("DELETE", at, undefined, 20000).catch(() => {});
 			driver.kill();
 		},
 	};
