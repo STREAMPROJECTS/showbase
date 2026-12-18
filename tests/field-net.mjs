@@ -37,6 +37,7 @@ async function field(t, tag, network) {
 	for (const name of ["inet", "host", "player"]) {
 		mkdirSync(`/etc/netns/${net.ns(name)}`, { recursive: true });
 		writeFileSync(`/etc/netns/${net.ns(name)}/hosts`, `127.0.0.1 localhost\n${addresses.join("\n")}\n`);
+		writeFileSync(`/etc/netns/${net.ns(name)}/resolv.conf`, `nameserver ${site.v4}\n`);
 	}
 	const env = {
 		...process.env,
@@ -53,8 +54,7 @@ async function field(t, tag, network) {
 		// What the desktop Host sets for an internet lobby (apps/desktop/supervisor.mjs).
 		SHOWBASE_TRANSPORT: "direct-only",
 		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
-		// By address: Chrome does not look a STUN server's name up in the hosts file of a namespace.
-		SHOWBASE_STUN: `stun:${site.v4}:3478`,
+		SHOWBASE_STUN: `stun:${site.name}:3478`,
 		NODE_EXTRA_CA_CERTS: certificate,
 	};
 	const within = (name) => ["ip", "netns", "exec", net.ns(name)];
@@ -63,7 +63,7 @@ async function field(t, tag, network) {
 		procs.push(proc);
 		return proc;
 	};
-	await run("inet", "tests/field/edge.mjs", [certificate, key, "4317", site.v4, ...(network.v6 ? [site.v6] : [])]).ready("edge_ready");
+	await run("inet", "tests/field/edge.mjs", [certificate, key, "4317", site.name, site.v4, ...(network.v6 ? [site.v6] : [])]).ready("edge_ready");
 	await run("inet", "dist/apps/relay/main.js").ready("relay_ready");
 	assert.equal(await run("host", "scripts/setup.mjs").done, 0);
 	const host = run("host", "dist/apps/host-cli/main.js");

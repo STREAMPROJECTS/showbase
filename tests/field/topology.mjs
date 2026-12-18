@@ -11,7 +11,7 @@ export const site = { name: "showbase.test", v4: "198.51.100.10", v6: "2001:db8:
  *   the computer has already written to.
  * - open: the same, but anybody may write to that port (a game console setting, a forwarded port, UPnP).
  * - strict: mobile operators and offices. A new public port for every destination.
- * - blocked: UDP does not pass at all.
+ * - blocked: no UDP but name lookups.
  */
 function nat(ns, inside, kind) {
 	const run = (rule) => `ip netns exec ${ns} iptables ${rule}`;
@@ -20,7 +20,7 @@ function nat(ns, inside, kind) {
 		run("-A INPUT -i wan -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"),
 		run("-A INPUT -i wan -j DROP"),
 		run("-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"),
-		...(kind === "blocked" ? [run("-A FORWARD -p udp -j DROP")] : []),
+		...(kind === "blocked" ? [run("-A FORWARD -p udp ! --dport 53 -j DROP")] : []),
 		run("-A FORWARD -i lan -o wan -j ACCEPT"),
 		run(`-t nat -A POSTROUTING -o wan -j MASQUERADE${kind === "strict" ? " --random-fully" : ""}`),
 		...(kind === "open"
