@@ -13,21 +13,28 @@ const find = ({ css, text, part, enabled }) =>
 	}) ?? null;
 const told = (what) => JSON.stringify(what);
 const wait = 45000;
-/** A page that has just drawn itself anew replaces its buttons: look for the new one, as a person would. */
-async function persist(press) {
+/**
+ * A page that has just drawn itself anew replaces its buttons: look for the new one, as a person would. A button that
+ * went away under the press and did not come back has done its work; the next step of the test sees whether it did.
+ */
+async function persist(press, timeout = wait) {
+	let replaced = false;
 	for (let i = 0; ; i++)
 		try {
-			return await press();
+			return await press(replaced ? 3000 : timeout);
 		} catch (error) {
-			if (i === 4 || !/not attached|stale element/i.test(error.message)) throw error;
+			if (/not attached|stale element/i.test(error.message) && i < 4) replaced = true;
+			else if (replaced && error.missing) return;
+			else throw error;
 		}
 }
+const missing = (what, why) => Object.assign(Error(`${told(what)}: ${why}`), { missing: true });
 
 function playwrightPage(page) {
 	page.setDefaultTimeout(wait);
 	const element = async (what, timeout = wait) => {
 		const handle = await page.waitForFunction(find, what, { timeout }).catch((error) => {
-			throw Error(`${told(what)}: ${error.message.split("\n")[0]}`);
+			throw missing(what, error.message.split("\n")[0]);
 		});
 		return handle.asElement();
 	};
@@ -35,7 +42,7 @@ function playwrightPage(page) {
 		goto: (url) => page.goto(url),
 		reload: () => page.reload(),
 		see: async (what, timeout) => void (await element(what, timeout)),
-		click: (what, timeout) => persist(async () => (await element(what, timeout)).click()),
+		click: (what, timeout) => persist(async (left) => (await element(what, left)).click(), timeout),
 		type: async (what, value) => (await element(what)).fill(value),
 		read: (script, arg) => page.evaluate(script, arg),
 		page,
@@ -95,20 +102,22 @@ async function safari(capabilities) {
 			await new Promise((done) => setTimeout(done, 300));
 		}
 	}
-	try {
-		// A cold simulator needs minutes for its first page.
-		session = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari", ...capabilities } } }, 420000);
-	} catch (error) {
-		driver.kill();
-		throw error;
-	}
+	// A cold simulator needs minutes for its first page, and the driver gives up on it after one.
+	for (const deadline = Date.now() + 420000; !session; )
+		try {
+			session = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari", ...capabilities } } }, 420000);
+		} catch (error) {
+			if (Date.now() < deadline && /timed out/.test(error.message)) continue;
+			driver.kill();
+			throw error;
+		}
 	const at = `/session/${session.sessionId}`;
 	const run = (script, args) => call("POST", `${at}/execute/sync`, { script: `return (${script}).apply(null, arguments)`, args });
 	async function element(what, timeout = wait) {
 		for (const deadline = Date.now() + timeout; ; ) {
 			const found = await run(find, [what]).catch(() => null);
 			if (found) return Object.values(found)[0];
-			if (Date.now() > deadline) throw Error(`${told(what)}: not on the page`);
+			if (Date.now() > deadline) throw missing(what, "not on the page");
 			await new Promise((done) => setTimeout(done, 200));
 		}
 	}
@@ -116,7 +125,7 @@ async function safari(capabilities) {
 		goto: (url) => call("POST", `${at}/url`, { url }),
 		reload: () => call("POST", `${at}/refresh`, {}),
 		see: async (what, timeout) => void (await element(what, timeout)),
-		click: (what, timeout) => persist(async () => void (await call("POST", `${at}/element/${await element(what, timeout)}/click`, {}))),
+		click: (what, timeout) => persist(async (left) => void (await call("POST", `${at}/element/${await element(what, left)}/click`, {})), timeout),
 		type: async (what, value) => void (await call("POST", `${at}/element/${await element(what)}/value`, { text: value })),
 		read: (script, arg) => run(script, [arg ?? null]),
 	};

@@ -24,10 +24,28 @@ async function room(id) {
 }
 async function pages(t, id) {
 	const { host } = rooms[id];
-	const [owner, player] = [await use.owner.open(wide), await use.player.open()];
+	const began = performance.now();
+	const steps = [];
+	// What was looked for and when, never a link: links carry secrets.
+	const told = (who, page) =>
+		Object.fromEntries(Object.entries(page).map(([name, act]) => [name, typeof act !== "function" ? act : async (what, ...rest) => {
+			const step = `${who} ${name} ${what?.css ? (what.text ?? what.part ?? what.css) : ""}`;
+			const from = performance.now();
+			const end = (how) => steps.push(`${((from - began) / 1000).toFixed(1)}–${((performance.now() - began) / 1000).toFixed(1)} ${step}${how}`);
+			try {
+				const result = await act(what, ...rest);
+				end("");
+				return result;
+			} catch (error) {
+				end(" ✖");
+				throw error;
+			}
+		}]));
+	const [owner, player] = [told("owner", await use.owner.open(wide)), told("player", await use.player.open())];
 	t.diagnostic(`${engine}: ${use.player.version}`);
 	t.after(async () => {
 		if (t.passed) return;
+		t.diagnostic(`steps: ${steps.slice(-40).join(" | ")}`);
 		// The log is public: what the pages say, without room codes and addresses.
 		const said = () => document.body.innerText.replace(/\s+/g, " ").replace(/[0-9A-F]{4} ?[0-9A-F]{4}/g, "<code>").slice(0, 700);
 		for (const [who, page] of [["player", player], ["owner", owner]]) t.diagnostic(`${who}: ${await page.read(said).catch((error) => error.message)}`);
