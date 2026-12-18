@@ -53,7 +53,8 @@ async function field(t, tag, network) {
 		// What the desktop Host sets for an internet lobby (apps/desktop/supervisor.mjs).
 		SHOWBASE_TRANSPORT: "direct-only",
 		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
-		SHOWBASE_STUN: `stun:${site.name}:3478`,
+		// By address: Chrome does not look a STUN server's name up in the hosts file of a namespace.
+		SHOWBASE_STUN: `stun:${site.v4}:3478`,
 		NODE_EXTRA_CA_CERTS: certificate,
 	};
 	const within = (name) => ["ip", "netns", "exec", net.ns(name)];

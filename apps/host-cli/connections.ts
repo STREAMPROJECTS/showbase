@@ -26,8 +26,8 @@ export interface Waiting extends Guest {
 	state: "connecting" | "lost" | "failed";
 	reason?: Reason;
 	drops: number;
-	/** Seconds since this state began. */
-	seconds: number;
+	/** Whole minutes since this state began. */
+	minutes: number;
 }
 interface Entry extends Guest {
 	state: "connecting" | "online" | "lost" | "failed";
@@ -84,22 +84,23 @@ export class Connections {
 		return {
 			drops: entry.drops,
 			...(entry.path ? { path: entry.path } : {}),
-			...(rtt !== undefined && rtt >= 0 ? { rtt: Math.round(rtt) } : {}),
+			// Tens are enough to tell a good line from a bad one, and the list does not flicker.
+			...(rtt === undefined ? {} : { rtt: Math.max(10, Math.round(rtt / 10) * 10) }),
 		};
 	}
 	/** Guests who are not in the room now, the latest first. */
 	waiting(): Waiting[] {
 		const now = this.now();
-		const rows: Waiting[] = [];
+		const rows: (Waiting & { at: number })[] = [];
 		for (const [id, { name, role, state, reason, drops, at }] of this.entries) {
 			if (state === "online") continue;
 			if (now - at > keep) {
 				this.entries.delete(id);
 				continue;
 			}
-			rows.push({ id, name, role, state, drops, seconds: Math.round((now - at) / 1000), ...(reason ? { reason } : {}) });
+			rows.push({ id, name, role, state, drops, at, minutes: Math.floor((now - at) / 60000), ...(reason ? { reason } : {}) });
 		}
-		return rows.sort((a, b) => a.seconds - b.seconds).slice(0, shown);
+		return rows.sort((a, b) => b.at - a.at).slice(0, shown).map(({ at: _, ...row }) => row);
 	}
 }
 

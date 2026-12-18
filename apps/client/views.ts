@@ -1,4 +1,4 @@
-import { attr, avatar, esc, icon, type Listing, type Model, pixelCode, plural, size, statusLabel, sticker, tone } from "./kit.js";
+import { attr, avatar, esc, icon, type Listing, type Model, type Participant, pixelCode, plural, type Runtime, size, statusLabel, sticker, tone, type Waiting } from "./kit.js";
 import { friendsPage, isLeader, onlineCount, pendingCount, social, squadPage } from "./social.js";
 import { profilePage } from "./profile.js";
 
@@ -319,6 +319,53 @@ function invite(m: Model, title: string, text: string, iconName: string, actions
 	</article>`;
 }
 
+// The same limits as in «Готовность к эфиру» (apps/desktop/readiness.mjs).
+const slowLine = 300;
+const shakyLine = 3;
+function lineText(p: Participant) {
+	const who = p.role === "player" ? "Игрок" : "Зритель";
+	if (!p.path) return who;
+	const drops = p.drops ?? 0;
+	const delay = p.rtt === undefined ? "" : ` · ${p.rtt} мс`;
+	if (drops >= shakyLine) return `${who} · связь рвётся, обрывов: ${drops}${delay}`;
+	if ((p.rtt ?? 0) >= slowLine) return `${who} · слабая связь${delay}`;
+	return `${who} · ${p.path === "direct" ? "напрямую" : "через сервер"}${delay}`;
+}
+const isWeak = (p: Participant) => (p.rtt ?? 0) >= slowLine || (p.drops ?? 0) >= shakyLine;
+const refusals: Record<NonNullable<Waiting["reason"]>, string> = {
+	network: "Сеть игрока и ваша не пропускают прямое подключение. Пусть зайдёт с другого интернета: с Wi-Fi вместо мобильного или наоборот.",
+	player: "Сеть игрока блокирует подключение. Пусть выключит VPN или зайдёт с другого интернета.",
+	host: "Ваш интернет не пропускает подключения. Выключите VPN или смените сеть.",
+	silent: "Браузер игрока не ответил. Пусть обновит страницу.",
+	full: "В лобби не осталось мест.",
+};
+function waitingText(w: Waiting) {
+	if (w.state === "connecting") return "Подключается…";
+	const when = w.minutes ? `${w.minutes} мин назад` : "только что";
+	return w.state === "lost" ? `Вышел или потерял связь · ${when}` : `Не смог войти · ${when}. ${refusals[w.reason ?? "network"]}`;
+}
+function waitingList(r: Runtime) {
+	const rows = (r.waiting ?? []).filter((w) => w.role === "player" || w.role === "spectator");
+	if (!rows.length) return "";
+	return `<h3 class="list-title">Не в игре</h3><ul class="people roomy waiting">${rows
+		.map((w) => `<li class="friend ${w.state}"><span>${avatar(w.name, null, w.id)}</span><span class="friend-text"><b>${esc(w.name)}</b><small>${esc(waitingText(w))}</small></span></li>`)
+		.join("")}</ul>`;
+}
+const readyIcons = { ok: "check", info: "clock", warn: "warning", fail: "x" } as const;
+const readyWords = { ok: "Готово", info: "К сведению", warn: "Обратите внимание", fail: "Мешает игре" } as const;
+function readyCard(m: Model) {
+	const check = m.runtime.readiness;
+	if (!check?.items.length) return "";
+	const stops = check.items.filter((i) => i.status === "fail").length;
+	const warns = check.items.filter((i) => i.status === "warn").length;
+	const verdict = check.checking ? "Проверяем" : stops ? "Не готово" : warns ? "Есть замечания" : "Можно начинать";
+	return `<section class="page-card ready-card"><header class="card-head"><h2>Готовность к эфиру</h2><span class="status-chip ${check.checking || stops || warns ? "wait" : "ok"}"><i></i>${verdict}</span></header>
+		<ul class="ready-list">${check.items
+			.map((i) => `<li class="${i.status}"><span class="ready-mark">${icon(readyIcons[i.status])}<span class="visually-hidden">${readyWords[i.status]}</span></span><span><b>${esc(i.title)}</b><small>${esc(i.text)}</small></span></li>`)
+			.join("")}</ul>
+		<button class="pill small" type="button" data-act="check" data-key="check"${dis(check.checking || !idle(m))}>${icon("arrow-clockwise")}Проверить ещё раз</button></section>`;
+}
+
 function myLobby(m: Model) {
 	const r = m.runtime;
 	const id = r.gameId ?? "";
@@ -385,7 +432,8 @@ function myLobby(m: Model) {
 					${id === "quiz-board" ? "" : invite(m, "Сцена OBS", id === "lotomal" ? "Источник «Браузер» 1920×1080" : "Источник «Браузер» в OBS", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
 				</div>
 			</section>
-			${pilot}
+			${readyCard(m)}
+			${r.publicPilot && r.online && r.readiness?.items.length ? "" : pilot}
 		</div>
 		<div class="stack">
 			<section class="page-card"><header class="card-head"><h2>Участники <span class="count">${participants.length}</span></h2></header>
@@ -394,12 +442,13 @@ function myLobby(m: Model) {
 					participants.length
 						? `<ul class="people roomy">${participants
 								.map(
-									(p) => `<li class="friend"><span>${avatar(p.name, null, p.id)}</span><span class="friend-text"><b>${esc(p.name)}</b><small>${p.role === "player" ? "Игрок" : "Зритель"}</small></span>
+									(p) => `<li class="friend${isWeak(p) ? " weak" : ""}"><span>${avatar(p.name, null, p.id)}</span><span class="friend-text"><b>${esc(p.name)}</b><small>${esc(lineText(p))}</small></span>
 						<span class="friend-actions"><button class="pill small" type="button" data-act="kick" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${dis(!idle(m))}>Отключить</button></span></li>`,
 								)
 								.join("")}</ul>`
 						: emptyCard("users-three", "Подключённых участников нет", "Отправьте ссылку игрока или код лобби.")
 				}
+				${waitingList(r)}
 			</section>
 			${squadCall}
 			<section class="page-card danger-card"><header class="card-head"><h2>Завершение</h2></header><p>Игроки отключатся, а следующее лобби начнётся с чистого листа.</p>

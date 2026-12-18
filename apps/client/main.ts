@@ -292,6 +292,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		if (await confirmAction({ title: "Отключить участника?", text: `${name} будет отключён от комнаты.`, action: "Отключить", danger: true }))
 			await broker("kick", { value: el.dataset.id ?? "" });
 	},
+	check: () => broker("check"),
 	"room-password": async () => {
 		const value = await ask({ title: "Пароль для новых игроков", label: "Общий пароль (пустой — отключить)", action: "Сохранить", max: 60, password: true });
 		if (value !== null) await broker("room-password", { value });

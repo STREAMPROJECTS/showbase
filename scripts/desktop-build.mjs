@@ -162,6 +162,7 @@ for (const name of readdirSync("dist/games/quiz/public").filter((file) => file.e
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
+copy("apps/desktop/readiness.mjs", join(runtime, "readiness.mjs"));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);
 function dep(name, baseReq = req) {

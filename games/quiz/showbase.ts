@@ -65,6 +65,7 @@ export interface QuizApp {
 	close(): void;
 	/** Kept for the Host interface: every lobby change is written before its answer. */
 	settle(): void;
+	ready(): { ok: boolean; text: string };
 	uploadAllowed(token: string): number | undefined;
 	upload(
 		token: string,
@@ -850,6 +851,14 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			if (!member.peers.size) member.leave = setTimeout(() => release(member), options.grace ?? graceMs);
 		},
 		settle() {},
+		ready() {
+			if (game) return { ok: true, text: "Игра идёт." };
+			if (busy) return { ok: false, text: "Пак ещё загружается." };
+			if (!(options.helper === null ? undefined : (options.helper ?? findHelper())))
+				return { ok: false, text: "Нет движка игры. Переустановите «Свою игру»." };
+			const pack = packOf(lobby.packId);
+			return pack ? { ok: true, text: `Выбран пак «${pack.name}».` } : { ok: false, text: "Пак не выбран. Выберите его на экране ведущего." };
+		},
 		close() {
 			closed = true;
 			if (lobbyTimer) clearTimeout(lobbyTimer);

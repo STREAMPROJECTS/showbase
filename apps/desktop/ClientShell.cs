@@ -30,7 +30,7 @@ namespace Showbase
         static readonly HashSet<string> BrokerCommands = new HashSet<string>
         {
             "select", "install", "remove", "start", "stop", "public-pilot", "guests", "listed",
-            "link", "kick", "room-password", "original-lotomal"
+            "link", "kick", "check", "room-password", "original-lotomal"
         };
         static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
         static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar", "/api/profile-view" };

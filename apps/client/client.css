@@ -444,6 +444,22 @@ h3.pixel-title { font-size:22px }
 .squad-call { background:linear-gradient(rgba(122,99,255,.18),rgba(122,99,255,.04)),rgba(19,19,20,.94); border-color:rgba(122,99,255,.5) }
 .squad-call h2 .icon { color:var(--violet) }
 .danger-card .pill { margin-top:12px }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.ready-list { display:grid; gap:4px; margin-bottom:14px }
+.ready-list li { display:grid; grid-template-columns:28px minmax(0,1fr); gap:12px; padding:9px 0; border-bottom:1.5px solid var(--line-soft) }
+.ready-list li:last-child { border-bottom:0 }
+.ready-list li > span:last-child { display:grid; gap:2px; min-width:0 }
+.ready-list b { font-weight:780 }
+.ready-list small { color:var(--secondary); font-size:13px; line-height:1.4 }
+.ready-mark { display:grid; place-items:center; width:28px; height:28px; border-radius:9px; background:var(--surface-3); color:var(--secondary) }
+.ready-mark .icon { width:16px; height:16px }
+.ready-list .ok .ready-mark { background:var(--lime); color:var(--ink) }
+.ready-list .warn .ready-mark { background:var(--yellow); color:var(--ink) }
+.ready-list .fail .ready-mark { background:var(--red); color:#fff }
+.list-title { margin:18px 0 6px; font-size:13px; font-weight:740; color:var(--secondary) }
+.friend.weak .friend-text small,.friend.failed .friend-text small { color:var(--yellow) }
+.people.waiting .friend { align-items:flex-start }
+.people.waiting .friend-text small { white-space:normal; line-height:1.4 }
 .lobby-empty { display:grid; grid-template-columns:minmax(220px,36%) minmax(0,1fr); align-items:center; gap:30px; padding:34px 40px; margin-bottom:18px }
 .lobby-empty-art img { width:100%; max-height:260px; object-fit:contain; transform:rotate(-3deg); filter:drop-shadow(0 18px 24px rgba(0,0,0,.25)) }
 .lobby-empty h1 { font:920 clamp(32px,3.2vw,48px)/1.04 var(--display); font-stretch:112%; letter-spacing:-.03em; margin-bottom:10px }

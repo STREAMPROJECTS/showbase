@@ -16,6 +16,18 @@ export interface Participant {
 	id: string;
 	name: string;
 	role: string;
+	/** How the guest is connected (apps/host-cli/connections.ts); nothing for a page on this computer. */
+	path?: "direct" | "turn" | "relay";
+	rtt?: number;
+	drops?: number;
+}
+export interface Waiting {
+	id: string;
+	name: string;
+	role: string;
+	state: "connecting" | "lost" | "failed";
+	reason?: "silent" | "player" | "host" | "network" | "full";
+	minutes: number;
 }
 export interface Runtime {
 	installed?: boolean;
@@ -43,6 +55,10 @@ export interface Runtime {
 	version?: string;
 	bytes?: number;
 	participants?: Participant[];
+	/** Guests who are not in the room now: on their way in, gone, or refused with a reason. */
+	waiting?: Waiting[];
+	/** «Готовность к эфиру» of a running lobby (apps/desktop/readiness.mjs). */
+	readiness?: { checking: boolean; items: { id: string; status: "ok" | "info" | "warn" | "fail"; title: string; text: string }[] } | null;
 	pairingId?: string;
 }
 export interface Stream {
