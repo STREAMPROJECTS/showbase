@@ -69,6 +69,8 @@ export interface RoomApp {
 	receive(peer: string, payload: unknown): void;
 	disconnect(peer: string): void;
 	close(): void;
+	/** For the check before a show: whether a round can start right now, and what is missing in the organizer's words. */
+	ready?(): { ok: boolean; text: string };
 	/** Local screen only: the largest upload a one-time token the app gave its owner page allows, without using it. */
 	uploadAllowed?(token: string): number | undefined;
 	/** Local screen only: the request body is in `file`; the app uses the token and takes the file over. */

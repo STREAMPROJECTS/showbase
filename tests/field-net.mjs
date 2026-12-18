@@ -4,6 +4,7 @@
 // It proves how the product behaves behind a given kind of router, not which kind a certain provider has.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,6 +76,20 @@ async function field(t, tag, network) {
 		browsers.push(browser);
 		const page = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
 		page.setDefaultTimeout(40000);
+		// Kinds of addresses both sides offered, never the addresses: it names the missing one when a pair fails.
+		await page.addInitScript(() => {
+			window.ice = { offer: [], answer: [] };
+			const kinds = (sdp) => [...sdp.matchAll(/^a=candidate:\S+ \d+ (\w+) \d+ (\S+) \d+ typ (\w+)/gm)].map(
+				([, protocol, address, type]) => `${type}/${protocol}/${address.endsWith(".local") ? "mdns" : address.includes(":") ? "v6" : "v4"}`);
+			const { setRemoteDescription } = RTCPeerConnection.prototype;
+			RTCPeerConnection.prototype.setRemoteDescription = function (description) {
+				window.ice.offer = kinds(description.sdp);
+				this.addEventListener("icegatheringstatechange", () => {
+					window.ice.answer = kinds(this.localDescription?.sdp ?? "");
+				});
+				return setRemoteDescription.call(this, description);
+			};
+		});
 		return page;
 	}
 	async function enter(page, link, name) {
@@ -99,7 +114,13 @@ async function field(t, tag, network) {
 			const add = player.getByRole("button", { name: "Добавить очко" });
 			const refusal = player.getByText("Прямое подключение не удалось");
 			await add.or(refusal).first().waitFor();
-			return { joined: await add.isVisible(), ms: Math.round(performance.now() - started) };
+			const ms = Math.round(performance.now() - started);
+			const joined = await add.isVisible();
+			const reply = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+			host.child.send("roster");
+			const [roster] = await reply;
+			t.diagnostic(JSON.stringify({ ...(await player.evaluate(() => window.ice)), guests: roster.guests, waiting: roster.waiting }));
+			return { joined, ms, reason: roster.waiting.find((guest) => guest.state === "failed")?.reason, line: roster.guests[0] };
 		},
 		/** Every press counts exactly once on the organizer's own screen. */
 		async score(times) {
@@ -171,8 +192,8 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 	for (const [i, [name, network]] of refusals.entries())
 		test(`explains: ${name}`, { timeout: 120000 }, async (t) => {
 			const room = await field(t, `r${i}`, network);
-			const { joined, ms } = await room.join();
-			record(t, { name, joined, ms });
+			const { joined, ms, reason } = await room.join();
+			record(t, { name, joined, ms, reason });
 			assert.equal(joined, false, "This pair of networks has started to work: move it to the playing ones");
 			assert.ok(ms < 20000, `The explanation took ${ms} ms`);
 		});

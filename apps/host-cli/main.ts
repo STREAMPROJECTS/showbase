@@ -15,6 +15,7 @@ import {
 } from "../../packages/protocol/index.js";
 import { data, relayOrigin, origin } from "../config.js";
 import { Participants } from "./participants.js";
+import { Connections, type Guest, type Reason } from "./connections.js";
 import { policy, peerLimit } from "./rtc-config.js";
 import { localScreen } from "./local.js";
 
@@ -87,6 +88,16 @@ const roomApp: RoomApp | undefined = loaded.openApp?.({
 		console.log(JSON.stringify({ event: "round_finished", room: room.code, ...event })),
 });
 const participants: Participants<unknown, unknown> = new Participants(room, roomApp);
+const connections = new Connections();
+// Who is behind a connection through the site, from the first attempt until it ends.
+const guests = new Map<string, Guest>();
+function leave(key: string) {
+	const guest = guests.get(key);
+	guests.delete(key);
+	participants.detach(key);
+	// A page that already came back through another channel is not lost.
+	if (guest && !participants.connected(guest.id)) connections.lost(guest.id);
+}
 const local: string = await localScreen(participants, localPort, room.code, roomApp, data, origin);
 writeFileSync(`${portFile}.tmp`, new URL(local).port);
 renameSync(`${portFile}.tmp`, portFile);
@@ -228,20 +239,25 @@ function connect() {
 				remote.add(key);
 				if (policy !== "protected" && req.rtc && !req.fallback) {
 					if (channels.size >= peerLimit) {
+						connections.failed({ id: key, name: req.name, role: req.role }, "full");
 						client.drop("ROOM_FULL");
 						return;
 					}
+					let guest: Guest;
 					try {
-						participants.admit(req);
+						guest = participants.admit(req);
 					} catch (e) {
 						client.drop(errorCode(e));
 						return;
 					}
+					guests.set(key, guest);
+					connections.trying(guest);
 					let direct: typeof client | undefined;
-					const unavailable = (code?: string) => {
+					const unavailable = (code: string | undefined, reason: Reason) => {
 						channels.delete(key);
 						remote.delete(key);
-						participants.detach(key);
+						leave(key);
+						if (!direct) connections.failed(guest, reason);
 						if (releasedSignals.delete(key)) return;
 						client.drop(
 							code ??
@@ -253,16 +269,17 @@ function connect() {
 						);
 					};
 					if (!rtc) {
-						unavailable();
+						unavailable(undefined, "host");
 						return;
 					}
 					try {
 						const connection = rtc.offer(
 							msg.peer,
 							client,
-							(c) => {
+							(c, path) => {
 								direct = c;
 								participants.attach(key, req, c);
+								if (participants.connected(guest.id)) connections.online(guest, path, () => connection.rtt());
 							},
 							(action) => {
 								if (direct) participants.dispatch(key, action, direct);
@@ -271,11 +288,18 @@ function connect() {
 						);
 						channels.set(key, connection);
 					} catch {
-						unavailable();
+						unavailable(undefined, "host");
 					}
 				} else if (policy === "direct-only") {
 					client.drop("DIRECT_UNAVAILABLE");
-				} else participants.attach(key, req, client);
+				} else {
+					participants.attach(key, req, client);
+					const guest = participants.actorOf(key);
+					if (guest) {
+						guests.set(key, guest);
+						connections.online(guest, "relay");
+					}
+				}
 			} else if (msg.type === "detach") {
 				if (channels.get(key)?.retainsDirectChannel()) {
 					releasedSignals.add(key);
@@ -284,7 +308,7 @@ function connect() {
 				channels.get(key)?.close();
 				channels.delete(key);
 				remote.delete(key);
-				participants.detach(key);
+				leave(key);
 			} else if (msg.type === "signal")
 				channels.get(key)?.respond(msg.signal.answer);
 			else if (!channels.has(key) && policy !== "direct-only")
@@ -304,7 +328,7 @@ function connect() {
 		for (const key of remote) {
 			channels.get(key)?.close();
 			channels.delete(key);
-			participants.detach(key);
+			leave(key);
 		}
 		const delay =
 			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200;
@@ -333,7 +357,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 });
 process.on("message", (msg) => {
 	if (msg === "roster")
-		process.send?.({ type: "roster", guests: participants.guests() });
+		process.send?.({
+			type: "roster",
+			guests: participants.guests().map((guest) => ({ ...guest, ...connections.line(guest.id) })),
+			waiting: connections.waiting(),
+			screens: participants.screens(),
+			ready: roomApp?.ready?.() ?? null,
+		});
 	if (
 		msg &&
 		typeof msg === "object" &&
@@ -341,6 +371,7 @@ process.on("message", (msg) => {
 		typeof msg.kick === "string"
 	) {
 		const ok = participants.kick(msg.kick);
+		if (ok) connections.forget(msg.kick);
 		process.send?.({ type: "kick", ok });
 	}
 	if (msg === "metrics")

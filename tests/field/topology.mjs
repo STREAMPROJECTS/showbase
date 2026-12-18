@@ -34,7 +34,12 @@ export function topology(tag, { host = "home", player = "home", v6 = false, shar
 	const ns = (name) => `sb${tag}-${name}`;
 	const add = (name) => {
 		names.push(ns(name));
-		return [`ip netns add ${ns(name)}`, `ip -n ${ns(name)} link set lo up`];
+		return [
+			`ip netns add ${ns(name)}`,
+			// Without IPv6 in the case, link-local addresses appearing late would only disturb the pages (ERR_NETWORK_CHANGED).
+			...(v6 ? [] : [`ip netns exec ${ns(name)} sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1`]),
+			`ip -n ${ns(name)} link set lo up`,
+		];
 	};
 	const lines = [
 		...add("inet"),

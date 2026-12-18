@@ -3,16 +3,17 @@ import { negotiationServers, stun, policy, turnOnly } from "./rtc-config.js";
 import { parse, browserAction } from "../../packages/protocol/index.js";
 import type { Command, PageRequest } from "../../packages/protocol/index.js";
 import type { Client } from "./participants.js";
+import { reachable, type Path, type Reason } from "./connections.js";
 
 // The authenticated Host uplink remains the revocation boundary after signaling ends.
 export function offer(
 	peer: string,
 	signal: Client,
-	opened: (channel: Client) => void,
+	opened: (channel: Client, path: Path) => void,
 	dispatch: (
 		action: Command | PageRequest | { type: "ping"; id: string },
 	) => void,
-	failed: (code?: string) => void,
+	failed: (code: string | undefined, reason: Reason) => void,
 ) {
 	const { iceServers, turn } = negotiationServers();
 	const pc = new PeerConnection(peer, {
@@ -25,8 +26,13 @@ export function offer(
 		answered = false,
 		ready = false,
 		released = false,
-		directPath = false;
+		directPath = false,
+		hostVisible = true,
+		playerVisible = true;
 	const timeout = setTimeout(fail, 12000);
+	// Only a room with a STUN server expects addresses that are visible from the internet.
+	const why = (): Reason =>
+		!answered ? "silent" : stun && !hostVisible ? "host" : stun && !playerVisible ? "player" : "network";
 	function close() {
 		if (closed) return;
 		closed = true;
@@ -36,8 +42,9 @@ export function offer(
 	}
 	function fail(code?: string) {
 		if (closed) return;
+		const reason = why();
 		close();
-		failed(code);
+		failed(code, reason);
 	}
 	const dc = (() => {
 		try {
@@ -121,7 +128,7 @@ export function offer(
 				: {}),
 		});
 		if (closed) return;
-		opened(channel);
+		opened(channel, relayed ? "turn" : "direct");
 	});
 	pc.onStateChange((state) => {
 		if (state === "failed" || state === "disconnected" || state === "closed")
@@ -134,6 +141,7 @@ export function offer(
 			fail();
 			return;
 		}
+		hostVisible = reachable(sdp);
 		signal.deliver({
 			v: 1,
 			type: "rtc-offer",
@@ -167,10 +175,15 @@ export function offer(
 				)
 					return fail();
 				answered = true;
+				playerVisible = reachable(answer);
 				pc.setRemoteDescription(answer, "answer");
 			} catch {
 				fail();
 			}
+		},
+		rtt() {
+			const ms = ready && !closed ? pc.rtt() : -1;
+			return ms > 0 ? ms : undefined;
 		},
 		stats() {
 			return {

@@ -40,6 +40,19 @@ export class Participants<S, P> {
 			)
 			.map(({ actor: { id, name, role } }) => ({ id, name, role }));
 	}
+	/** The organizer's own pages that are open now. */
+	screens() {
+		const open = { owner: 0, overlay: 0 };
+		for (const { actor } of this.peers.values())
+			if (actor.role === "owner" || actor.role === "overlay") open[actor.role]++;
+		return open;
+	}
+	connected(id: string) {
+		return this.sessions.has(id);
+	}
+	actorOf(peer: string) {
+		return this.peers.get(peer)?.actor;
+	}
 	kick(id: string) {
 		const peer = this.sessions.get(id);
 		const entry = peer && this.peers.get(peer);
