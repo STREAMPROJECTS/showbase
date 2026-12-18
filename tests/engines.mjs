@@ -1,0 +1,125 @@
+// The same evening in every browser a player may come with: joins by the link, plays over the direct channel,
+// reloads the page and keeps the seat. SHOWBASE_ENGINE: chrome, msedge, firefox, webkit, safari, ios, android.
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { zip } from "../dist/tests/fixtures/quiz-zip.js";
+import { png } from "../dist/tests/fixtures/quiz-packs.js";
+import { findHelper } from "../dist/games/quiz/helper.js";
+import { browsers } from "./engines/drivers.mjs";
+import { stand } from "./stand.mjs";
+
+const engine = process.env.SHOWBASE_ENGINE ?? "chrome";
+const wide = { width: 1280, height: 800 };
+const button = (text) => ({ css: "button", text, enabled: true });
+const rooms = {};
+let use;
+
+async function room(id) {
+	const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "direct-only", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+	const device = await lab.setup("engine");
+	await lab.relay();
+	const host = await lab.host(device);
+	await host.ready("room_online");
+	return { lab, host };
+}
+before(async () => {
+	await Promise.all(["showbase.test-game", "lotomal", "quiz-board"].map(async (id) => (rooms[id] = await room(id))));
+	use = await browsers(engine, Object.values(rooms).map(({ host }) => Number(new URL(host.links.player).port)));
+}, { timeout: 600000 });
+after(async () => {
+	await use?.close();
+	await Promise.all(Object.values(rooms).map(({ lab }) => lab.close()));
+});
+
+async function pages(t, id) {
+	const { host } = rooms[id];
+	const [owner, player] = [await use.owner.open(wide), await use.player.open()];
+	t.diagnostic(`${engine}: ${use.player.version}`);
+	t.after(async () => {
+		if (t.passed) return;
+		mkdirSync("test-results/engines", { recursive: true });
+		for (const [who, page] of [["player", player], ["owner", owner]]) await page.shot(`test-results/engines/${engine}-${id}-${who}.png`).catch(() => {});
+	});
+	return { host, owner, player };
+}
+/** Every frame of the round goes between the browser and the organizer's computer. */
+const direct = async (host, least = 1) => assert.ok((await host.stats()).rtc.ready >= least, "The game goes over direct channels");
+
+test("Счётчик: вход, очко, обновление страницы", { timeout: 180000 }, async (t) => {
+	const { host, owner, player } = await pages(t, "showbase.test-game");
+	async function enter(page, link, name) {
+		await page.goto(link);
+		await page.type({ css: "#nick" }, name);
+		await page.click(button("Войти"));
+	}
+	await enter(owner, host.links.local_owner, "Ведущий");
+	await owner.click(button("Начать раунд"));
+	await enter(player, host.links.player, "Игрок");
+	await player.click(button("Добавить очко"));
+	await player.see({ css: "#score", text: "1" });
+	await owner.see({ css: "#score", text: "1" });
+	await player.reload();
+	await player.see({ css: "#score", text: "1" });
+	await player.click(button("Добавить очко"));
+	await owner.see({ css: "#score", text: "2" });
+	await direct(host);
+});
+
+test("Lotomal: карточка, отметки, обновление страницы", { timeout: 240000 }, async (t) => {
+	const { host, owner, player } = await pages(t, "lotomal");
+	await owner.goto(host.links.local_owner);
+	await owner.see(button("Начать игру"));
+	await player.goto(host.links.player);
+	await player.see({ css: "body", part: "Ждём начала игры" });
+	const operator = await use.owner.open(wide);
+	await operator.goto(host.links.admin);
+	await operator.see({ css: "body", part: "Панель ведущего" });
+	await owner.click(button("Начать игру"));
+	await player.see({ css: "body", part: "Мой билет" });
+	const numbers = await player.read(() => [...document.querySelectorAll(".cell[data-number]")].map((cell) => Number(cell.dataset.number)));
+	assert.equal(numbers.length, 15);
+	for (const [done, number] of numbers.slice(0, 3).entries()) {
+		await operator.click(button(String(number)));
+		await player.see({ css: "#gameDrawnList *", text: String(number) });
+		await player.click({ css: `.cell[data-number="${number}"]` });
+		await player.see({ css: "body", part: `${done + 1} / 90` });
+	}
+	await player.reload();
+	await player.see({ css: `.cell[data-number="${numbers[2]}"].marked, .cell[data-number="${numbers[2]}"][aria-pressed="true"]` });
+	await direct(host, 2);
+});
+
+const pack = zip([
+	{
+		name: "content.xml",
+		data: `<?xml version="1.0" encoding="utf-8"?><package name="Проверка браузера" version="5" xmlns="https://github.com/VladimirKhil/SI/blob/master/assets/siq_5.xsd"><info><authors><author>Showbase</author></authors></info><rounds><round name="Первый"><themes><theme name="Столицы"><questions><question price="100"><params><param name="question" type="content"><item>Столица Франции?</item><item type="image" isRef="True" placement="screen">флаг.png</item></param></params><right><answer>Париж</answer></right></question></questions></theme></themes></round></rounds></package>`,
+	},
+	{ name: "Images/флаг.png", data: png },
+]);
+test("Своя игра: картинка, кнопка, ответ", { timeout: 300000, skip: findHelper() ? false : "needs the SIGame engine" }, async (t) => {
+	const { host, owner, player } = await pages(t, "quiz-board");
+	await owner.goto(host.links.local_owner);
+	await owner.page.locator('input[type=file][accept=".siq"]').setInputFiles({ name: "proverka.siq", mimeType: "application/octet-stream", buffer: pack });
+	await owner.see({ css: ".storage-card", part: "Выбран" });
+	await player.goto(host.links.player);
+	await player.see({ css: "body", part: "Ведущий ещё выбирает пак" });
+	await owner.click(button("Начать игру"));
+	for (const page of [player, owner]) await page.click(button("Готов к игре"), 90000);
+	// The showman presses «Дальше» until the table of questions is open.
+	const board = player.see({ css: "body", part: "Столицы" }, 90000);
+	let open = false;
+	board.finally(() => { open = true; }).catch(() => {});
+	while (!open) await owner.click(button("Дальше"), 1500).catch(() => {});
+	await board;
+	await player.click({ css: "*:not(:has(*))", text: "100" });
+	// The picture travels to the player over the same direct channel.
+	await player.see({ css: "img[src^='blob:']" });
+	await player.click({ css: "button.can-press" });
+	await owner.see({ css: "button.validationButton.acceptButton" });
+	// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
+	await owner.read(() => [...document.querySelectorAll("button.validationButton.acceptButton")].find((e) => e.getClientRects().length).click());
+	await owner.see({ css: "body", part: "Игрок: +100" });
+	await player.see({ css: "body", part: "Игра окончена" }, 120000);
+	await direct(host);
+});

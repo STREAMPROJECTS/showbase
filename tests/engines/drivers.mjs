@@ -1,0 +1,152 @@
+// One small set of actions over every browser a player may come with: Playwright engines, Chrome on an Android
+// device and real Safari (macOS and the iPhone simulator), which only speaks WebDriver.
+import { execFileSync, spawn } from "node:child_process";
+import { _android, chromium, firefox, webkit } from "playwright-core";
+import { freePort } from "../stand.mjs";
+
+/** Runs in the page: the first visible element with this selector and text. */
+const find = ({ css, text, part, enabled }) =>
+	[...document.querySelectorAll(css)].find((e) => {
+		if (!e.getClientRects().length || (enabled && e.disabled)) return false;
+		const own = (e.innerText ?? e.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+		return (text === undefined || own === text.toLowerCase()) && (part === undefined || own.includes(part.toLowerCase()));
+	}) ?? null;
+const told = (what) => JSON.stringify(what);
+const wait = 45000;
+
+function playwrightPage(page) {
+	page.setDefaultTimeout(wait);
+	const element = async (what, timeout = wait) => {
+		const handle = await page.waitForFunction(find, what, { timeout }).catch((error) => {
+			throw Error(`${told(what)}: ${error.message.split("\n")[0]}`);
+		});
+		return handle.asElement();
+	};
+	return {
+		goto: (url) => page.goto(url),
+		reload: () => page.reload(),
+		see: async (what, timeout) => void (await element(what, timeout)),
+		click: async (what, timeout) => (await element(what, timeout)).click(),
+		type: async (what, value) => (await element(what)).fill(value),
+		read: (script, arg) => page.evaluate(script, arg),
+		shot: async (path) => void (await page.screenshot({ path })),
+		page,
+	};
+}
+
+async function desktop(engine, options, phone) {
+	const browser = await engine.launch(options);
+	return {
+		version: browser.version(),
+		async open(size = phone) {
+			const context = await browser.newContext({ viewport: size });
+			return playwrightPage(await context.newPage());
+		},
+		close: () => browser.close(),
+	};
+}
+
+async function android(phone, ports) {
+	const [device] = await _android.devices();
+	if (!device) throw Error("No Android device is connected");
+	// The stand listens on this computer only: the phone reaches it under the same address.
+	for (const port of ports) execFileSync("adb", ["-s", device.serial(), "reverse", `tcp:${port}`, `tcp:${port}`]);
+	const context = await device.launchBrowser();
+	return {
+		version: `${device.model()}, Chrome ${context.browser()?.version() ?? ""}`,
+		open: async () => playwrightPage(await context.newPage()),
+		async close() {
+			await context.close();
+			await device.close();
+		},
+	};
+}
+
+/** Safari answers to its own driver only (W3C WebDriver over HTTP). One session at a time. */
+async function safari(capabilities) {
+	const port = await freePort();
+	const driver = spawn("safaridriver", ["--port", String(port)], { stdio: "ignore" });
+	const call = async (method, path, body, timeout = 120000) => {
+		const answer = await fetch(`http://127.0.0.1:${port}${path}`, {
+			method,
+			headers: { "content-type": "application/json" },
+			...(body ? { body: JSON.stringify(body) } : {}),
+			signal: AbortSignal.timeout(timeout),
+		});
+		const { value } = await answer.json();
+		if (value?.error) throw Error(`${value.error}: ${value.message}`);
+		return value;
+	};
+	let session;
+	for (const deadline = Date.now() + 15000; ; ) {
+		try {
+			await call("GET", "/status", undefined, 2000);
+			break;
+		} catch (error) {
+			if (Date.now() > deadline) throw error;
+			await new Promise((done) => setTimeout(done, 300));
+		}
+	}
+	try {
+		// A cold simulator needs minutes for its first page.
+		session = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari", ...capabilities } } }, 420000);
+	} catch (error) {
+		driver.kill();
+		throw error;
+	}
+	const at = `/session/${session.sessionId}`;
+	const run = (script, args) => call("POST", `${at}/execute/sync`, { script: `return (${script}).apply(null, arguments)`, args });
+	async function element(what, timeout = wait) {
+		for (const deadline = Date.now() + timeout; ; ) {
+			const found = await run(find, [what]).catch(() => null);
+			if (found) return Object.values(found)[0];
+			if (Date.now() > deadline) throw Error(`${told(what)}: not on the page`);
+			await new Promise((done) => setTimeout(done, 200));
+		}
+	}
+	const page = {
+		goto: (url) => call("POST", `${at}/url`, { url }),
+		reload: () => call("POST", `${at}/refresh`, {}),
+		see: async (what, timeout) => void (await element(what, timeout)),
+		click: async (what, timeout) => void (await call("POST", `${at}/element/${await element(what, timeout)}/click`, {})),
+		type: async (what, value) => void (await call("POST", `${at}/element/${await element(what)}/value`, { text: value })),
+		read: (script, arg) => run(script, [arg ?? null]),
+		async shot(path) {
+			const { writeFileSync } = await import("node:fs");
+			writeFileSync(path, Buffer.from(await call("GET", `${at}/screenshot`), "base64"));
+		},
+	};
+	const { browserVersion, platformName } = session.capabilities;
+	return {
+		version: `Safari ${browserVersion}, ${platformName}`,
+		open: async () => page,
+		async close() {
+			await call("DELETE", at).catch(() => {});
+			driver.kill();
+		},
+	};
+}
+
+/** The player's browser, and the one of the organizer: the same engine where it can show two pages at once. */
+export async function browsers(name, ports) {
+	const phone = { width: 390, height: 844 };
+	const own = { chrome: [chromium, { channel: "chrome" }], msedge: [chromium, { channel: "msedge" }], firefox: [firefox, {}], webkit: [webkit, {}] }[name];
+	if (own) {
+		const player = await desktop(own[0], own[1], phone);
+		return { player, owner: player, close: player.close };
+	}
+	const start = {
+		android: () => android(phone, ports),
+		safari: () => safari({}),
+		ios: () => safari({ platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone" }),
+	}[name];
+	if (!start) throw Error(`Unknown browser: ${name}`);
+	const owner = await desktop(chromium, { channel: "chrome" }, phone);
+	try {
+		const player = await start();
+		return { player, owner, close: () => Promise.allSettled([player.close(), owner.close()]) };
+	} catch (error) {
+		await owner.close();
+		throw error;
+	}
+}

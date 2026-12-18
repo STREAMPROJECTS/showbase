@@ -2,11 +2,12 @@
 // Chrome looks a STUN server's name up by itself, separately for IPv4 and IPv6, and does not read the hosts file for that.
 import { createSocket } from "node:dgram";
 
-const pack = (address) =>
-	address.includes(":")
-		? Buffer.from(address.split("::").map((part) => (part ? part.split(":") : [])).reduce((left, right) => [...left, ...Array(8 - left.length - right.length).fill("0"), ...right])
-				.flatMap((word) => [Number.parseInt(word, 16) >> 8, Number.parseInt(word, 16) & 255]))
-		: Buffer.from(address.split(".").map(Number));
+function bytes6(address) {
+	const [left, right = []] = address.split("::").map((part) => (part ? part.split(":") : []));
+	const words = [...left, ...Array(8 - left.length - right.length).fill("0"), ...right].map((word) => Number.parseInt(word, 16));
+	return Buffer.from(words.flatMap((word) => [word >> 8, word & 255]));
+}
+const pack = (address) => (address.includes(":") ? bytes6(address) : Buffer.from(address.split(".").map(Number)));
 export function reply(query, name, addresses) {
 	if (query.length < 17 || query.readUInt16BE(4) !== 1) return undefined;
 	const labels = [];

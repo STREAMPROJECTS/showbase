@@ -46,7 +46,8 @@ export function topology(tag, { host = "home", player = "home", v6 = false, shar
 		`ip -n ${ns("inet")} link add net type bridge`,
 		`ip -n ${ns("inet")} addr add ${site.v4}/24 dev net`,
 		`ip -n ${ns("inet")} addr add 198.51.100.11/24 dev net`,
-		...(v6 ? [`ip -n ${ns("inet")} addr add ${site.v6}/48 dev net nodad`] : []),
+		// Homes reach each other over IPv6 through this «internet», so it has to pass their packets on.
+		...(v6 ? [`ip -n ${ns("inet")} addr add ${site.v6}/48 dev net nodad`, `ip netns exec ${ns("inet")} sysctl -qw net.ipv6.conf.all.forwarding=1`] : []),
 		`ip -n ${ns("inet")} link set net up`,
 	];
 	// A router with one computer behind it: wan 198.51.100.<n>, lan 192.168.<n>.0/24.
