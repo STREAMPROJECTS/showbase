@@ -39,9 +39,10 @@ jobs:
         include:
           - { engine: firefox, os: windows-latest, rid: win-x64, install: 'firefox' }
           - { engine: msedge, os: windows-latest, rid: win-x64 }
-          - { engine: webkit, os: macos-15, rid: osx-arm64, install: 'webkit' }
-          - { engine: safari, os: macos-latest, rid: osx-arm64 }
-          - { engine: ios, os: macos-15, rid: osx-arm64 }
+          # Intel Macs: GitHub drops a job that found no free ARM Mac in fifteen minutes, and on 18 December none did.
+          - { engine: webkit, os: macos-15-intel, rid: osx-x64, install: 'webkit' }
+          - { engine: safari, os: macos-15-intel, rid: osx-x64 }
+          - { engine: ios, os: macos-15-intel, rid: osx-x64 }
           - { engine: android, os: ubuntu-latest, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     concurrency:

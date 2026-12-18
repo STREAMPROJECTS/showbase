@@ -91,3 +91,33 @@ describe("a STUN server that keeps silent", { concurrency: 3 }, () => {
 			t.diagnostic(`${Math.round(performance.now() - started)} ms`);
 		});
 });
+
+// Every new link of the organizer stops the previous one. The window that already stands there gets the new link as
+// a #fragment: it enters with it when its own was spent, and plays on undisturbed when it is in the room.
+describe("the organizer's screen with a spent link", { concurrency: 2 }, () => {
+	for (const [id, inside] of [["lotomal", "Начать игру"], ["quiz-board", "Библиотека паков"]])
+		test(id, { timeout: 60000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id });
+			t.after(() => lab.close());
+			const device = await lab.setup("spent");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const page = await browser.newPage();
+			t.after(() => page.close());
+			page.setDefaultTimeout(20000);
+			const link = new URL(host.links.local_owner);
+			const invite = link.hash.slice(1);
+			link.hash = "0".repeat(64);
+			await page.goto(link.href);
+			await page.getByText("Ссылка устарела").first().waitFor();
+			await page.evaluate((fresh) => (location.hash = fresh), invite);
+			await page.getByText(inside).first().waitFor();
+			await page.evaluate(() => {
+				window.untouched = true;
+				location.hash = "1".repeat(64);
+			});
+			await sleep(500);
+			assert.equal(await page.evaluate(() => `${window.untouched} ${location.hash}`), "true ");
+		});
+});

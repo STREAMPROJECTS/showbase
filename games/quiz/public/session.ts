@@ -40,6 +40,15 @@ if (/^[a-f0-9]{64}$/.test(fragment)) {
 	sessionStorage.setItem(inviteKey, fragment);
 	history.replaceState(null, "", location.pathname + location.search);
 }
+// «Открыть экран ведущего» once more: the previous link no longer works, so the window brings a fresh one.
+addEventListener("hashchange", () => {
+	const fresh = location.hash.slice(1);
+	if (!/^[a-f0-9]{64}$/.test(fresh)) return;
+	history.replaceState(null, "", location.pathname + location.search);
+	if (online) return;
+	sessionStorage.setItem(inviteKey, fresh);
+	location.reload();
+});
 const key = `showbase/${room}/${role}`;
 const hex = () =>
 	Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>

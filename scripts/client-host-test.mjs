@@ -212,6 +212,21 @@ try {
 	}
 	// The original Lotomal organizer screen opens straight in the room's lobby.
 	await roomPage.getByRole("button", { name: "Начать игру" }).waitFor({ timeout: 15000 });
+	// Asked for again, the open screen stays as it is; a screen whose link was spent or replaced comes back with a fresh one.
+	const askAgain = page.locator("[data-act=link][data-role=local_owner]:enabled");
+	await roomPage.evaluate(() => (window.untouched = true));
+	await askAgain.click();
+	await new Promise((ok) => setTimeout(ok, 1500));
+	assert.equal(await roomPage.evaluate(() => `${window.untouched} ${location.hash}`), "true ", "An open organizer screen was reloaded");
+	await roomPage.evaluate(() => {
+		const room = new URLSearchParams(location.search).get("room");
+		sessionStorage.clear();
+		sessionStorage.setItem(`showbase/invite/${room}/owner`, "0".repeat(64));
+		location.reload();
+	});
+	await roomPage.getByText("Ссылка устарела").first().waitFor({ timeout: 15000 });
+	await askAgain.click();
+	await roomPage.getByRole("button", { name: "Начать игру" }).waitFor({ timeout: 15000 });
 	// «Готовность к эфиру» knows about that window, and the organizer may ask again.
 	await page.locator(".ready-card li.ok").filter({ hasText: "Экран ведущего" }).waitFor({ timeout: 15000 });
 	await page.locator(".ready-card [data-act=check]").click();
@@ -234,6 +249,13 @@ try {
 	// The deliberate fetch above is the only expected CSP report.
 	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
 	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, original Lotomal organizer window, stop without resume, store, settings");
+} catch (error) {
+	// What every window showed, without room codes and link secrets.
+	for (const open of browser?.contexts().flatMap((context) => context.pages()) ?? []) {
+		const text = await open.evaluate(() => `${location.pathname} ${document.readyState}: ${document.body?.innerText.replace(/\s+/g, " ").slice(0, 700)}`).catch((e) => e.message);
+		console.error("-", text.replace(/\b[0-9A-F]{4}\s?[0-9A-F]{4}\b|[0-9a-f]{64}/g, "<code>"));
+	}
+	throw error;
 } finally {
 	await browser?.close().catch(() => {});
 	stop(host?.pid);

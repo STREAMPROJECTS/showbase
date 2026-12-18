@@ -190,6 +190,7 @@ namespace Showbase
             {
                 if (existing.WindowState == FormWindowState.Minimized)
                     existing.WindowState = FormWindowState.Normal;
+                existing.Renew(uri);
                 existing.Activate();
                 return;
             }
@@ -1144,7 +1145,8 @@ namespace Showbase
     sealed class RoomWindow : Form
     {
         readonly WebView2 view;
-        readonly Uri start;
+        Uri start;
+        bool loaded;
         readonly string origin;
         readonly bool developer;
         readonly Action<string> external;
@@ -1175,6 +1177,21 @@ namespace Showbase
                 else if (e.KeyCode == Keys.Escape && FormBorderStyle == FormBorderStyle.None)
                     FullScreen(false);
             };
+        }
+
+        // A new link stops the one this window was opened with. A page that is up gets it as a new #fragment, without
+        // a reload, and uses it only when it is not in the room.
+        public void Renew(Uri link)
+        {
+            if (!Regex.IsMatch(link.Fragment, "^#[0-9a-f]{64}$"))
+                return;
+            var core = view.CoreWebView2;
+            if (core == null)
+                start = link;
+            else if (!loaded)
+                core.Navigate(link.AbsoluteUri);
+            else if (SameOrigin(core.Source))
+                core.ExecuteScriptAsync("location.hash='" + link.Fragment + "'");
         }
 
         bool SameOrigin(string uri)
@@ -1250,6 +1267,7 @@ namespace Showbase
                     if (!IsDisposed && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited)
                         core.Reload();
                 };
+                core.NavigationCompleted += delegate(object s, CoreWebView2NavigationCompletedEventArgs e) { loaded = e.IsSuccess; };
                 core.Navigate(start.AbsoluteUri);
             }
             catch
