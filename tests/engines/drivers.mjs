@@ -12,6 +12,8 @@ const find = ({ css, text, part, enabled }) =>
 		return (text === undefined || own === text.toLowerCase()) && (part === undefined || own.includes(part.toLowerCase()));
 	}) ?? null;
 const told = (what) => JSON.stringify(what);
+/** The key of an element in the W3C protocol. */
+const reference = "element-6066-11e4-a52e-4f735466cecf";
 const wait = 45000;
 /**
  * A page that has just drawn itself anew replaces its buttons: look for the new one, as a person would. A button that
@@ -77,6 +79,19 @@ async function android(ports) {
 	};
 }
 
+/**
+ * The iPhone simulator of GitHub's machines delivers a finger up to four seconds late, and iOS takes that for a long
+ * press. There the page presses its button itself, provided that nothing lies over it.
+ */
+const press = (e) => {
+	e.scrollIntoView({ block: "center" });
+	const { x, y, width, height } = e.getBoundingClientRect();
+	const top = document.elementFromPoint(x + width / 2, y + height / 2);
+	if (!top || !(e.contains(top) || top.contains(e))) return false;
+	e.click();
+	return true;
+};
+
 /** Safari answers to its own driver only (W3C WebDriver over HTTP). One session at a time. */
 async function safari(capabilities) {
 	const port = await freePort();
@@ -125,7 +140,12 @@ async function safari(capabilities) {
 		goto: (url) => call("POST", `${at}/url`, { url }),
 		reload: () => call("POST", `${at}/refresh`, {}),
 		see: async (what, timeout) => void (await element(what, timeout)),
-		click: (what, timeout) => persist(async (left) => void (await call("POST", `${at}/element/${await element(what, left)}/click`, {})), timeout),
+		click: (what, timeout) => persist(async (left) => {
+			const id = await element(what, left);
+			if (capabilities.platformName !== "iOS") return void (await call("POST", `${at}/element/${id}/click`, {}));
+			for (const deadline = Date.now() + 10000; !(await run(press, [{ [reference]: id }])); await new Promise((done) => setTimeout(done, 300)))
+				if (Date.now() > deadline) throw Error(`${told(what)}: something lies over it`);
+		}, timeout),
 		type: async (what, value) => void (await call("POST", `${at}/element/${await element(what)}/value`, { text: value })),
 		read: (script, arg) => run(script, [arg ?? null]),
 	};
