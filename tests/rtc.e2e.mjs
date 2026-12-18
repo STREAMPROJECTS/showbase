@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { stand } from "./stand.mjs";
+import { lobbyAnswers, siteAnswers } from "../apps/desktop/way-in.mjs";
 
 async function session(t, policy) {
 	const s = await stand({
@@ -238,4 +240,15 @@ test("negotiation failure falls back only in prefer-direct", {
 		() => document.querySelector("#status").textContent === "На связи",
 	);
 	assert.ok(types.includes("rtc-offer") && types.includes("snapshot"));
+});
+test("the readiness check walks the player's way in and takes no seat", { timeout: 20000 }, async (t) => {
+	const { h, relay, s } = await session(t, "direct-only");
+	const { SHOWBASE_WEB_ORIGIN: site, SHOWBASE_RELAY_ORIGIN: door } = s.base;
+	assert.deepEqual(await Promise.all([siteAnswers(`${site}/`), lobbyAnswers(door, site, h.code), lobbyAnswers(door, site, "00000000")]), ["ok", "ok", "missing"]);
+	const answer = once(h.child, "message", { signal: AbortSignal.timeout(3000) });
+	h.child.send("roster");
+	const [roster] = await answer;
+	assert.deepEqual([roster.guests, roster.waiting], [[], []]);
+	await relay.stop();
+	assert.deepEqual(await Promise.all([siteAnswers(`${site}/`), lobbyAnswers(door, site, h.code)]), ["down", "missing"]);
 });

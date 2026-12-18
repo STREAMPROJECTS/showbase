@@ -111,6 +111,14 @@ try {
 	await owner.getByText("2 / 1000").waitFor();
 	const operator = await page(await linkFor("admin"));
 	await operator.getByText("Панель ведущего").waitFor();
+	// «Готовность к эфиру» and the list of players in the client say the same as the pages.
+	const ready = (id) => state.readiness?.items.find((item) => item.id === id)?.status;
+	assert.equal(ready("scene"), "info");
+	await until(() => ready("screen") === "ok" && ready("players") === "ok", "the readiness of the lobby");
+	assert.equal(ready("site"), "info", "A lobby on this computer asks nothing of the internet");
+	await until(() => state.participants.some((guest) => guest.role === "player" && guest.path === "direct" && guest.rtt > 0), "the player's line");
+	assert.deepEqual(state.waiting, []);
+	await command("check");
 	await owner.getByRole("button", { name: "Начать игру" }).click();
 	await player.getByText("Мой билет").waitFor();
 	const [number] = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((c) => Number(c.dataset.number)));

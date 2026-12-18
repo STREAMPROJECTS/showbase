@@ -13,6 +13,15 @@ const find = ({ css, text, part, enabled }) =>
 	}) ?? null;
 const told = (what) => JSON.stringify(what);
 const wait = 45000;
+/** A page that has just drawn itself anew replaces its buttons: look for the new one, as a person would. */
+async function persist(press) {
+	for (let i = 0; ; i++)
+		try {
+			return await press();
+		} catch (error) {
+			if (i === 4 || !/not attached|stale element/i.test(error.message)) throw error;
+		}
+}
 
 function playwrightPage(page) {
 	page.setDefaultTimeout(wait);
@@ -26,7 +35,7 @@ function playwrightPage(page) {
 		goto: (url) => page.goto(url),
 		reload: () => page.reload(),
 		see: async (what, timeout) => void (await element(what, timeout)),
-		click: async (what, timeout) => (await element(what, timeout)).click(),
+		click: (what, timeout) => persist(async () => (await element(what, timeout)).click()),
 		type: async (what, value) => (await element(what)).fill(value),
 		read: (script, arg) => page.evaluate(script, arg),
 		page,
@@ -107,7 +116,7 @@ async function safari(capabilities) {
 		goto: (url) => call("POST", `${at}/url`, { url }),
 		reload: () => call("POST", `${at}/refresh`, {}),
 		see: async (what, timeout) => void (await element(what, timeout)),
-		click: async (what, timeout) => void (await call("POST", `${at}/element/${await element(what, timeout)}/click`, {})),
+		click: (what, timeout) => persist(async () => void (await call("POST", `${at}/element/${await element(what, timeout)}/click`, {}))),
 		type: async (what, value) => void (await call("POST", `${at}/element/${await element(what)}/value`, { text: value })),
 		read: (script, arg) => run(script, [arg ?? null]),
 	};

@@ -125,12 +125,16 @@ try {
 	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
 	await owner.getByText("Ждут игры: 1 игрок.", { exact: false }).waitFor();
 
+	const ready = () => state.readiness?.items.find((item) => item.id === "game");
+	await until(() => ready()?.status === "fail", "the missing pack in the readiness list");
 	// The pack goes from the organizer's screen to this computer only.
 	await owner.locator('input[type=file][accept=".siq"]').setInputFiles({ name: "proverka.siq", mimeType: "application/octet-stream", buffer: pack });
 	await owner.getByText("Пак «Проверка установки» готов: 2 вопроса.").waitFor();
 	assert.ok(existsSync(join(library, "library.sqlite")), "The pack library is not in the profile");
 	// In the lobby a fresh pack is chosen at once.
 	await owner.locator(".storage-card", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
+	await until(() => ready()?.status === "ok", "the chosen pack in the readiness list");
+	assert.match(ready().text, /Проверка установки/);
 	await owner.getByRole("button", { name: "Начать игру" }).click();
 	// The organizer sits at the original SIGame table as the showman; the player is seated by the room.
 	// The table page loads sounds and fonts; the next steps wait for its controls, here only the address counts.

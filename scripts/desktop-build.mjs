@@ -163,6 +163,7 @@ writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
 copy("apps/desktop/readiness.mjs", join(runtime, "readiness.mjs"));
+copy("apps/desktop/way-in.mjs", join(runtime, "way-in.mjs"));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));
 const req = createRequire(import.meta.url);
 function dep(name, baseReq = req) {

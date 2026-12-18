@@ -1,6 +1,6 @@
 {
   "host.mjs": "680c7dbfc2793e2780fde300cb510a6130bec948d8b8a65834186f818e226746",
-  "public/admin.html": "7ea5540393887d6480883e9e8ff7fdc116f7ff27e200967645e88d8f833838cd",
+  "public/admin.html": "a688fa9517e193101626deb9c856e7503d459777c3429193e8aaff5f3994ce43",
   "public/appearance.html": "7e34ba349cb9fadbce60b4aa871d81edccce0f4978cc73132f8a31447981d4ea",
   "public/appearance.js": "9ff2caea81fc5c4867162bb302679e4a840a32b4cadfd70cd454767b69d061c9",
   "public/broadcast.webp": "65d80c69034b83ff79fc75d3808fde3beac0666d30eb73e7e27d1c7f0b4d42ea",
@@ -8,7 +8,7 @@
   "public/entry-felt.webp": "b5008d96379eae6e8aa03a82e2de4206608c05176101fe1dae2a12075b91def1",
   "public/entry-sticker.webp": "63b65a4c708f5c3bf43543c15d49c6c3f8bcf8dde9b0f31d87a64878a3197a4e",
   "public/icons.svg": "064f8231cf8ecd93cf244794203dd179142555567b7dcc9a0e614dd00e2a1758",
-  "public/index.html": "ac18954fc4098a1ea1bcf16bdcdccbc3ec92b9084cecaf61ddc583e1f851113a",
+  "public/index.html": "d8ee834e792b33a8f64d52a6f953e15a913cd40ebd799044796e374f1052f3e8",
   "public/inter-cyr.woff2": "71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075",
   "public/inter-lat.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
   "public/Inter-OFL.txt": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",

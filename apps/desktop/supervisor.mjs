@@ -2,12 +2,13 @@
 import {fetchPackage,readPackage} from "./module-package.mjs";
 import { exportResults } from "./results.mjs";
 import { readiness } from "./readiness.mjs";
+import { lobbyAnswers, siteAnswers } from "./way-in.mjs";
 import { networkKind } from "./dist/apps/host-cli/network-check.js";
 import { isLotomalFieldBuild } from "./dist/apps/desktop/deployment.js";
 import deployment from "./deployment.json" with { type: "json" };
 import { catalog as publicCatalog, diagnosticModule } from "./dist/apps/platform/catalog.js";
 import { spawn } from "node:child_process";
-import { createHash, pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
+import { createHash, pbkdf2Sync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
 	copyFileSync,
@@ -28,7 +29,6 @@ import { createServer } from "node:net";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
-import { WebSocket } from "ws";
 
 const fieldPilot = isLotomalFieldBuild(deployment);
 const bundle = process.cwd(),
@@ -263,40 +263,6 @@ function presenceKey() {
 // The check before a show. The network, the site and the player link are asked when a lobby opens and on the
 // organizer's request; the rest is known from the room itself and is always current.
 let probe = {}, probing = false;
-async function siteAnswers(path) {
-	try {
-		const res = await fetch(new URL(path, publicSite), { redirect: "error", signal: AbortSignal.timeout(5000) });
-		await res.body?.cancel();
-		return res.ok ? "ok" : "down";
-	} catch {
-		return "down";
-	}
-}
-// A join request is answered with a grant only while the site knows this lobby; nobody enters, as the grant is never used.
-function linkAnswers(code) {
-	return new Promise((done) => {
-		const target = new URL("/room", publicRelay);
-		if (target.hostname.endsWith(".workers.dev")) target.searchParams.set("room", code);
-		const ws = new WebSocket(target, { origin: publicSite, handshakeTimeout: 5000, maxPayload: 16384, followRedirects: false });
-		const finish = (result) => {
-			clearTimeout(timer);
-			ws.terminate();
-			done(result);
-		};
-		const timer = setTimeout(() => finish("missing"), 6000);
-		ws.on("open", () => ws.send(JSON.stringify({ v: 1, type: "join", room: code, role: "player", name: "Проверка",
-			proof: randomBytes(32).toString("hex"), resume: false })));
-		ws.on("message", (raw) => {
-			try {
-				finish(JSON.parse(raw.toString()).type === "grant" ? "ok" : "missing");
-			} catch {
-				finish("missing");
-			}
-		});
-		ws.on("close", () => finish("missing"));
-		ws.on("error", () => finish("missing"));
-	});
-}
 async function check() {
 	if (probing || !host || !links) return;
 	const lobby = active;
@@ -304,7 +270,7 @@ async function check() {
 	notify();
 	const link = new URL(links.player);
 	const [network, site, seen] = publicRoom
-		? await Promise.all([networkKind(new URL(directStun.replace("stun:", "http://")).hostname), siteAnswers(link.pathname), linkAnswers(link.searchParams.get("room"))])
+		? await Promise.all([networkKind(new URL(directStun.replace("stun:", "http://")).hostname), siteAnswers(new URL(link.pathname, publicSite)), lobbyAnswers(publicRelay, publicSite, link.searchParams.get("room"))])
 		: [];
 	probing = false;
 	if (active === lobby) probe = { network, site, link: seen, checked: true };

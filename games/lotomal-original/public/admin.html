@@ -507,7 +507,7 @@
             if (!wsConnected || !ws || ws.readyState !== WebSocket.OPEN) return null;
             const requestId = 'a' + (wsSeq++);
             return new Promise(resolve => {
-                const timer = setTimeout(() => { pending.delete(requestId); resolve({ type: 'error', message: 'timeout' }); }, 8000);
+                const timer = setTimeout(() => { pending.delete(requestId); resolve({ type: 'error', message: 'компьютер ведущего не ответил. Нажмите ещё раз.' }); }, 8000);
                 pending.set(requestId, (msg) => { clearTimeout(timer); resolve(msg); });
                 ws.send(JSON.stringify({ type: 'api', requestId, payload }));
             });
