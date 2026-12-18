@@ -1,10 +1,11 @@
 // A network that lets nobody through: a newcomer gets advice and one more try, somebody who already plays
 // is connected again by itself as soon as the network allows it.
+import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
-import { stand } from "./stand.mjs";
+import { sleep, stand } from "./stand.mjs";
 
 let browser;
 before(async () => {
@@ -44,7 +45,8 @@ describe("a refused direct connection", { concurrency: 2 }, () => {
 			await page.goto(host.links.player);
 			// The advice comes with the first refusal, the button after the page's own second attempt.
 			await page.getByText("Пробуем ещё раз…", { exact: false }).first().waitFor();
-			await page.getByText("Выключите VPN, если он включён").first().waitFor();
+			await sleep(2000);
+			assert.ok(await page.getByText("Выключите VPN, если он включён").first().isVisible(), "The advice stays during the second attempt");
 			const retry = page.getByRole("button", { name: "Попробовать ещё раз" });
 			await retry.waitFor();
 			await page.evaluate(() => localStorage.setItem("open", "yes"));

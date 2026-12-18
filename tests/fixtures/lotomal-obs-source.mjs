@@ -42,13 +42,12 @@ export async function openLotomalObs(url) {
 				filter: (path) => !/\.(pdb|log)$/i.test(path),
 			});
 		};
-		// Only the browser and bundled startup dependencies. No device capture modules.
 		if (existsSync(join(installation, "core"))) {
-			// OBS Studio 33 keeps every module in a folder of its own.
-			const modules = ["obs-browser", "rtmp-services", "obs-ffmpeg", "obs-transitions", "obs-outputs", "obs-x264"];
-			for (const dir of ["bin/64bit", "data/libobs", "data/obs-studio", ...modules.map((name) => `core/${name}`)])
-				if (existsSync(join(installation, dir))) await copy(dir);
+			// OBS Studio 33 keeps its own modules in core/ and does not start when one is missing. The scene collection
+			// below has a Browser Source only, so no capture device is opened.
+			for (const dir of ["bin/64bit", "data/libobs", "data/obs-studio", "data/obs-scripting", "core"]) await copy(dir);
 		} else {
+			// Only the browser and bundled startup dependencies. No device capture modules.
 			for (const dir of [
 				"bin/64bit",
 				"data/libobs",

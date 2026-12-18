@@ -45,8 +45,8 @@ jobs:
           - { engine: android, os: ubuntu-latest, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     concurrency:
-      group: field-${{ matrix.engine }}-${{ github.ref }}
-      cancel-in-progress: ${{ !startsWith(matrix.os, 'macos') }}
+      group: field-${{ matrix.engine }}-${{ startsWith(matrix.os, 'macos') && github.sha || github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 40
     defaults:
       run:

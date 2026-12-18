@@ -480,7 +480,8 @@ function connect() {
 			text: "В ссылке нет кода лобби. Откройте ссылку от ведущего.",
 		});
 	}
-	status({ state: "connecting" });
+	// After a refusal the advice stays on the screen during the next attempts.
+	if (!refusals) status({ state: "connecting" });
 	const target = new URL("/room", relay);
 	if (target.hostname.endsWith(".workers.dev"))
 		target.searchParams.set("room", room);

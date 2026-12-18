@@ -399,7 +399,8 @@ function connect() {
 			return;
 		}
 		reconnects++;
-		report(ru.offline);
+		// After a refusal the advice stays on the screen during the next attempt.
+		if (!refusals) report(ru.offline);
 		setTimeout(
 			connect,
 			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200,
