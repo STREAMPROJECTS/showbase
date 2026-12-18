@@ -56,6 +56,7 @@ let saved: Saved,
 	key = "",
 	socket: WebSocket | undefined,
 	attempt = 0,
+	refusals = 0,
 	online = false,
 	stopped = false;
 let last: Snapshot | undefined;
@@ -320,7 +321,9 @@ function connect() {
 				return;
 			}
 			// Somebody who already plays is never turned away by a network: it may come back, and the seat waits.
-			if (!m.id && m.code !== "HOST_OFFLINE" && !(m.code === "DIRECT_UNAVAILABLE" && saved.joined)) stopped = true;
+			// A newcomer gets a second attempt by itself.
+			const again = m.code === "DIRECT_UNAVAILABLE" && (++refusals < 2 || saved.joined);
+			if (!m.id && m.code !== "HOST_OFFLINE" && !again) stopped = true;
 			report(m.code === "HOST_OFFLINE" ? ru.offline : explain(m.code));
 			draw();
 			return;
@@ -354,7 +357,7 @@ function connect() {
 		}
 		last = m;
 		online = true;
-		attempt = 0;
+		attempt = refusals = 0;
 		saved.joined = true;
 		delete saved.invite;
 		sessionStorage.removeItem(invitationKey);
@@ -474,7 +477,7 @@ async function begin() {
 	stopped = false;
 	fallback = false;
 	last = undefined;
-	attempt = 0;
+	attempt = refusals = 0;
 	history.replaceState(null, "", `/?room=${room}&role=${as}`);
 	document.body.dataset.role = as;
 	document.body.classList.toggle("overlay", as === "overlay");

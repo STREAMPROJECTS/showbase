@@ -42,9 +42,11 @@ describe("a refused direct connection", { concurrency: 2 }, () => {
 			const page = await context.newPage();
 			page.setDefaultTimeout(30000);
 			await page.goto(host.links.player);
+			// The advice comes with the first refusal, the button after the page's own second attempt.
+			await page.getByText("Пробуем ещё раз…", { exact: false }).first().waitFor();
+			await page.getByText("Выключите VPN, если он включён").first().waitFor();
 			const retry = page.getByRole("button", { name: "Попробовать ещё раз" });
 			await retry.waitFor();
-			await page.getByText("Выключите VPN, если он включён").first().waitFor();
 			await page.evaluate(() => localStorage.setItem("open", "yes"));
 			await retry.click();
 			await page.getByText(inside).first().waitFor();

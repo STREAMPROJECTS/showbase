@@ -253,10 +253,12 @@
 	let refusals = 0;
 	function fail(code) {
 		// Somebody who already plays is never turned away by a network: it may come back, and the seat waits.
+		// A newcomer reads the advice at once and gets a second attempt by itself.
 		const away = code === "DIRECT_UNAVAILABLE" && saved.joined;
-		if (away && ++refusals > 1) cause = "Сеть не пускает к компьютеру ведущего. Выключите VPN или смените интернет: игра продолжится сама.";
-		else if (!away) cause = messages[code] || "Не удалось подключиться к лобби.";
-		if (!away && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
+		const again = code === "DIRECT_UNAVAILABLE" && (++refusals < 2 || away);
+		if (away && refusals > 1) cause = "Сеть не пускает к компьютеру ведущего. Выключите VPN или смените интернет: игра продолжится сама.";
+		else if (!away) cause = (messages[code] || "Не удалось подключиться к лобби.") + (again ? " Пробуем ещё раз…" : "");
+		if (!again && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
 			stopped = true;
 			notice(cause, false);
 			if (code === "DIRECT_UNAVAILABLE" || code === "ROOM_FULL")
@@ -565,7 +567,9 @@
 		};
 		channels.set(ch, socket);
 		// The page assigns its handlers after this promise resolves: open on a later task, like a WebSocket.
-		whenReady(2400).then((ok) =>
+		// The operator's panel and the OBS scene wait for the room right here: given up on, they would ask again up to
+		// 15 seconds later and meanwhile show the previous round.
+		whenReady(page === "game" ? 2400 : 60000).then((ok) =>
 			setTimeout(() => {
 				if (socket.readyState !== 0) return;
 				if (!ok || !online) return socket.drop();

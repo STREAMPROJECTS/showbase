@@ -58,7 +58,7 @@ try {
 	}
 	let repeats = 0;
 	const troubles = [
-		["игрок обновил страницу", async (player) => void (await player.reload())],
+		["игрок обновил страницу", (player) => player.reload().then(() => {})],
 		["Host упал и перезапустился", async () => {
 			host.child.kill("SIGKILL");
 			await host.done;
@@ -66,13 +66,17 @@ try {
 			host = await lab.host(device);
 			await host.ready("room_online");
 		}],
+		// Nobody is thrown out: three barrels are drawn with the site away, then it returns.
 		["сайт пропал на 5 секунд", async () => {
 			relay.child.kill("SIGKILL");
 			await relay.done;
-			await sleep(5000);
-			relay = await lab.relay();
+			await sleep(1000);
+			return async () => {
+				await sleep(4000);
+				relay = await lab.relay();
+			};
 		}],
-		["ведущий, оператор и OBS обновили страницы", async () => void (await Promise.all([owner.reload(), operator.reload(), overlay.reload()]))],
+		["ведущий, оператор и OBS обновили страницы", () => Promise.all([owner.reload(), operator.reload(), overlay.reload()]).then(() => {})],
 	];
 	for (let round = 0; round < troubles.length || Date.now() - started < minutes * 60000; round++) {
 		const [trouble, happens] = troubles[round % troubles.length];
@@ -83,13 +87,20 @@ try {
 		if (round) await owner.locator("#gameScreen.active [onclick='leaveGame()']").click();
 		await owner.getByRole("button", { name: "Начать игру" }).click();
 		await player.getByText("0 / 90").waitFor();
+		// Pressed on a panel that still shows the last round, a number of it would ask «Убрать бочонок?».
+		await operator.locator("#drawnCount").getByText("0", { exact: true }).waitFor({ timeout: 5000 });
 		const numbers = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => Number(cell.dataset.number)));
 		assert.equal(numbers.length, 15);
 		const marked = player.locator(".cell.marked[data-number], .cell[data-number][aria-pressed='true']");
+		let ends;
 		for (const [i, number] of numbers.entries()) {
+			if (i === 10) await ends?.();
 			if (i === 7) {
 				where = `round ${round + 1}: ${trouble}`;
-				await happens(player);
+				// A mark of the last split second has not reached the organizer yet: after a reload the player sees the
+				// number unmarked and presses it again. Here only what the Host has confirmed is looked after.
+				await owner.getByText("7/15").first().waitFor();
+				ends = await happens(player);
 				await player.getByText("7 / 90").waitFor();
 				assert.equal(await marked.count(), 7, `Marks after «${trouble}»`);
 			}

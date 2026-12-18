@@ -241,6 +241,34 @@ test("negotiation failure falls back only in prefer-direct", {
 	);
 	assert.ok(types.includes("rtc-offer") && types.includes("snapshot"));
 });
+test("a direct game goes on while the site is away; a revoked device still loses everybody", { timeout: 40000 }, async (t) => {
+	const { page, h, relay, s, dev } = await session(t, "direct-only");
+	const owner = await page("local_owner"), { p } = await page("player");
+	await p.locator("#transport").filter({ hasText: "Прямой WebRTC" }).waitFor({ state: "attached" });
+	await owner.p.getByRole("button", { name: "Начать раунд" }).click();
+	const score = async (points) => {
+		await p.getByRole("button", { name: "Добавить очко" }).click();
+		await p.locator("#score").getByText(String(points), { exact: true }).waitFor();
+	};
+	await score(1);
+	const until = Date.now() + 4000;
+	while ((await relay.stats()).sockets !== 1 && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+	const seat = await p.locator("#personal").innerText();
+	await relay.stop();
+	await h.ready("room_offline");
+	await score(2);
+	assert.equal((await h.stats()).rtc.ready, 1);
+	assert.match(await p.locator("#transport").textContent(), /Переподключения 0/);
+	const online = h.events.filter((e) => e.event === "room_online").length;
+	await s.relay();
+	for (const end = Date.now() + 9000; h.events.filter((e) => e.event === "room_online").length === online; await new Promise((r) => setTimeout(r, 50)))
+		assert.ok(Date.now() < end, "The Host must come back to the site");
+	await score(3);
+	assert.equal(await p.locator("#personal").innerText(), seat);
+	assert.equal(await s.run("scripts/manage-device.mjs", s.base, ["revoke", dev.id]).done, 0);
+	await h.ready("registration_rejected");
+	assert.equal((await h.stats()).rtc.ready, 0);
+});
 test("the readiness check walks the player's way in and takes no seat", { timeout: 20000 }, async (t) => {
 	const { h, relay, s } = await session(t, "direct-only");
 	const { SHOWBASE_WEB_ORIGIN: site, SHOWBASE_RELAY_ORIGIN: door } = s.base;

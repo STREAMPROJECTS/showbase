@@ -119,9 +119,15 @@ async function field(t, tag, network, game = "showbase.test-game") {
 			await add.or(refusal).first().waitFor();
 			const ms = Math.round(performance.now() - started);
 			const joined = await add.isVisible();
-			const reply = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
-			host.child.send("roster");
-			const [roster] = await reply;
+			const ask = async () => {
+				const reply = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+				host.child.send("roster");
+				return (await reply)[0];
+			};
+			let roster = await ask();
+			// The page may be at its own second attempt already: the organizer sees the reason when that one ends.
+			for (const until = Date.now() + 20000; !joined && !roster.waiting.some((guest) => guest.state === "failed") && Date.now() < until; roster = await ask())
+				await sleep(200);
 			t.diagnostic(JSON.stringify({ ...(await player.evaluate(() => window.ice)), guests: roster.guests, waiting: roster.waiting }));
 			return { joined, ms, reason: roster.waiting.find((guest) => guest.state === "failed")?.reason, line: roster.guests[0] };
 		},

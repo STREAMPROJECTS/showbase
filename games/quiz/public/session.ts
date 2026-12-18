@@ -310,11 +310,13 @@ let cause = "";
 let refusals = 0;
 function fail(code: string) {
 	// Somebody who already plays is never turned away by a network: it may come back, and the seat waits.
+	// A newcomer reads the advice at once and gets a second attempt by itself.
 	const away = code === "DIRECT_UNAVAILABLE" && saved.joined;
-	if (away && ++refusals > 1)
+	const again = code === "DIRECT_UNAVAILABLE" && (++refusals < 2 || away);
+	if (away && refusals > 1)
 		cause = "Сеть не пускает к компьютеру ведущего. Выключите VPN или смените интернет: игра продолжится сама.";
-	else if (!away) cause = messages[code] ?? "Не удалось подключиться к лобби.";
-	if (!away && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
+	else if (!away) cause = (messages[code] ?? "Не удалось подключиться к лобби.") + (again ? " Пробуем ещё раз…" : "");
+	if (!again && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
 		stopped = true;
 		status({ state: "failed", text: cause, again: code === "DIRECT_UNAVAILABLE" || code === "ROOM_FULL" });
 	}

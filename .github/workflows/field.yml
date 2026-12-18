@@ -104,10 +104,17 @@ jobs:
       - name: Counter, Lotomal and «Своя игра»
         run: node --test tests/engines.mjs
   obs:
-    name: OBS Studio
+    name: OBS Studio ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The current one and the last of the previous line: streamers do not update on the first day.
+          - { version: 33.0.3, sha256: 18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107 }
+          - { version: 32.2.1, sha256: db64a2934f8261f85b1410b84be011207a0afda5400d008289f1f1e211bcc7de }
     runs-on: windows-latest
     concurrency:
-      group: field-obs-${{ github.ref }}
+      group: field-obs-${{ matrix.version }}-${{ github.ref }}
       cancel-in-progress: true
     timeout-minutes: 20
     defaults:
@@ -125,8 +132,8 @@ jobs:
       - run: pnpm build
       - name: The official portable build
         run: |
-          curl --fail --location --silent --show-error --output obs.zip https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip
-          echo "18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107  obs.zip" | sha256sum --check
+          curl --fail --location --silent --show-error --output obs.zip https://github.com/obsproject/obs-studio/releases/download/${{ matrix.version }}/OBS-Studio-${{ matrix.version }}-Windows-x64.zip
+          echo "${{ matrix.sha256 }}  obs.zip" | sha256sum --check
           7z x obs.zip -oobs > /dev/null
           echo "SHOWBASE_OBS_ROOT=$(cygpath -w "$PWD/obs")" >> "$GITHUB_ENV"
       - name: The Lotomal scene in a Browser Source

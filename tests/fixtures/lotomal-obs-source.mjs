@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { WebSocket } from "ws";
@@ -136,7 +136,13 @@ export async function openLotomalObs(url) {
 			}
 			if (!target) await sleep(300);
 		}
-		if (!target) throw Error("OBS did not open the configured Browser Source");
+		if (!target) {
+			// What OBS itself says, without the addresses of the room.
+			const logs = join(scratch, "config/obs-studio/logs");
+			for (const file of await readdir(logs).catch(() => []))
+				console.error((await readFile(join(logs, file), "utf8")).replace(/[0-9A-F]{8}|[0-9a-f]{64}/g, "<code>").split(/\r?\n/).slice(-120).join("\n"));
+			throw Error("OBS did not open the configured Browser Source");
+		}
 		// CEF supports page commands, but lacks Chrome's browser-context management.
 		sourceSocket = new WebSocket(target.webSocketDebuggerUrl);
 		await once(sourceSocket, "open", {

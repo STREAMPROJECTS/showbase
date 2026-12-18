@@ -140,6 +140,28 @@ function invites(only?: string) {
 		}),
 	);
 }
+// Everybody who came through the site, over every uplink of this process.
+const remote = new Set<string>();
+// Direct guests whose signaling is already over: the relay has nothing to tell them.
+const releasedSignals = new Set<string>();
+/**
+ * The site went away: guests on a direct channel of their own play on, the rest reconnect through the next uplink.
+ * A revoked device loses everybody at once, also those who stayed through an outage.
+ */
+function closeRemote(everybody: boolean) {
+	for (const key of remote) {
+		const channel = channels.get(key);
+		if (!everybody && channel?.retainsDirectChannel()) {
+			releasedSignals.add(key);
+			continue;
+		}
+		channel?.close();
+		channels.delete(key);
+		remote.delete(key);
+		releasedSignals.delete(key);
+		leave(key);
+	}
+}
 function connect() {
 	const routed = new URL(relayOrigin).hostname.endsWith(".workers.dev");
 	const ws = new WebSocket(
@@ -153,8 +175,6 @@ function connect() {
 	);
 	let lastContact = Date.now(),
 		registered = false;
-	const remote = new Set<string>();
-	const releasedSignals = new Set<string>();
 	const watch = setInterval(() => {
 		if (Date.now() - lastContact > 15000) ws.terminate();
 		else if (routed && registered && ws.readyState === WebSocket.OPEN)
@@ -200,6 +220,7 @@ function connect() {
 				)
 					? obj.code
 					: "REGISTRATION_FAILED";
+				if (code === "UNAUTHENTICATED" || code === "ROOM_RESERVED") closeRemote(true);
 				console.log(JSON.stringify({ event: "registration_rejected", code }));
 				ws.close();
 				return;
@@ -322,14 +343,10 @@ function connect() {
 		}
 	});
 	ws.on("error", () => ws.terminate());
-	ws.on("close", () => {
+	ws.on("close", (_code, reason) => {
 		syncListing = undefined;
 		clearInterval(watch);
-		for (const key of remote) {
-			channels.get(key)?.close();
-			channels.delete(key);
-			leave(key);
-		}
+		closeRemote(reason.toString() === "DEVICE_REVOKED");
 		const delay =
 			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200;
 		console.log(

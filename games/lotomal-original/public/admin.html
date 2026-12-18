@@ -539,7 +539,7 @@
             };
             ws.onclose = () => {
                 wsConnected = false;
-                for (const cb of pending.values()) cb({ type: 'error', message: 'disconnected' });
+                for (const cb of pending.values()) cb({ type: 'error', message: 'связь с ведущим прервалась. Нажмите ещё раз.' });
                 pending.clear();
                 setTimeout(connectWS, reconnectDelay);
                 reconnectDelay = Math.min(reconnectDelay * 2, 15000);
@@ -677,6 +677,7 @@
                 drawnNumbers = new Set(drawnOrder);
                 updateDisplay();
                 await pollOnce();
+                if (!drawnNumbers.has(num)) alert('Ошибка: нет связи с ведущим. Нажмите ещё раз.');
             } finally {
                 adminMutating = false;
             }
