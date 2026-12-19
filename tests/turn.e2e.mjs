@@ -74,6 +74,7 @@ test("browser and Host play and resume through their own TURN when direct ICE is
 	p.on("websocket", (ws) => {
 		for (const event of ["framesent", "framereceived"])
 			ws.on(event, (f) => {
+				if (["showbase:keepalive", "showbase:alive"].includes(f.payload)) return;
 				const msg = JSON.parse(f.payload);
 				wsFrames.push(msg.type);
 				if (msg.type === "rtc-offer") {
