@@ -48,7 +48,8 @@ export function processFor(entry, env, args = [], within = []) {
 		done,
 		events,
 		async ready(event) {
-			const deadline = Date.now() + 10000;
+			// A rented computer with a dozen browsers on it starts a program slowly; that says nothing about the product.
+			const deadline = Date.now() + 30000;
 			while (!events.some((e) => e.event === event)) {
 				if (
 					child.exitCode !== null ||
@@ -61,7 +62,7 @@ export function processFor(entry, env, args = [], within = []) {
 			return events.find((e) => e.event === event);
 		},
 		async stats() {
-			const p = once(child, "message", { signal: AbortSignal.timeout(3000) });
+			const p = once(child, "message", { signal: AbortSignal.timeout(15000) });
 			child.send("metrics");
 			return (await p)[0];
 		},

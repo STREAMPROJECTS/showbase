@@ -241,7 +241,8 @@ let allowGuests = true,
 	operators = [],
 	waiting = [],
 	screens = { owner: 0, overlay: 0 },
-	appReady = null;
+	appReady = null,
+	frozen = false;
 let host,
 	relay,
 	active,
@@ -313,7 +314,7 @@ function readinessNow() {
 	} catch {}
 	return {
 		checking: probing,
-		items: readiness({ ...probe, publicRoom, online, participants, waiting, screens, ready: appReady, freeBytes,
+		items: readiness({ ...probe, frozen, publicRoom, online, participants, waiting, screens, ready: appReady, freeBytes,
 			overlay: game.id !== "quiz-board" }),
 	};
 }
@@ -522,6 +523,7 @@ async function stop() {
 	waiting = [];
 	screens = { owner: 0, overlay: 0 };
 	appReady = null;
+	frozen = false;
 	probe = {};
 	publicRoom = false;
 	await Promise.all([stopChild(h, true), stopChild(r)]);
@@ -668,6 +670,7 @@ async function launch(id, dir) {
 				waiting = Array.isArray(m.waiting) ? m.waiting : [];
 				if (m.screens) screens = m.screens;
 				appReady = m.ready ?? null;
+				frozen = m.frozen === true;
 				notify();
 			}
 			if (m?.type === "kick") cp.emit(m.ok ? "app:kicked" : "app:kick_failed");

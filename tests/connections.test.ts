@@ -2,6 +2,7 @@ import { createSocket } from "node:dgram";
 import { afterEach, expect, test } from "vitest";
 import { Connections, reachable } from "../apps/host-cli/connections.js";
 import { bindingRequest, mappedPort, networkKind } from "../apps/host-cli/network-check.js";
+import { FreezeWatch } from "../apps/host-cli/freeze.js";
 // @ts-expect-error: plain modules without types
 import { readiness } from "../apps/desktop/readiness.mjs";
 // @ts-expect-error: plain modules without types
@@ -120,6 +121,7 @@ test("readiness names what stops players or spoils the game", () => {
 	// Such networks no longer keep anybody out: the server carries the game.
 	expect(states({ network: "strict" }).network).toBe("info");
 	expect(states({ network: "blocked" }).network).toBe("info");
+	expect(states({ frozen: true }).network).toBe("warn");
 	expect(states({ ready: { ok: false, text: "Пак не выбран." } }).game).toBe("fail");
 	expect(states({ screens: { owner: 0, overlay: 0 } })).toMatchObject({ screen: "warn", scene: "info" });
 	expect(states({ waiting: [{ state: "failed" }] }).players).toBe("warn");
@@ -129,4 +131,39 @@ test("readiness names what stops players or spoils the game", () => {
 	expect(states({ freeBytes: 1000 }).disk).toBe("warn");
 	// A lobby on this computer only asks nothing of the internet.
 	expect(states({ publicRoom: false, online: false, network: undefined })).toEqual({ screen: "ok", site: "info", players: "ok", scene: "ok" });
+});
+test("a provider that freezes the line is told from a dead Wi-Fi and an ordinary break", () => {
+	const line = (watch: FreezeWatch, start: number, frames: number, silently = true) => {
+		watch.opened(start);
+		for (let i = 0; i < frames; i++) watch.heard(60);
+		watch.lost(silently, start + 60000);
+		return start + 60000;
+	};
+	const frozen = new FreezeWatch();
+	let at = line(frozen, 100000, 20);
+	expect(frozen.frozen).toBe(false);
+	at = line(frozen, at + 500, 20);
+	expect(frozen.frozen).toBe(true);
+	// A third one keeps it; an evening without a break ends it.
+	at = line(frozen, at + 500, 20);
+	expect(frozen.frozen).toBe(true);
+	frozen.opened(at + 500);
+	for (let i = 0; i < 200; i++) frozen.heard(60);
+	expect(frozen.frozen).toBe(false);
+
+	// The network was away: the next line opened only after a while.
+	const wifi = new FreezeWatch();
+	at = line(wifi, 100000, 20);
+	at = line(wifi, at + 20000, 20);
+	expect(wifi.frozen).toBe(false);
+	// The server closed the line itself.
+	const closed = new FreezeWatch();
+	at = line(closed, 100000, 20, false);
+	at = line(closed, at + 500, 20, false);
+	expect(closed.frozen).toBe(false);
+	// A long line that died was an ordinary one.
+	const long = new FreezeWatch();
+	at = line(long, 100000, 500);
+	line(long, at + 500, 20);
+	expect(long.frozen).toBe(false);
 });

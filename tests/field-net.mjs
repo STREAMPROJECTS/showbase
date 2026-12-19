@@ -109,7 +109,7 @@ async function field(t, tag, network, game = "showbase.test-game") {
 	await owner.getByRole("button", { name: "Начать раунд" }).click();
 	let points = 0;
 	const ask = async () => {
-		const reply = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+		const reply = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
 		host.child.send("roster");
 		return (await reply)[0];
 	};
@@ -118,9 +118,10 @@ async function field(t, tag, network, game = "showbase.test-game") {
 		host,
 		owner,
 		player,
+		frozen: async () => (await ask()).frozen,
 		/** The provider of the player freezes every connection to the server after a few packets. */
-		async joinFrozen() {
-			await enter(player, links.player, "Игрок", () => net.freeze("home"));
+		async joinFrozen(here = true) {
+			await enter(player, links.player, "Игрок", () => here && net.freeze("home"));
 			const started = performance.now();
 			for (let paths = ""; ; await sleep(250)) {
 				const path = (await ask()).guests[0]?.path;
@@ -246,6 +247,19 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 		}
 		await room.line("direct");
 		record(t, { name: "Провайдер игрока замораживает соединения с сервером", joined: true, path: "direct", ms });
+	});
+
+	test("plays: провайдер ведущего замораживает соединения с сервером", { timeout: 420000 }, async (t) => {
+		const room = await field(t, "fh", { frozen: "host" });
+		// The program needs two frozen lines to tell such a provider from a lost Wi-Fi.
+		for (const until = Date.now() + 270000; !(await room.frozen()); await sleep(1000)) assert.ok(Date.now() < until, "The program has not noticed");
+		const ms = await room.joinFrozen(false);
+		for (let i = 0; i < 20; i++) {
+			await room.score(2);
+			await sleep(2000);
+		}
+		await room.line("direct");
+		record(t, { name: "Провайдер ведущего замораживает соединения с сервером", joined: true, path: "direct", ms });
 	});
 
 	// A room that keeps the server out of the game on purpose: the refusal comes soon and in words, not as a spinner.

@@ -21,7 +21,9 @@ export function readiness(facts) {
 	else if (facts.site === "down") add("site", "fail", "Вход из интернета", "Сайт Showbase не открывается. Проверьте интернет на этом компьютере.");
 	else if (facts.link === "missing") add("site", "warn", "Вход из интернета", "Сайт ещё не видит лобби. Проверьте ещё раз через минуту.");
 	else if (facts.site === "ok" && facts.link === "ok") add("site", "ok", "Вход из интернета", "Ссылка игрока открывается и ведёт в ваше лобби.");
-	if (facts.publicRoom && facts.network)
+	if (facts.publicRoom && facts.frozen)
+		add("network", "warn", "Ваш интернет", "Провайдер обрывает связь с сервером Showbase. Игроки входят напрямую, но кого не пустит своя сеть, тот может не войти. Если можно, раздайте интернет от другого провайдера.");
+	else if (facts.publicRoom && facts.network)
 		add("network", facts.network === "open" ? "ok" : "info", "Ваш интернет", {
 			open: "Подходит для прямых подключений. Кого не пустит своя сеть, тот играет через сервер Showbase.",
 			strict: "Строгая сеть. Игроки войдут, часть из них будет играть через сервер Showbase: ответ чуть медленнее.",

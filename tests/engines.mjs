@@ -56,7 +56,7 @@ async function pages(t, id) {
 /** Pages enter through the server; moments later the round goes between the browser and the organizer's computer. */
 async function direct(host, least = 1) {
 	for (const until = Date.now() + 15000; (await host.stats()).rtc.ready < least; await new Promise((done) => setTimeout(done, 200)))
-		assert.ok(Date.now() < until, "The game goes over direct channels");
+		assert.ok(Date.now() < until, `The game goes over direct channels; the Host says: ${host.events.filter((e) => e.event === "no_direct_way").map((e) => e.reason).join(", ") || "nothing"}`);
 }
 
 const pack = zip([

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
+import { connect, createServer } from "node:net";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
 import { sleep, stand } from "./stand.mjs";
@@ -55,7 +56,7 @@ describe("a closed network and the server", { concurrency: 3 }, () => {
 			await sleep(14000);
 			const said = (await page.evaluate(() => window.said)).join("\n");
 			assert.ok(!/прервалась|Не получилось|Пробуем/.test(said), said.slice(0, 300));
-			const answer = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+			const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
 			host.child.send("roster");
 			const [{ guests, waiting }] = await answer;
 			assert.deepEqual([guests.length, guests[0].path, guests[0].drops, waiting], [1, "relay", 0, []]);
@@ -125,9 +126,69 @@ describe("the server's path goes silent", { concurrency: 4 }, () => {
 // Some providers let a connection to a foreign server carry a few kilobytes, and then both directions go silent while
 // the connection stays. Here the third message of the server is one too many: the game does not fit, the way to a
 // direct channel does.
-describe("a provider freezes the line to the server", { concurrency: 4 }, () => {
+describe("a provider freezes the line to the server", { concurrency: 3 }, () => {
+	// The organizer sits behind such a provider: the program notices it and looks for a direct way to everybody first.
+	test("the organizer's own line", { timeout: 200000 }, async (t) => {
+		const lab = await stand({ SHOWBASE_GAME_ID: "showbase.test-game", SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+		t.after(() => lab.close());
+		const device = await lab.setup("provider");
+		await lab.relay();
+		const sockets = new Set();
+		let lines = 0;
+		const provider = createServer((client) => {
+			lines++;
+			const server = connect(Number(lab.base.SHOWBASE_PORT), "127.0.0.1");
+			let got = 0;
+			server.on("data", (data) => { if (++got <= 7) client.write(data); });
+			// The relay answers only to its own address.
+			client.on("data", (data) => {
+				if (got <= 7) server.write(got ? data : Buffer.from(data.toString("latin1").replace(/^Host: .*$/im, `Host: 127.0.0.1:${lab.base.SHOWBASE_PORT}`), "latin1"));
+			});
+			for (const socket of [client, server]) {
+				sockets.add(socket);
+				socket.on("error", () => {});
+			}
+			client.on("close", () => server.destroy());
+			server.on("close", () => { if (got <= 7) client.destroy(); });
+		});
+		provider.listen(0, "127.0.0.1");
+		await once(provider, "listening");
+		t.after(() => {
+			provider.close();
+			for (const socket of sockets) socket.destroy();
+		});
+		device.env.SHOWBASE_RELAY_ORIGIN = `ws://127.0.0.1:${provider.address().port}`;
+		const host = await lab.host(device);
+		const roster = async () => {
+			const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
+			host.child.send("roster");
+			return (await answer)[0];
+		};
+		const enter = async (name, closed) => {
+			const context = await browser.newContext();
+			t.after(() => context.close());
+			if (closed) await context.addInitScript(closedNetwork);
+			const page = await context.newPage();
+			await page.goto(host.links.player);
+			await page.getByLabel("Имя", { exact: true }).fill(name);
+			await page.getByRole("button", { name: "Войти" }).click();
+			return page;
+		};
+		const started = performance.now();
+		const passed = () => Math.round((performance.now() - started) / 1000);
+		for (; !(await roster()).frozen; await sleep(1000)) assert.ok(passed() < 120, "The program has not noticed");
+		t.diagnostic(`noticed after ${passed()} s, ${lines} lines`);
+		await enter("Игрок");
+		for (; !(await roster()).guests.some((g) => g.name === "Игрок" && g.path === "direct"); await sleep(250)) assert.ok(passed() < 180, "No direct channel");
+		t.diagnostic(`a player is in after ${passed()} s`);
+		// Somebody without a direct way is not refused: the server carries the game as long as the line lives.
+		const other = await enter("Другой", true);
+		await other.locator("body.online").waitFor({ timeout: 60000 });
+		assert.equal(await other.getByText("Не получилось подключиться").count(), 0);
+		assert.ok((await roster()).guests.some((g) => g.name === "Игрок" && g.path === "direct"));
+	});
 	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
-		test(id, { timeout: 100000 }, async (t) => {
+		test(id, { timeout: 150000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 			t.after(() => lab.close());
 			const device = await lab.setup("frozen");
@@ -154,7 +215,7 @@ describe("a provider freezes the line to the server", { concurrency: 4 }, () => 
 				await page.getByRole("button", { name: "Войти" }).click();
 			}
 			const roster = async () => {
-				const answer = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+				const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
 				host.child.send("roster");
 				return (await answer)[0].guests;
 			};

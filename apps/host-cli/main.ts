@@ -17,6 +17,7 @@ import {
 import { data, relayOrigin, origin } from "../config.js";
 import { Participants, type Client } from "./participants.js";
 import { Uplink } from "./uplink.js";
+import { FreezeWatch } from "./freeze.js";
 import { Connections, type Guest, type Reason } from "./connections.js";
 import { policy, peerLimit } from "./rtc-config.js";
 import { localScreen } from "./local.js";
@@ -170,9 +171,12 @@ function closeRemote(everybody: boolean) {
 		leave(key);
 	}
 }
+const freeze = new FreezeWatch();
+/** Guests who found no direct way while our own line to the server freezes: they play through it as well as it goes. */
+const noWay = new Set<string>();
 /**
  * Nobody plays before a direct channel opens, and the server never carries the game: the whole room is like that, or
- * this guest's network freezes the line to the server (`quiet`). Such a guest comes back through the server.
+ * the line of this guest (`quiet`) or of this program to the server freezes. Such a guest comes back through the server.
  */
 function onlyDirect(key: string, peer: string, req: Join, client: Client) {
 	if (channels.size >= peerLimit) {
@@ -196,7 +200,8 @@ function onlyDirect(key: string, peer: string, req: Join, client: Client) {
 		leave(key);
 		if (!direct) connections.failed(guest, reason);
 		if (releasedSignals.delete(key)) return;
-		client.drop(code ?? (direct || req.quiet ? "RTC_RECONNECT" : "DIRECT_UNAVAILABLE"));
+		if (!direct && policy === "prefer-direct") noWay.add(req.proof);
+		client.drop(code ?? (direct || policy === "prefer-direct" ? "RTC_RECONNECT" : "DIRECT_UNAVAILABLE"));
 	};
 	if (!rtc) {
 		failed(undefined, "host");
@@ -257,9 +262,10 @@ function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
 					move();
 					if (direct) participants.dispatch(key, action, direct);
 				},
-				failed(code) {
+				failed(code, reason) {
 					channels.delete(key);
 					if (!moved) {
+						console.log(JSON.stringify({ event: "no_direct_way", reason }));
 						client.deliver({ v: 1, type: "reject", code: "RTC_FALLBACK" });
 						return;
 					}
@@ -287,10 +293,17 @@ function connect() {
 		},
 	);
 	let lastContact = Date.now(),
-		registered = false;
+		registered = false,
+		silent = false,
+		ticked = Date.now();
 	const watch = setInterval(() => {
-		if (Date.now() - lastContact > 15000) ws.terminate();
-		else if (routed && registered && ws.readyState === WebSocket.OPEN)
+		// After a sleep of the computer the line is dead whatever the network is.
+		const slept = Date.now() - ticked > 10000;
+		ticked = Date.now();
+		if (Date.now() - lastContact > 15000) {
+			silent = !slept;
+			ws.terminate();
+		} else if (routed && registered && ws.readyState === WebSocket.OPEN)
 			ws.send("showbase:keepalive");
 	}, 5000);
 	function send(frame: unknown) {
@@ -329,6 +342,7 @@ function connect() {
 	ws.on("message", (raw) => {
 		try {
 			const frame = raw.toString();
+			freeze.heard(frame.length);
 			if (routed && registered && frame === "showbase:alive") {
 				lastContact = Date.now();
 				return;
@@ -350,6 +364,7 @@ function connect() {
 			if (msg.type === "registered") {
 				if (msg.room !== room.code) reject("ROOM_NOT_FOUND");
 				registered = true;
+				freeze.opened();
 				uplink.batch = msg.batch ?? 0;
 				syncListing = () => {
 					if (listed !== advertised) {
@@ -385,7 +400,8 @@ function connect() {
 					else client.drop("DIRECT_UNAVAILABLE");
 					return;
 				}
-				if (policy === "prefer-direct" && req.quiet && req.rtc && rtc && channels.size < peerLimit) {
+				const short = req.quiet || (freeze.frozen && !noWay.has(req.proof));
+				if (policy === "prefer-direct" && short && req.rtc && rtc && channels.size < peerLimit) {
 					onlyDirect(key, msg.peer, req, client);
 					return;
 				}
@@ -420,6 +436,11 @@ function connect() {
 	ws.on("error", () => ws.terminate());
 	ws.on("close", (_code, reason) => {
 		syncListing = undefined;
+		if (registered) {
+			const before = freeze.frozen;
+			freeze.lost(silent);
+			if (freeze.frozen && !before) console.log(JSON.stringify({ event: "uplink_frozen" }));
+		}
 		uplink.stop();
 		clearInterval(watch);
 		closeRemote(reason.toString() === "DEVICE_REVOKED");
@@ -457,6 +478,7 @@ process.on("message", (msg) => {
 			waiting: connections.waiting(),
 			screens: participants.screens(),
 			ready: roomApp?.ready?.() ?? null,
+			frozen: freeze.frozen,
 		});
 	if (
 		msg &&

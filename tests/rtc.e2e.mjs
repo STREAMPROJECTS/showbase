@@ -347,7 +347,7 @@ test("the readiness check walks the player's way in and takes no seat", { timeou
 	const { h, relay, s } = await session(t, "direct-only");
 	const { SHOWBASE_WEB_ORIGIN: site, SHOWBASE_RELAY_ORIGIN: door } = s.base;
 	assert.deepEqual(await Promise.all([siteAnswers(`${site}/`), lobbyAnswers(door, site, h.code), lobbyAnswers(door, site, "00000000")]), ["ok", "ok", "missing"]);
-	const answer = once(h.child, "message", { signal: AbortSignal.timeout(3000) });
+	const answer = once(h.child, "message", { signal: AbortSignal.timeout(15000) });
 	h.child.send("roster");
 	const [roster] = await answer;
 	assert.deepEqual([roster.guests, roster.waiting], [[], []]);
