@@ -174,11 +174,12 @@ export class Participants<S, P> {
 				this.app.receive(peer, action.payload);
 				return;
 			}
-			if (Date.now() - entry.start >= 1000) {
+			// Twelve a second. A network may hold them back and bring several at once, so three seconds are counted together.
+			if (Date.now() - entry.start >= 3000) {
 				entry.start = Date.now();
 				entry.count = 0;
 			}
-			if (++entry.count > 12) reject("RATE_LIMITED");
+			if (++entry.count > 36) reject("RATE_LIMITED");
 			if (action.type === "ping") {
 				client.deliver({ v: 1, type: "pong", id: action.id });
 				return;

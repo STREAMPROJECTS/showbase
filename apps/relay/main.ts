@@ -12,6 +12,7 @@ import {
 	grant,
 	join,
 	nextLine,
+	take,
 	parse,
 	reject,
 	errorCode,
@@ -140,6 +141,9 @@ type Route = {
 	line?: string | undefined;
 	short: ShortLine;
 	backlog: Backlog;
+	/** Messages of the Host read on the line in use, and how many of the next ones were read on the old one already. */
+	heard: number;
+	skip: number;
 };
 /** A page behind such a provider: known by the secret id of its line. */
 interface Thin {
@@ -253,6 +257,8 @@ function connect(ws: WebSocket, isHost: boolean) {
 	let pending:
 		| { token: string; req: Join; expires: number }
 		| undefined;
+	/** The next line of a Host that is here already: the old one carries the room until the Host has answered on this one. */
+	let follows: { route: Route; short: ShortLine; base: number } | undefined;
 	let frames = 0;
 	let since = Date.now();
 	const timeout = setTimeout(() => ws.close(1008, "AUTH_TIMEOUT"), 15000);
@@ -271,6 +277,8 @@ function connect(ws: WebSocket, isHost: boolean) {
 			traffic.inBytes += size;
 			traffic.inFrames++;
 			if (binary) reject("INVALID_PAYLOAD");
+			// The public server answers this word by itself, whatever else the line is busy with.
+			if (size === 18 && raw.toString() === "showbase:keepalive") return write(ws, "showbase:alive");
 			if (Date.now() - since >= 1000) {
 				since = Date.now();
 				frames = 0;
@@ -290,12 +298,8 @@ function connect(ws: WebSocket, isHost: boolean) {
 					const takes = same?.line !== undefined && same.line === req.line?.id && same.device === id;
 					if (same && !takes) reject("HOST_BUSY");
 					const short = { bytes: req.line?.bytes, sent: 0, frames: 0 };
-					if (same) {
-						// The old line is closed by the Host once it has read everything there.
-						same.socket = ws;
-						same.short = short;
-						host = same;
-					} else {
+					if (same) follows = { route: same, short, base: same.heard };
+					else {
 						host = {
 							socket: ws,
 							room: req.room,
@@ -305,10 +309,12 @@ function connect(ws: WebSocket, isHost: boolean) {
 							line: req.line?.id,
 							short,
 							backlog: new Backlog(),
+							heard: 0,
+							skip: 0,
 						};
 						rooms.set(req.room, host);
+						setListing(host, req.listing?.gameId);
 					}
-					setListing(host, req.listing?.gameId);
 					ready = true;
 					clearTimeout(timeout);
 					send(ws, {
@@ -316,8 +322,30 @@ function connect(ws: WebSocket, isHost: boolean) {
 						type: "registered",
 						room: req.room,
 						...(req.transport === "prefer-direct" ? { batch: batchBytes } : {}),
+						...(follows ? { got: follows.base } : {}),
 					});
-					for (const text of host.backlog.flush(host.short)) write(ws, text);
+					return;
+				}
+				if (follows) {
+					const { route, short, base } = follows;
+					const { got } = parse(take, value);
+					if (rooms.get(route.room) !== route) reject("HOST_OFFLINE");
+					// What has not arrived on the old line goes again on this one, in both directions.
+					route.backlog.again(route.short, got);
+					route.socket = ws;
+					route.short = short;
+					route.skip = route.heard - base;
+					route.heard = 0;
+					host = route;
+					follows = undefined;
+					write(ws, '{"v":1,"type":"taken"}');
+					for (const text of route.backlog.flush(short)) write(ws, text);
+					return;
+				}
+				if (host && host.socket !== ws) return;
+				if (host) host.heard++;
+				if (host?.skip) {
+					host.skip--;
 					return;
 				}
 				if (

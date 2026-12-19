@@ -125,6 +125,8 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 			await player.click({ css: `.cell[data-number="${number}"]` });
 			await player.see({ css: "body", part: `${done + 1} / 90` });
 		}
+		// The card shows a mark before the organizer has it. What the organizer has must outlive a reload.
+		await owner.see({ css: "body", part: "3/15" });
 		await player.reload();
 		await player.see({ css: `.cell[data-number="${numbers[2]}"].marked, .cell[data-number="${numbers[2]}"][aria-pressed="true"]` });
 		await direct(host, 2);

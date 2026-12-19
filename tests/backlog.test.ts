@@ -73,3 +73,39 @@ test("a page gets a big frame in pieces, over several lines", () => {
 	expect(frames).toEqual([JSON.stringify(snapshot), JSON.stringify({ v: 1, type: "app", text: "после" })]);
 	expect(backlog.full).toBe(false);
 });
+test("what has not arrived on the old line begins the next one, once and in order", () => {
+	const backlog = new Backlog();
+	let line: ShortLine = { bytes: 2000, sent: 0, frames: 0 };
+	const wire: string[] = [];
+	for (let n = 0; n < 9; n++) wire.push(...backlog.pass(line, frame("ping", String(n), 400)));
+	// Four pings and the call for the next line were written; the Host has read two of them.
+	expect(wire).toHaveLength(5);
+	expect(backlog.again(line, 2)).toBe(true);
+	const heard = wire.slice(0, 2).map((text) => `ping ${JSON.parse(text).peer}`);
+	for (let n = 0; n < 5; n++) {
+		line = { bytes: 2000, sent: 0, frames: 0 };
+		const messages = backlog.flush(line);
+		heard.push(...items(messages));
+		expect(backlog.again(line, messages.length)).toBe(true);
+	}
+	expect(heard).toEqual(Array.from({ length: 9 }, (_, n) => `ping ${n}`));
+});
+test("a server that has slept says so when something was lost with its memory", () => {
+	const line: ShortLine = { bytes: 2000, sent: 0, frames: 0 };
+	const before = new Backlog();
+	before.pass(line, frame("ping", "a"));
+	before.pass(line, frame("ping", "b"));
+	expect(new Backlog().again({ ...line }, 2)).toBe(true);
+	expect(new Backlog().again({ ...line }, 1)).toBe(false);
+	for (let n = 0; n < 9; n++) before.pass(line, frame("ping", "c", 900));
+	expect(line.asked).toBe(true);
+	expect(new Backlog().again({ ...line }, line.out as number)).toBe(false);
+});
+test("nobody can send the Host a message that is too big for it", () => {
+	for (const line of [{ sent: 0, frames: 0 }, { bytes: 8000, sent: 0, frames: 0 }] as ShortLine[]) {
+		const backlog = new Backlog();
+		expect(() => backlog.pass(line, frame("dispatch", "a", 16384))).toThrow("INVALID_PAYLOAD");
+		for (const n of [1, 2]) expect(backlog.pass(line, frame("dispatch", "a", 16200)).join("").length).toBeLessThan(16384 * n);
+		expect(Math.max(0, ...backlog.flush({ bytes: 8000, sent: 0, frames: 0 }).map((text) => text.length))).toBeLessThanOrEqual(16384);
+	}
+});

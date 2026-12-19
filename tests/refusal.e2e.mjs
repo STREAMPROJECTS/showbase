@@ -1,6 +1,7 @@
 // A network that lets nobody through directly: the server carries the game and the player notices nothing. In a room
 // without the server a newcomer gets advice and one more try, somebody who already plays is connected again by itself.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
@@ -120,6 +121,48 @@ describe("the server's path goes silent", { concurrency: 4 }, () => {
 			await page.evaluate(() => dispatchEvent(new Event("online")));
 			await returned();
 			t.diagnostic(`another network after ${Math.round(performance.now() - changed)} ms`);
+		});
+});
+
+// The organizer's program is away while the server goes on answering: the network of the player is in order, and the
+// page must not begin to spare its line.
+describe("only the organizer goes silent", { concurrency: 3 }, () => {
+	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["wheel-show", "Ведущий готовит раунд."]])
+		test(id, { timeout: 150000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+			t.after(() => lab.close());
+			const device = await lab.setup("away");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const context = await browser.newContext();
+			t.after(() => context.close());
+			await context.addInitScript(() => { delete window.RTCPeerConnection; });
+			const page = await context.newPage();
+			let away = false, answers = 0, lines = 0;
+			await page.routeWebSocket(/\/room/, (ws) => {
+				lines++;
+				const server = ws.connectToServer();
+				server.onMessage((m) => {
+					if (m === "showbase:alive") answers++;
+					if (!away || m === "showbase:alive" || JSON.parse(m).type === "grant") ws.send(m);
+				});
+			});
+			await page.goto(host.links.player);
+			if (!inside) {
+				await page.getByLabel("Имя", { exact: true }).fill("Игрок");
+				await page.getByRole("button", { name: "Войти" }).click();
+			}
+			const there = inside ? page.getByText(inside).first() : page.locator("body.online");
+			await there.waitFor();
+			away = true;
+			const before = lines;
+			// The page in the game notices first, and then one that is only entering.
+			for (const until = Date.now() + 100000; lines < before + 2; await sleep(200)) assert.ok(Date.now() < until, `${lines - before} new lines`);
+			assert.ok(answers > 2);
+			assert.ok(!Number(await page.evaluate(() => sessionStorage.getItem("showbase/short-lines"))), "The page blames its own network");
+			away = false;
+			await there.waitFor({ timeout: 20000 });
 		});
 });
 
@@ -338,6 +381,86 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 			await there.waitFor({ timeout: 5000 });
 			t.diagnostic(`back after a reload in ${((performance.now() - before) / 1000).toFixed(1)} s`);
 		});
+});
+
+// The change of the organizer's line at its weakest moments. Somebody who plays through the server must not notice.
+test("a provider spoils the change of the organizer's line", { timeout: 120000 }, async (t) => {
+	const lab = await stand({ SHOWBASE_GAME_ID: "showbase.test-game", SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+	t.after(() => lab.close());
+	const device = await lab.setup("spoiled");
+	await lab.relay();
+	const sockets = new Set();
+	let lines = 0, spoil = "", spoiled = 0, current;
+	const provider = createServer((client) => {
+		const line = { dead: false, got: 0 };
+		const limit = ++lines === 1 ? 2 : Number.POSITIVE_INFINITY;
+		const act = spoil;
+		spoil = "";
+		if (act === "old") {
+			// The line in use freezes just before the next one is there.
+			current.dead = true;
+			spoiled++;
+		}
+		const server = connect(Number(lab.base.SHOWBASE_PORT), "127.0.0.1");
+		if (act !== "next") current = line;
+		server.on("data", (data) => {
+			line.got++;
+			// The server has let the next line in, and the program never hears of it.
+			if (act === "next" && data.toString("latin1").includes("registered")) {
+				spoiled++;
+				client.destroy();
+				server.destroy();
+				return;
+			}
+			if (!line.dead && line.got <= limit) client.write(data);
+		});
+		client.on("data", (data) => {
+			if (!line.dead && line.got <= limit) server.write(line.got ? data : Buffer.from(data.toString("latin1").replace(/^Host: .*$/im, `Host: 127.0.0.1:${lab.base.SHOWBASE_PORT}`), "latin1"));
+		});
+		for (const socket of [client, server]) {
+			sockets.add(socket);
+			socket.on("error", () => {});
+		}
+		client.on("close", () => server.destroy());
+		server.on("close", () => { if (!line.dead && line.got <= limit) client.destroy(); });
+	});
+	provider.listen(0, "127.0.0.1");
+	await once(provider, "listening");
+	t.after(() => {
+		provider.close();
+		for (const socket of sockets) socket.destroy();
+	});
+	device.env.SHOWBASE_RELAY_ORIGIN = `ws://127.0.0.1:${provider.address().port}`;
+	const host = await lab.host(device);
+	const roster = async () => {
+		const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
+		host.child.send("roster");
+		return (await answer)[0];
+	};
+	const online = () => host.events.filter((e) => e.event === "room_online").length;
+	for (const until = Date.now() + 50000; !(await roster()).frozen || online() < 2; await sleep(250)) assert.ok(Date.now() < until, "The program has not noticed");
+	const player = await lab.enter({ code: host.code, links: host.links }, "player", undefined, "Игрок");
+	const answered = [];
+	player.ws.on("message", (raw) => { const m = JSON.parse(raw); if (m.type === "pong") answered.push(m.id); });
+	const asked = [];
+	const ask = async (times) => {
+		for (let n = 0; n < times; n++) {
+			const id = randomUUID();
+			asked.push(id);
+			player.send({ v: 1, type: "ping", id });
+			await sleep(120);
+		}
+	};
+	for (const [n, act] of ["old", "next", "old", "next"].entries()) {
+		spoil = act;
+		await ask(20);
+		for (const until = Date.now() + 15000; answered.length < asked.length; await sleep(50)) assert.ok(Date.now() < until, `${act}: ${answered.length} answers of ${asked.length}`);
+		assert.equal(spoiled, n + 1, act);
+	}
+	assert.deepEqual(answered, asked, "Every question once and in order");
+	assert.equal(player.ws.readyState, 1);
+	assert.equal(online(), 2, "The room has not gone down");
+	assert.equal((await roster()).guests.length, 1);
 });
 
 describe("a refused direct connection", { concurrency: 3 }, () => {

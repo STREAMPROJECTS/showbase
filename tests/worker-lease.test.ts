@@ -107,8 +107,26 @@ function empty() {
 	};
 	const host = enter("host", "h");
 	const register = (transport?: string) => it.webSocketMessage(host, JSON.stringify({ v: 1, type: "register", device: "d".repeat(64), room: "1234ABCD", ...(transport ? { transport } : {}) }));
-	return { host, register, guest, yes, answers };
+	const say = (socket: ReturnType<typeof line>, frame: unknown) => it.webSocketMessage(socket, JSON.stringify(frame));
+	/** A Host behind a provider that freezes lines, with its first line in place. */
+	const short = async (game?: string) => {
+		const hello = { v: 1, type: "register", device: "d".repeat(64), room: "1234ABCD", transport: "prefer-direct", line: { id: "00000000-0000-4000-8000-000000000001", bytes: 8000 }, ...(game ? { listing: { gameId: game } } : {}) };
+		const registering = say(host, hello);
+		await yes();
+		await yes();
+		await registering;
+		return async (peer: string) => {
+			const next = enter("host", peer);
+			await say(next, hello);
+			return next;
+		};
+	};
+	return { it, host, register, guest, yes, answers, say, short };
 }
+const pinged = (socket: { got: Record<string, unknown>[] }) =>
+	socket.got.flatMap((m) => (m.type === "batch" ? (m.items as Record<string, unknown>[]) : [m])).filter((m) => m.type === "ping").map((m) => Number(String(m.id).slice(0, 8)));
+const ping = (n: number) => ({ v: 1, type: "ping", id: `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000` });
+const deliver = (peer: string, n: number) => ({ v: 1, type: "deliver", peer, body: { v: 1, type: "pong", id: ping(n).id } });
 test("a guest who is faster than the database does not reach a Host that is still registering", async () => {
 	const { host, register, guest, yes, answers } = empty();
 	const registering = register("prefer-direct");
@@ -139,4 +157,91 @@ test("only a Host that knows the word hears that a guest's line freezes", async 
 		expect(join.rtc).toBe(true);
 		expect(join.quiet).toBe(heard);
 	}
+});
+test("the next line of a Host repeats what was lost on the old one, in both directions, and nothing twice", async () => {
+	const { host, guest, say, short } = empty();
+	const dial = await short();
+	const player = await guest("00000000-0000-4000-8000-0000000000aa");
+	for (const n of [1, 2, 3]) await say(player, ping(n));
+	await say(host, deliver(player.peer, 1));
+	const next = await dial("next");
+	expect(next.got).toMatchObject([{ type: "registered", got: 1 }]);
+	// The old line carries the game until the Host has answered: one more frame arrives there, the third is lost.
+	await say(host, deliver(player.peer, 2));
+	await say(player, ping(4));
+	expect(pinged(host)).toEqual([1, 2, 3, 4]);
+	// The Host has read the guest itself and two pings.
+	await say(next, { v: 1, type: "take", got: 3 });
+	await say(host, deliver(player.peer, 99));
+	for (const n of [2, 3]) await say(next, deliver(player.peer, n));
+	expect(next.got[1]).toEqual({ v: 1, type: "taken" });
+	expect(pinged(next)).toEqual([3, 4]);
+	expect(player.got.filter((m) => m.type === "pong").map((m) => Number(String(m.id).slice(0, 8)))).toEqual([1, 2, 3]);
+	await say(player, ping(5));
+	expect(pinged(next)).toEqual([3, 4, 5]);
+	expect([player.closed, next.closed]).toEqual([0, 0]);
+});
+test("a next line that breaks before the Host has answered changes nothing", async () => {
+	const { it, host, guest, say, short } = empty();
+	const dial = await short();
+	const player = await guest("00000000-0000-4000-8000-0000000000aa");
+	const broken = await dial("broken");
+	broken.readyState = 3;
+	it.webSocketClose(broken);
+	await say(player, ping(1));
+	await say(host, deliver(player.peer, 1));
+	expect(pinged(host)).toEqual([1]);
+	const next = await dial("next");
+	await say(next, { v: 1, type: "take", got: 2 });
+	host.readyState = 3;
+	it.webSocketClose(host);
+	await say(player, ping(2));
+	expect(pinged(next)).toEqual([2]);
+	expect(player.closed).toBe(0);
+});
+test("the Host changes its line while the database is being asked: the answer belongs to the new one", async () => {
+	for (const answer of [true, undefined]) {
+		const { it, guest, say, short, answers } = empty();
+		const dial = await short();
+		const player = await guest("00000000-0000-4000-8000-0000000000aa");
+		vi.setSystemTime(Date.now() + 30000);
+		const asking = it.alarm();
+		await vi.waitFor(() => expect(answers).toHaveLength(1));
+		const next = await dial("next");
+		await say(next, { v: 1, type: "take", got: 1 });
+		answers.shift()?.(answer ? Response.json(true) : new Response("", { status: 503 }));
+		await asking;
+		// The old word was good for twenty seconds more.
+		vi.setSystemTime(Date.now() + 25000);
+		await say(next, deliver(player.peer, 1));
+		expect(next.closed).toBe(0);
+		expect(player.got.at(-1)?.type).toBe("pong");
+		vi.setSystemTime(Date.now() - 55000);
+	}
+});
+test("a lobby hidden during the change of a line stays hidden", async () => {
+	const { host, yes, say, short } = empty();
+	const dial = await short("lotomal");
+	const next = await dial("next");
+	const hiding = say(host, { v: 1, type: "visibility", listing: null });
+	await say(next, { v: 1, type: "take", got: 0 });
+	await yes();
+	await hiding;
+	expect(next.deserializeAttachment().game).toBeUndefined();
+	expect(next.deserializeAttachment().retired).toBe(false);
+});
+test("a message that is too big for the Host ends the line of the guest who sent it, not the room", async () => {
+	const { host, register, guest, yes, say } = empty();
+	const registering = register("prefer-direct");
+	await yes();
+	await yes();
+	await registering;
+	const player = await guest("00000000-0000-4000-8000-0000000000aa");
+	const command = (size: number) => ({ v: 1, type: "command", id: ping(1).id, room: "1234ABCD", kind: "move", payload: { text: "x".repeat(size) }, expectedRevision: 0 });
+	await say(player, command(16000));
+	expect(host.got.at(-1)?.type).toBe("dispatch");
+	await say(player, command(16384 - JSON.stringify(command(0)).length));
+	expect(player.got.at(-1)).toEqual({ v: 1, type: "reject", code: "INVALID_PAYLOAD" });
+	expect(host.closed).toBe(0);
+	expect(JSON.stringify(host.got.at(-1)).length).toBeLessThanOrEqual(16384);
 });

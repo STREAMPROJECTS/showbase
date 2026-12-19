@@ -248,6 +248,7 @@ function connect() {
 		retry = setTimeout(connect, 300000);
 		return;
 	}
+	if (frozen && Number(sessionStorage.getItem(frozenKey)) <= Date.now()) frozen = false;
 	// Without the short lines the page goes on as before.
 	if (frozen && !Thin && !thinWaited) {
 		thinWaited = true;
@@ -268,8 +269,6 @@ function connect() {
 		finished = false,
 		releaseOffered = false;
 	const move: { to: "direct" | "turn"; after: string; held: string[] } = { to: "direct", after: "", held: [] };
-	// The public server answers this word by itself: a page that only watches costs it nothing.
-	const routed = target.hostname.endsWith(".workers.dev");
 	// When the server was asked and has not answered yet. A hidden tab wakes up once a minute, so time since the last
 	// frame says nothing about the line.
 	let unanswered = 0,
@@ -277,9 +276,12 @@ function connect() {
 		frames = 0,
 		bytes = 0,
 		ticked = performance.now();
-	/** The line went silent by itself. One that has carried a lot was an ordinary one. */
+	/** The game goes through the server now, or is about to. */
+	const served = () => !isLocal && (channel.path === "relay" || channel.path === "moving");
+	/** The line went silent by itself: the server does not answer either. One that has carried a lot was an ordinary one. */
 	const silent = () => {
-		if (!thin && (channel.path === "relay" || channel.path === "moving") && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
+		const mute = unanswered > 0 && performance.now() - unanswered > 2500;
+		if (!thin && served() && mute && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
 		disconnect();
 	};
 	waiting.length = 0;
@@ -288,18 +290,16 @@ function connect() {
 		// After a sleep the old line is dead whatever the network is.
 		const dead = performance.now() - ticked > 8000 ? disconnect : silent;
 		ticked = performance.now();
-		if (!online || (!channel.released && ws.readyState !== WebSocket.OPEN))
-			return;
-		if (probe) {
-			if (performance.now() - probe.at > 10000) dead();
-			return;
-		}
-		if (routed && channel.path === "relay") {
+		if (!channel.released && ws.readyState !== WebSocket.OPEN) return;
+		if (online && probe && performance.now() - probe.at > 10000) return dead();
+		// The server answers this word by itself: a page that only watches costs it nothing.
+		if (served()) {
 			if (unanswered && performance.now() - unanswered > 10000) return dead();
 			unanswered ||= performance.now();
 			ws.send("showbase:keepalive");
 			if (beats++ % 8) return;
 		}
+		if (!online || probe) return;
 		probe = { id: crypto.randomUUID(), at: performance.now() };
 		sendAction(ws, JSON.stringify({ v: 1, type: "ping", id: probe.id }));
 	}
@@ -334,10 +334,10 @@ function connect() {
 		if (!online) disconnect();
 	}, 16000);
 	// A call made while the network was away is repeated by the system ever more rarely: a new one gets through sooner.
-	// Every third call is patient, for a network that really is slow.
+	// Some calls are more patient, for a network that really is slow.
 	const dialing = setTimeout(() => {
 		if (ws.readyState === WebSocket.CONNECTING) disconnect();
-	}, attempt % 3 ? 6000 : 16000);
+	}, attempt % 6 ? (attempt % 3 ? 6000 : 9000) : 16000);
 	ws.onopen = () =>
 		ws.send(
 			JSON.stringify({

@@ -105,8 +105,8 @@ test("live relay, five roles, private WS frames, refresh, host kill and relay re
 			sent = [];
 		page.on("pageerror", (err) => pageErrors.push(err.message));
 		page.on("websocket", (ws) => {
-			ws.on("framereceived", (ev) => received.push(String(ev.payload)));
-			ws.on("framesent", (ev) => sent.push(String(ev.payload)));
+			ws.on("framereceived", (ev) => { if (ev.payload !== "showbase:alive") received.push(String(ev.payload)); });
+			ws.on("framesent", (ev) => { if (ev.payload !== "showbase:keepalive") sent.push(String(ev.payload)); });
 		});
 		await page.goto(links[role]);
 		if (role === "admin") {

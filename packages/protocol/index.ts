@@ -31,6 +31,8 @@ export const join = z.strictObject({
 	/** Newer ones change the line in time (thin-line.ts). The server keeps this word to itself. */
 	line: z.strictObject({ id: z.uuid(), bytes: z.number().int().min(1000).max(12000) }).optional(),
 });
+/** The first frame of a Host on its next line: how many messages of the server it has read on the old one. */
+export const take = z.strictObject({ v, type: z.literal("take"), got: z.number().int().min(0) });
 /** The first frame of a page's next line. */
 export const nextLine = z.strictObject({ v, type: z.literal("line"), id: z.uuid(), bytes: z.number().int().min(1000).max(12000) });
 export type Join = z.infer<typeof join>;
@@ -109,7 +111,11 @@ export const inbound = z.discriminatedUnion("type", [
 		room: roomCode,
 		// The largest message with several deliveries inside, in bytes. Only Hosts that can use it are told.
 		batch: z.number().int().min(16384).max(1048576).optional(),
+		// The next line of a room that goes on: how many messages of the Host the server has read on the old one.
+		got: z.number().int().min(0).optional(),
 	}),
+	// The server has changed over: the old line is not needed any more.
+	z.strictObject({ v, type: z.literal("taken") }),
 	...toHost,
 	// Only for a Host with short lines: the rest waits for the next one, and the next one begins with several at once.
 	z.strictObject({ v, type: z.literal("more") }),

@@ -185,3 +185,20 @@ test("a provider that freezes the line is told from a dead Wi-Fi and an ordinary
 	line(long, 100000, 500);
 	expect(long.frozen).toBe(false);
 });
+test("a program on short lines remembers its provider whatever ends them", () => {
+	const watch = new FreezeWatch();
+	let at = 1000000;
+	watch.opened(at);
+	watch.heard(200, false, at);
+	watch.lost(true, (at += 20000));
+	expect(watch.frozen).toBe(true);
+	// The server was busy with the old line for a while, or the Wi-Fi was away.
+	for (const silently of [false, true]) {
+		watch.opened((at += 5000));
+		watch.lost(silently, (at += 60000), true);
+		watch.opened((at += 30000));
+		expect(watch.frozen).toBe(true);
+	}
+	watch.healthy();
+	expect(watch.frozen).toBe(false);
+});

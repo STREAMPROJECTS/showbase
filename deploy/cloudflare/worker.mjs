@@ -3,6 +3,7 @@ import {
 	join,
 	grant,
 	nextLine,
+	take,
 	browserAction,
 	signal,
 	visibility,
@@ -125,11 +126,7 @@ export default {
 				status: 429,
 				headers: { "Retry-After": "60" },
 			});
-		// For guests the room itself knows whether its Host is here, without a question to the database.
-		if (url.pathname === "/host") {
-			const known = await gateway(env, code).catch(() => undefined);
-			if (!known) return new Response(null, { status: known === false ? 404 : 503 });
-		}
+		// The room itself knows whether its Host is here, without a question to the database.
 		return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
 	},
 };
@@ -154,10 +151,15 @@ export class PilotRoom {
 				return state?.ready && !state.retired;
 			});
 	}
+	/** The line that carries the room now: the one a question was asked for may have been replaced meanwhile. */
+	heir(host) {
+		const now = this.currentHost();
+		return now && lease(now.deserializeAttachment()) === lease(host.deserializeAttachment()) ? now : host;
+	}
 	/** Everything a guest says goes to the Host through here: a short line takes only a part (backlog.ts). */
 	toHost(host, frame) {
 		const s = host.deserializeAttachment();
-		if (!s.line?.bytes) return send(host, frame);
+		s.line ??= { sent: 0, frames: 0 };
 		if (this.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
 		const texts = this.backlog.pass(s.line, frame);
 		host.serializeAttachment(s);
@@ -219,14 +221,15 @@ export class PilotRoom {
 			s.game || null,
 		);
 		if (!valid) reject("UNAUTHENTICATED");
-		const latest = socket.deserializeAttachment();
+		const now = this.heir(socket);
+		const latest = now.deserializeAttachment();
 		latest.checkedAt = Date.now();
 		latest.validUntil = Date.now() + checkEvery + 20000;
-		socket.serializeAttachment(latest);
+		now.serializeAttachment(latest);
 		await this.ctx.storage.setAlarm(Date.now() + checkEvery);
 	}
 	async alarm() {
-		const host = this.currentHost();
+		let host = this.currentHost();
 		if (!host) return;
 		try {
 			const s = host.deserializeAttachment();
@@ -237,6 +240,7 @@ export class PilotRoom {
 			if (Date.now() - last > 20000) reject("HOST_OFFLINE");
 			await this.refresh(host, s.game ? "publish" : "check");
 		} catch (error) {
+			host = this.heir(host);
 			const s = host.deserializeAttachment();
 			if (
 				!(error instanceof Fault) &&
@@ -267,24 +271,23 @@ export class PilotRoom {
 			return new Response(null, { status: 204 });
 		}
 		const isHost = url.pathname === "/host";
-		if (!isHost) {
-			const live = this.currentHost()?.deserializeAttachment();
-			if (!(live && Date.now() <= live.validUntil)) {
-				const known = await gateway(this.env, url.searchParams.get("room")).catch(() => undefined);
-				if (!known) return new Response(null, { status: known === false ? 404 : 503 });
-			}
+		const live = this.currentHost()?.deserializeAttachment();
+		if (!(live && Date.now() <= live.validUntil)) {
+			const known = await gateway(this.env, url.searchParams.get("room")).catch(() => undefined);
+			if (!known) return new Response(null, { status: known === false ? 404 : 503 });
 		}
-		if (
-			!canAdmitSocket(
-				isHost,
-				this.ctx.getWebSockets().length,
-				this.ctx.getWebSockets("host").length,
-			)
-		)
-			return new Response(null, {
-				status: 429,
-				headers: { "Retry-After": "5" },
-			});
+		const hosts = this.ctx.getWebSockets("host").filter((s) => !isHost || s.readyState === 1);
+		if (!canAdmitSocket(isHost, this.ctx.getWebSockets().length, hosts.length)) {
+			// Whoever has not said who they are gives way: a stranger with the code of the lobby cannot keep its Host out.
+			const idle = isHost && hosts.find((s) => !s.deserializeAttachment()?.ready);
+			if (!idle)
+				return new Response(null, {
+					status: 429,
+					headers: { "Retry-After": "5" },
+				});
+			idle.close(1008, "AUTH_TIMEOUT");
+			this.webSocketClose(idle);
+		}
 		const pair = new WebSocketPair(),
 			socket = pair[1],
 			peer = crypto.randomUUID();
@@ -326,6 +329,8 @@ export class PilotRoom {
 	}
 	async webSocketMessage(socket, raw) {
 		const s = socket.deserializeAttachment();
+		// The Host says everything again that came here after the change.
+		if (s.isHost && s.retired && s.base === undefined) return;
 		try {
 			const largest = s.batch ? batchBytes : 16384;
 			if (
@@ -339,13 +344,19 @@ export class PilotRoom {
 				s.count = 0;
 			}
 			if (++s.count > (s.isHost ? 512 : 20)) reject("RATE_LIMITED");
+			const heard = s.isHost && s.ready && s.base === undefined;
+			const again = heard && s.skip > 0;
+			if (heard) s.heard = (s.heard ?? 0) + 1;
+			if (again) s.skip--;
 			socket.serializeAttachment(s);
+			if (again) return;
 			const value = JSON.parse(raw);
 			if (s.isHost) {
+				if (s.base !== undefined) return this.take(socket, s, value);
 				if (!s.ready) {
 					const reg = parse(hello, value);
 					s.fingerprint = await digest(reg.device);
-					if (reg.room === s.room && this.replace(socket, s, reg)) return;
+					if (reg.room === s.room && this.follow(socket, s, reg)) return;
 					if (
 						reg.room !== s.room ||
 						!(await gateway(this.env, s.room, s.fingerprint))
@@ -371,6 +382,7 @@ export class PilotRoom {
 								null,
 							);
 					}
+					this.backlog.clear();
 					s.connectedAt = Date.now();
 					s.mode = reg.transport || "protected";
 					// Hosts before 0.7 check this answer strictly and play only directly.
@@ -471,29 +483,49 @@ export class PilotRoom {
 			}
 		}
 	}
-	/** The same Host on its next line: its guests stay and go on where they were. */
-	replace(socket, s, reg) {
-		const previous = this.currentHost();
-		const prior = previous?.deserializeAttachment();
-		if (!prior?.line || prior.line.id !== reg.line?.id || prior.fingerprint !== s.fingerprint) return false;
+	/** The same Host opens its next line. The old one carries the room until the Host has answered on this one. */
+	follow(socket, s, reg) {
+		const prior = this.currentHost()?.deserializeAttachment();
+		if (!prior?.line?.id || prior.line.id !== reg.line?.id || prior.fingerprint !== s.fingerprint) return false;
 		if (prior.opening || Date.now() > prior.validUntil) return false;
-		// What is still on its way there is read to the end; the Host closes that line itself.
-		previous.serializeAttachment({ ...prior, retired: true });
 		Object.assign(s, {
 			route: lease(prior),
 			mode: prior.mode,
 			batch: prior.batch,
+			connectedAt: Date.now(),
+			line: { ...reg.line, sent: 0, frames: 0 },
+			retired: true,
+			base: prior.heard ?? 0,
+		});
+		this.authenticated(socket, s);
+		send(socket, { v: 1, type: "registered", room: s.room, ...(s.batch ? { batch: batchBytes } : {}), got: s.base });
+		return true;
+	}
+	/** The change itself. What has not arrived on the old line goes again on this one, in both directions. */
+	take(socket, s, value) {
+		const { got } = parse(take, value);
+		const previous = this.currentHost();
+		const prior = previous?.deserializeAttachment();
+		if (!prior || lease(prior) !== s.route) reject("HOST_OFFLINE");
+		if (!this.backlog.again(prior.line, got)) {
+			// Nobody knows any more what was lost: everybody comes back for a fresh state.
+			this.webSocketClose(previous);
+			reject("HOST_OFFLINE");
+		}
+		previous.serializeAttachment({ ...prior, retired: true });
+		const { base, ...now } = s;
+		Object.assign(now, {
+			retired: false,
+			skip: (prior.heard ?? 0) - base,
+			heard: 0,
 			game: prior.game,
 			checkedAt: prior.checkedAt,
 			validUntil: prior.validUntil,
-			connectedAt: Date.now(),
-			line: { ...reg.line, sent: 0, frames: 0 },
 		});
-		this.authenticated(socket, s);
-		send(socket, { v: 1, type: "registered", room: s.room, ...(s.batch ? { batch: batchBytes } : {}) });
-		for (const text of this.backlog.flush(s.line)) socket.send(text);
-		socket.serializeAttachment(s);
-		return true;
+		const texts = this.backlog.flush(now.line);
+		socket.serializeAttachment(now);
+		send(socket, { v: 1, type: "taken" });
+		for (const text of texts) socket.send(text);
 	}
 	webSocketClose(socket) {
 		const s = socket.deserializeAttachment(),

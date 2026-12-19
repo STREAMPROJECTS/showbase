@@ -123,7 +123,7 @@ for (const mode of ["https", "supabase"])
 			player = await browser.newPage();
 		const events = [];
 		player.on("websocket", (ws) =>
-			ws.on("framesent", (f) => events.push(JSON.parse(f.payload).type)),
+			ws.on("framesent", (f) => { if (f.payload !== "showbase:keepalive") events.push(JSON.parse(f.payload).type); }),
 		);
 		const http = player.waitForResponse((res) =>
 			res.url().endsWith("/api/rendezvous/answer"),

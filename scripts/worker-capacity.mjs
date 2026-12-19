@@ -165,17 +165,26 @@ try {
 	// A Host whose provider freezes lines takes a little through each and changes them; the guests stay where they are.
 	const line = { id: randomUUID(), bytes: 8000 }, device = randomBytes(32).toString("hex");
 	const heardThere = [], perLine = [];
-	let current;
+	let current, got = 0, given = 0;
+	const tell = (frame) => { given++; current.send(JSON.stringify(frame)); };
 	async function dial() {
 		const next = await connect("host");
 		const seen = { frames: 0, bytes: 0 };
 		perLine.push(seen);
 		next.send({ v: 1, type: "register", transport: "prefer-direct", room, device, line });
-		await next.next((m) => m.type === "registered");
+		const registered = await next.next((m) => m.type === "registered");
 		const old = current;
 		current = next.ws;
+		if (old) {
+			assert.equal(registered.got, given);
+			next.send({ v: 1, type: "take", got });
+			await next.next((m) => m.type === "taken");
+		}
+		got = given = 0;
 		const take = (text) => {
+			if (current !== next.ws) return;
 			const m = JSON.parse(text);
+			got++;
 			seen.frames++;
 			seen.bytes += text.length;
 			// The program changes lines twice a second at most.
@@ -202,7 +211,7 @@ try {
 	}
 	await all("ping", 300);
 	for (const peer of there) assert.deepEqual(heardThere.filter((m) => m.type === "ping" && m.peer === peer).map((m) => Number(m.id.slice(0, 8))), [0, 1, 2, 3, 4], "In order, nothing lost or doubled");
-	current.send(JSON.stringify({ v: 1, type: "batch", items: there.map((peer) => ({ v: 1, type: "deliver", peer, body: { v: 1, type: "app", n: "after" } })) }));
+	tell({ v: 1, type: "batch", items: there.map((peer) => ({ v: 1, type: "deliver", peer, body: { v: 1, type: "app", n: "after" } })) });
 	await Promise.all(few.map(async (guest) => assert.equal((await guest.next()).n, "after")));
 	assert.ok(few.every((guest) => guest.ws.readyState === WebSocket.OPEN));
 	assert.ok(perLine.every((one) => one.frames <= 10 && one.bytes <= 9000), JSON.stringify(perLine));
@@ -210,9 +219,12 @@ try {
 	const stranger = await connect("host");
 	stranger.send({ v: 1, type: "register", transport: "prefer-direct", room, device, line: { id: randomUUID(), bytes: 8000 } });
 	assert.equal((await stranger.next()).code, "HOST_BUSY");
+	// Nor can strangers who only know the code of the lobby keep its Host from changing the line.
+	for (let n = 0; n < 12; n++) await connect("host");
 	few[0].ws.close(1000);
 	await all("detach", 1);
 	console.log(JSON.stringify({ lines: perLine.length, framesPerLine: Math.max(...perLine.map((one) => one.frames)), bytesPerLine: Math.max(...perLine.map((one) => one.bytes)), questionsToDatabase: questions - before }));
+	assert.ok(questions - before < 8, "A change of line must not ask the database");
 
 	// Players whose provider freezes lines: every page changes its own, nothing is lost, doubled or out of order.
 	const loads = [];
@@ -243,7 +255,7 @@ try {
 	const big = "Барабан ".repeat(1200), steps = 30;
 	for (let n = 0; n < steps; n++) {
 		const items = thin.map(({ peer }) => ({ v: 1, type: "deliver", peer, body: { v: 1, type: "app", n, text: n % 10 ? "я".repeat(300) : big } }));
-		for (let at = 0; at < items.length; at += 4) current.send(JSON.stringify({ v: 1, type: "batch", items: items.slice(at, at + 4) }));
+		for (let at = 0; at < items.length; at += 4) tell({ v: 1, type: "batch", items: items.slice(at, at + 4) });
 		for (const page of pages) page.link.send(JSON.stringify({ v: 1, type: "ping", id: `${String(n).padStart(8, "0")}-0000-4000-8000-00000000000f` }));
 		await sleep(250);
 	}

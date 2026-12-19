@@ -286,17 +286,25 @@ function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
  */
 const shortBytes = 8000;
 const shortFrames = 14;
+/** When a line that is not needed any more is asked whether the provider still freezes them, and how rarely. */
+let nextTest = 0;
+let testPause = 600000;
+let healthyAt = 0;
 function connect() {
 	const routed = new URL(relayOrigin).hostname.endsWith(".workers.dev");
 	const line = randomUUID();
 	/** The line in use, and the one that is about to replace it. */
 	let ws: WebSocket;
 	let next: WebSocket | undefined;
+	/** The one before, until the server says that it has changed over. */
+	let old: WebSocket | undefined;
 	const shorts = new WeakSet<WebSocket>();
 	let used = { frames: 0, read: 0, written: 0 };
+	/** Messages of the server read on the line in use, and what a short line was given since it opened. */
+	let got = 0;
+	let given: string[] = [];
 	let renewal: NodeJS.Timeout | undefined;
 	let replacedAt = 0;
-	let testedAt = 0;
 	let over = false;
 	let lastContact = Date.now(),
 		registered = false,
@@ -323,7 +331,7 @@ function connect() {
 		if (worn()) renew();
 	}
 	function renew() {
-		if (next || renewal || over || !registered) return;
+		if (next || old || renewal || over || !registered) return;
 		// Twice a second at most: every line is a request to the free server.
 		renewal = setTimeout(() => {
 			renewal = undefined;
@@ -335,37 +343,60 @@ function connect() {
 			}, 8000);
 		}, Math.max(0, replacedAt + 500 - Date.now()));
 	}
-	function replace(line: WebSocket) {
-		const old = ws;
+	/**
+	 * The next line takes over. Nothing more is read on the old one: the server repeats what has not been read there,
+	 * and this program repeats what the server has not (`arrived` is the number it has).
+	 */
+	function replace(line: WebSocket, arrived: number) {
+		const before = ws;
+		const rest = given.slice(arrived);
+		old = before;
 		ws = line;
 		next = undefined;
 		used = { frames: 0, read: 0, written: 0 };
 		lastContact = replacedAt = Date.now();
-		// What the server has written there before the change is still on its way.
+		ws.send(JSON.stringify({ v: 1, type: "take", got }));
+		got = 0;
+		given = [];
+		for (const frame of rest) put(frame);
 		setTimeout(() => {
-			if (shorts.has(old) && shorts.has(ws) && Date.now() - testedAt > 600000) return test(old);
-			old.close(1000);
-			setTimeout(() => old.terminate(), 1000);
-		}, 1000);
+			if (old === before) line.terminate();
+		}, 8000);
 	}
-	/** The organizer may have changed the network: a line that is not needed any more shows whether it still freezes. */
-	function test(old: WebSocket) {
-		testedAt = Date.now();
+	/** The server has changed over. */
+	function taken() {
+		const before = old;
+		old = undefined;
+		if (!before) return;
+		if (shorts.has(before) && shorts.has(ws) && Date.now() >= nextTest) test(before);
+		else {
+			before.close(1000);
+			setTimeout(() => before.terminate(), 1000);
+		}
+		if (worn()) renew();
+	}
+	/**
+	 * The organizer may have changed the network: a line that is not needed any more shows whether it still freezes.
+	 * Its 40 KB are far more than such a provider lets through, whether it counts bytes or packets.
+	 */
+	function test(line: WebSocket) {
+		nextTest = Date.now() + testPause;
 		let asked = 0,
 			answers = 0;
-		old.on("pong", () => {
+		line.on("pong", () => {
 			answers++;
 		});
 		const timer = setInterval(() => {
-			if (answers < 300 && asked - answers < 12 && old.readyState === WebSocket.OPEN && !over) {
-				old.ping();
+			if (answers < 300 && asked - answers < 12 && line.readyState === WebSocket.OPEN && !over) {
+				line.ping("showbase".repeat(15));
 				asked++;
 				return;
 			}
 			clearInterval(timer);
-			old.terminate();
+			line.terminate();
 			if (answers < 300) return;
 			freeze.healthy();
+			healthyAt = Date.now();
 			console.log(JSON.stringify({ event: "uplink_healthy" }));
 			renew();
 		}, 1000);
@@ -376,14 +407,24 @@ function connect() {
 			ws.terminate();
 			return;
 		}
-		ws.send(JSON.stringify(frame));
+		put(JSON.stringify(frame));
+	}
+	function put(frame: string) {
+		ws.send(frame);
+		if (!shorts.has(ws)) return freeze.sent(frame.length);
+		given.push(frame);
+		spend(0, Buffer.byteLength(frame));
 	}
 	const uplink = new Uplink({
 		write(frame) {
-			if (ws.readyState !== WebSocket.OPEN) return;
-			ws.send(frame);
-			if (shorts.has(ws)) spend(0, frame.length);
-			else freeze.sent(frame.length);
+			if (ws.readyState === WebSocket.OPEN) put(frame);
+		},
+		// A frame with a big part of a picture or of the whole table begins a line of its own.
+		takes(bytes) {
+			if (!shorts.has(ws) || used.written < 500 || used.written + bytes <= shortBytes) return true;
+			used.written = shortBytes;
+			renew();
+			return false;
 		},
 		// A worn line takes nothing more: the frames wait for the next one.
 		buffered: () => (worn() ? Number.POSITIVE_INFINITY : ws.bufferedAmount),
@@ -394,7 +435,7 @@ function connect() {
 		const socket = new WebSocket(
 			`${relayOrigin}/host${routed ? "?room=" + room.code : ""}`,
 			{
-				maxPayload: 16384,
+				maxPayload: 65536,
 				handshakeTimeout: 5000,
 				perMessageDeflate: false,
 				followRedirects: false,
@@ -438,8 +479,9 @@ function connect() {
 	}
 	function read(socket: WebSocket, frame: string) {
 		try {
+			if (socket !== ws && socket !== next) return;
 			if (socket === ws) {
-				if (shorts.has(ws)) spend(frame.length, 0);
+				if (shorts.has(ws)) spend(Buffer.byteLength(frame), 0);
 				else freeze.heard(frame.length, frame === "showbase:alive");
 			}
 			if (frame === "showbase:alive" && routed && registered) {
@@ -466,7 +508,21 @@ function connect() {
 			if (msg.type === "registered") {
 				if (msg.room !== room.code) reject("ROOM_NOT_FOUND");
 				uplink.batch = Math.min(msg.batch ?? 0, shorts.has(socket) ? shortBytes : Number.POSITIVE_INFINITY);
-				if (socket === next) return replace(socket);
+				if (socket === next) {
+					if (msg.got !== undefined) return replace(socket, msg.got);
+					// The server has lost the room and begins a new one: everybody it knew has been sent away.
+					closeRemote(false);
+					uplink.stop();
+					old = ws;
+					ws = socket;
+					next = undefined;
+					used = { frames: 0, read: 0, written: 0 };
+					got = 0;
+					given = [];
+					replacedAt = Date.now();
+					send({ v: 1, type: "visibility", listing: listing() });
+					return taken();
+				}
 				registered = true;
 				freeze.opened();
 				syncListing = () => {
@@ -483,9 +539,10 @@ function connect() {
 				return;
 			}
 			// A guest who was faster than our own registration comes again by itself: closing here would send everybody away.
-			if (!registered) return;
+			if (!registered || socket !== ws) return;
+			if (msg.type === "taken") return taken();
+			got++;
 			if (msg.type === "more") {
-				if (socket !== ws) return;
 				used.frames = shortFrames;
 				renew();
 			} else for (const one of msg.type === "batch" ? msg.items : [msg]) take(one);
@@ -493,7 +550,7 @@ function connect() {
 			socket.close(1008, "INVALID_PAYLOAD");
 		}
 	}
-	function take(msg: Exclude<Inbound, { type: "registered" | "more" | "batch" }>) {
+	function take(msg: Exclude<Inbound, { type: "registered" | "taken" | "more" | "batch" }>) {
 		const key = `relay/${msg.peer}`;
 		const client = {
 			deliver: (body: unknown) =>
@@ -547,11 +604,17 @@ function connect() {
 		over = true;
 		clearTimeout(renewal);
 		next?.terminate();
+		old?.terminate();
 		syncListing = undefined;
 		if (registered) {
 			const before = freeze.frozen;
-			freeze.lost(silent);
-			if (freeze.frozen && !before) console.log(JSON.stringify({ event: "uplink_frozen" }));
+			freeze.lost(silent, Date.now(), shorts.has(ws));
+			if (freeze.frozen && !before) {
+				// The test has been wrong about this network: it is repeated ever more rarely.
+				if (Date.now() - healthyAt < 1800000) testPause = Math.min(testPause * 6, 21600000);
+				nextTest = healthyAt ? Date.now() + testPause : 0;
+				console.log(JSON.stringify({ event: "uplink_frozen" }));
+			}
 		}
 		uplink.stop();
 		clearInterval(watch);

@@ -150,7 +150,7 @@ try {
 	);
 	const frames = [];
 	player.on("websocket", (ws) =>
-		ws.on("framesent", (f) => frames.push(JSON.parse(f.payload).type)),
+		ws.on("framesent", (f) => { if (f.payload !== "showbase:keepalive") frames.push(JSON.parse(f.payload).type); }),
 	);
 	for (const [page, role] of [
 		[owner, "local_owner"],

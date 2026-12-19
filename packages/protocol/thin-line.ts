@@ -81,7 +81,7 @@ export class ThinLine implements Line {
 	}
 	private write(text: string) {
 		this.now.send(text);
-		this.said++;
+		if (text !== "showbase:keepalive") this.said++;
 		this.spend(0, size(text));
 	}
 	private turn() {

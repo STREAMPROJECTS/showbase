@@ -11,12 +11,14 @@ export class FreezeWatch {
 	private fullAt = 0;
 	private proven = false;
 	private lostAt = 0;
+	/** Short lines are in use already: how such a line ends says nothing about the provider. */
+	private settled = false;
 	/** One such line is enough: short lines do no harm in an ordinary network, they only cost more requests. */
 	get frozen() {
 		return this.lines > 0;
 	}
 	opened(now = Date.now()) {
-		if (now - this.lostAt > 8000) this.lines = 0;
+		if (!this.settled && now - this.lostAt > 8000) this.lines = 0;
 		this.frames = this.bytes = this.out = this.fullAt = 0;
 		this.proven = false;
 	}
@@ -35,8 +37,11 @@ export class FreezeWatch {
 	/** A line of this program has carried more than such a provider lets through. */
 	healthy() {
 		this.lines = 0;
+		this.settled = false;
 	}
-	lost(silently: boolean, now = Date.now()) {
+	lost(silently: boolean, now = Date.now(), short = false) {
+		this.settled = short;
+		if (short) return;
 		this.lostAt = now;
 		if (!silently) this.lines = 0;
 		else if (!this.proven) this.lines++;

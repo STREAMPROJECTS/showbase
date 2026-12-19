@@ -72,6 +72,7 @@ async function session(t, policy) {
 		p.on("websocket", (ws) => {
 			for (const ev of ["framesent", "framereceived"])
 				ws.on(ev, (f) => {
+					if (String(f.payload).startsWith("showbase:")) return;
 					const frame = JSON.parse(f.payload);
 					types.push(frame.type);
 					frames.push({ type: frame.type, id: frame.id, direction: ev });

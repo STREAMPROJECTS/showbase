@@ -243,7 +243,7 @@ function mediaMetrics() {
 			});
 		}
 		try {
-			if (JSON.parse(frame)?.payload?.op === "media") {
+			if (frame !== "showbase:keepalive" && JSON.parse(frame)?.payload?.op === "media") {
 				begin ??= Date.now();
 				info.requests++;
 				info.ms = Date.now() - begin;
