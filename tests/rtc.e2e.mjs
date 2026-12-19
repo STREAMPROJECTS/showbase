@@ -309,7 +309,11 @@ test("negotiation failure falls back only in prefer-direct", {
 	await p.waitForFunction(
 		() => document.querySelector("#status").textContent === "На связи",
 	);
-	assert.ok(types.includes("rtc-offer") && types.includes("snapshot"));
+	// The player is in through the server at once; the offer of a direct channel may come a moment later.
+	assert.ok(types.includes("snapshot"));
+	for (const end = Date.now() + 8000; !types.includes("rtc-offer"); await new Promise((r) => setTimeout(r, 25)))
+		assert.ok(Date.now() < end, "The Host must still look for a direct channel");
+	assert.equal(await p.locator("#status").textContent(), "На связи");
 });
 test("a direct game goes on while the site is away; a revoked device still loses everybody", { timeout: 40000 }, async (t) => {
 	const { page, h, relay, s, dev } = await session(t, "direct-only");
