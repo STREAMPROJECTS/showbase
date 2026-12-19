@@ -199,6 +199,8 @@ export class PilotRoom {
 		});
 		const prior = previous?.deserializeAttachment();
 		if (!prior || prior.generation !== lease(host)) reject("HOST_OFFLINE");
+		// What has waited for this line is gone with the memory of a sleeping server: the page comes in anew.
+		if (prior.line.asked && !this.thin.has(prior.peer)) reject("HOST_OFFLINE");
 		this.authenticated(socket, s);
 		previous.serializeAttachment({ ...prior, retired: true });
 		try {
@@ -516,7 +518,8 @@ export class PilotRoom {
 		const { base, ...now } = s;
 		Object.assign(now, {
 			retired: false,
-			skip: (prior.heard ?? 0) - base,
+			// What the old line was to skip and has not seen yet comes here as well.
+			skip: (prior.heard ?? 0) - base + (prior.skip ?? 0),
 			heard: 0,
 			game: prior.game,
 			checkedAt: prior.checkedAt,

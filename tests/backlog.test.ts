@@ -97,8 +97,17 @@ test("a server that has slept says so when something was lost with its memory", 
 	before.pass(line, frame("ping", "b"));
 	expect(new Backlog().again({ ...line }, 2)).toBe(true);
 	expect(new Backlog().again({ ...line }, 1)).toBe(false);
+	// A burst after the sleep: everything from before has been read, and what came later is remembered.
+	const awake = new Backlog();
+	const burst = { ...line };
+	for (let n = 0; n < 9; n++) awake.pass(burst, frame("ping", String(n), 300));
+	expect(burst.asked).toBe(burst.out);
+	const read = (burst.out as number) - 2;
+	expect(awake.again(burst, read)).toBe(true);
+	expect(items(awake.flush({ bytes: 8000, sent: 0, frames: 0 }))).toEqual(Array.from({ length: 9 }, (_, n) => `ping ${n}`).slice(read - 2));
+	// It slept while something waited for the next line.
 	for (let n = 0; n < 9; n++) before.pass(line, frame("ping", "c", 900));
-	expect(line.asked).toBe(true);
+	expect(line.asked).toBeGreaterThan(0);
 	expect(new Backlog().again({ ...line }, line.out as number)).toBe(false);
 });
 test("nobody can send the Host a message that is too big for it", () => {

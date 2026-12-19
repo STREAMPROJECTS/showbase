@@ -334,7 +334,8 @@ function connect(ws: WebSocket, isHost: boolean) {
 					route.backlog.again(route.short, got);
 					route.socket = ws;
 					route.short = short;
-					route.skip = route.heard - base;
+					// What the old line was to skip and has not seen yet comes here as well.
+					route.skip += route.heard - base;
 					route.heard = 0;
 					host = route;
 					follows = undefined;

@@ -371,7 +371,7 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 			}
 			await sleep(25000);
 			assert.deepEqual(await player().then((g) => ({ path: g.path, drops: g.drops })), { path: "relay", drops });
-			assert.equal(frozen, 1, "Only the first line was frozen");
+			assert.ok(frozen <= 2, `${frozen} lines were frozen: the first one and the old one that is put to the test`);
 			assert.ok(lines > from, "The lines change");
 			t.diagnostic(`${lines - from} lines in half a minute`);
 

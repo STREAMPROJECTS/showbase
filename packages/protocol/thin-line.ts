@@ -4,6 +4,8 @@
 const perLine = { bytes: 8000, frames: 14 };
 /** The old line says its last word at once; a frozen one never does, and then something may be lost. */
 const patience = 5000;
+/** How many answers of an old line, five a second, show that nothing freezes it: about 27 KB on the wire. */
+const proof = 700;
 const measure = new TextEncoder();
 const size = (text: string) => measure.encode(text).length;
 type Listener<T> = ((event: T) => void) | null;
@@ -17,6 +19,8 @@ export interface Line {
 	onopen: Listener<unknown>;
 	onmessage: Listener<{ data: string }>;
 	onclose: Listener<{ code: number; reason: string }>;
+	/** An old short line has carried far more than such a provider lets through: an ordinary one will do. */
+	onhealthy?: (() => void) | null;
 	send(text: string): void;
 	close(code?: number): void;
 }
@@ -27,11 +31,13 @@ export class ThinLine implements Line {
 	onopen: Listener<unknown> = null;
 	onmessage: Listener<{ data: string }> = null;
 	onclose: Listener<{ code: number; reason: string }> = null;
+	onhealthy: (() => void) | null = null;
 	private state = 0;
 	/** The line in use, the one that is about to replace it, and the one whose last word has not come yet. */
 	private now: WebSocket;
 	private next: WebSocket | undefined;
 	private old: WebSocket | undefined;
+	private trial: WebSocket | undefined;
 	private used = { frames: 0, read: 0, written: 0 };
 	private said = 0;
 	private waiting: string[] = [];
@@ -117,13 +123,31 @@ export class ThinLine implements Line {
 			if (socket !== this.old) return;
 			clearTimeout(this.timer);
 			this.old = undefined;
-			socket.close(1000);
+			if (this.trial || !this.onhealthy) socket.close(1000);
+			else this.test(socket);
 			for (const one of this.held.splice(0)) this.give(one);
 			if (this.worn()) this.turn();
 			return;
 		}
 		if (this.old && socket === this.now) this.held.push(text);
 		else this.give(text);
+	}
+	/** A short outage looks like a provider that freezes lines. The server answers this word at no cost. */
+	private test(socket: WebSocket) {
+		this.trial = socket;
+		let asked = 0;
+		let answers = 0;
+		socket.onmessage = () => { answers++; };
+		const timer = setInterval(() => {
+			if (this.state !== 3 && socket.readyState === 1 && answers < proof && asked - answers < 25) {
+				socket.send("showbase:keepalive");
+				asked++;
+				return;
+			}
+			clearInterval(timer);
+			socket.close(1000);
+			if (answers >= proof && this.state !== 3) this.onhealthy?.();
+		}, 200);
 	}
 	private give(text: string) {
 		const frame = JSON.parse(text) as { type?: unknown; items?: unknown[]; text?: unknown; last?: unknown };
@@ -140,7 +164,7 @@ export class ThinLine implements Line {
 		if (this.state === 3) return;
 		this.state = 3;
 		clearTimeout(this.timer);
-		for (const socket of [this.now, this.next, this.old]) socket?.close();
+		for (const socket of [this.now, this.next, this.old, this.trial]) socket?.close();
 		setTimeout(() => this.onclose?.({ code, reason }));
 	}
 }

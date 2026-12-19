@@ -77,6 +77,8 @@ function remember(short: boolean) {
 }
 let Thin: typeof ThinLine | undefined;
 let thinWaited = false;
+/** This tab has gone back to ordinary lines once. If that was a mistake, it does not try again. */
+let cured = false;
 const thinFile = "/thin-line.js";
 const thinLoaded = document.querySelector('meta[name="showbase-local"]')
 	? Promise.resolve()
@@ -265,6 +267,12 @@ function connect() {
 	const thin = frozen && Thin !== undefined;
 	const ws = (thin && Thin ? new Thin(target) : new WebSocket(target)) as Line;
 	socket = ws;
+	let healthy = false;
+	if (thin && !cured)
+		ws.onhealthy = () => {
+			cured = healthy = true;
+			remember(false);
+		};
 	let first = true,
 		finished = false,
 		releaseOffered = false;
@@ -292,6 +300,7 @@ function connect() {
 		ticked = performance.now();
 		if (!channel.released && ws.readyState !== WebSocket.OPEN) return;
 		if (online && probe && performance.now() - probe.at > 10000) return dead();
+		if (healthy && online && !saved.pending) return disconnect();
 		// The server answers this word by itself: a page that only watches costs it nothing.
 		if (served()) {
 			if (unanswered && performance.now() - unanswered > 10000) return dead();

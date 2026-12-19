@@ -64,3 +64,31 @@ test("a guest who never catches up is let go alone, and nothing waits after the 
 	await sleep(40);
 	expect(frames()).toHaveLength(1);
 });
+test("a short line never carries more than its share, whatever comes after the first frame", async () => {
+	const lines: string[][] = [[]];
+	let full = false;
+	const carried = () => (lines.at(-1) as string[]).reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+	const uplink = new Uplink({
+		write: (frame) => void lines.at(-1)?.push(frame),
+		buffered: () => (full ? Number.POSITIVE_INFINITY : 0),
+		room: (bytes) => {
+			if (carried() < 500) return 8000;
+			if (carried() + bytes <= 8000) return 8000 - carried();
+			full = true;
+			return 0;
+		},
+		overflow: () => {},
+	});
+	uplink.batch = 8000;
+	uplink.push("picture", { data: "x".repeat(6500) });
+	await sleep(20);
+	for (let i = 0; i < 60; i++) uplink.push(`p${i}`, { to: i, text: "ё".repeat(100) });
+	for (let n = 0; n < 6; n++) {
+		await sleep(40);
+		expect(carried()).toBeLessThanOrEqual(8100);
+		if (full) lines.push([]);
+		full = false;
+	}
+	const frames = lines.flat().flatMap((text) => { const m = JSON.parse(text); return m.type === "batch" ? m.items : [m]; });
+	expect(frames.slice(1).map((m) => m.to)).toEqual(Array.from({ length: 60 }, (_, i) => i));
+});

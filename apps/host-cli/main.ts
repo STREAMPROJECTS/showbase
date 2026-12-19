@@ -332,7 +332,7 @@ function connect() {
 	}
 	function renew() {
 		if (next || old || renewal || over || !registered) return;
-		// Twice a second at most: every line is a request to the free server.
+		// Every line is a request to the free server, and opening one takes about as long as this pause.
 		renewal = setTimeout(() => {
 			renewal = undefined;
 			if (over || !registered) return;
@@ -341,7 +341,7 @@ function connect() {
 			setTimeout(() => {
 				if (next === line) line.terminate();
 			}, 8000);
-		}, Math.max(0, replacedAt + 500 - Date.now()));
+		}, Math.max(0, replacedAt + 250 - Date.now()));
 	}
 	/**
 	 * The next line takes over. Nothing more is read on the old one: the server repeats what has not been read there,
@@ -420,11 +420,13 @@ function connect() {
 			if (ws.readyState === WebSocket.OPEN) put(frame);
 		},
 		// A frame with a big part of a picture or of the whole table begins a line of its own.
-		takes(bytes) {
-			if (!shorts.has(ws) || used.written < 500 || used.written + bytes <= shortBytes) return true;
+		room(bytes) {
+			if (!shorts.has(ws)) return Number.POSITIVE_INFINITY;
+			if (used.written < 500) return shortBytes;
+			if (used.written + bytes <= shortBytes) return shortBytes - used.written;
 			used.written = shortBytes;
 			renew();
-			return false;
+			return 0;
 		},
 		// A worn line takes nothing more: the frames wait for the next one.
 		buffered: () => (worn() ? Number.POSITIVE_INFINITY : ws.bufferedAmount),
@@ -610,8 +612,8 @@ function connect() {
 			const before = freeze.frozen;
 			freeze.lost(silent, Date.now(), shorts.has(ws));
 			if (freeze.frozen && !before) {
-				// The test has been wrong about this network: it is repeated ever more rarely.
-				if (Date.now() - healthyAt < 1800000) testPause = Math.min(testPause * 6, 21600000);
+				// The test has been wrong about this network, or the network was away twice: it is repeated more rarely.
+				if (Date.now() - healthyAt < 1800000) testPause = Math.min(testPause * 2, 3600000);
 				nextTest = healthyAt ? Date.now() + testPause : 0;
 				console.log(JSON.stringify({ event: "uplink_frozen" }));
 			}

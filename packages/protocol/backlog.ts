@@ -8,7 +8,8 @@ export interface ShortLine {
 	bytes?: number | undefined;
 	sent: number;
 	frames: number;
-	asked?: boolean | undefined;
+	/** The number of the message that asks for the next line: something waits. */
+	asked?: number | undefined;
 	/** Messages written to this line, every one of them. */
 	out?: number | undefined;
 }
@@ -76,9 +77,12 @@ export class Backlog {
 		this.items.push({ peer, type, text, size });
 		this.bytes += size;
 		if (line.asked) return [];
-		line.asked = true;
+		return [this.ask(line)];
+	}
+	private ask(line: ShortLine) {
 		this.keep(line, []);
-		return [more];
+		line.asked = line.out ?? 1;
+		return more;
 	}
 	private keep(line: ShortLine, items: Waiting[]) {
 		if (!line.bytes || this.pieces) return;
@@ -87,14 +91,13 @@ export class Backlog {
 	}
 	/**
 	 * The Host has read `got` messages of its old line and reads no more there: the others go again.
-	 * False: they are gone, because the memory of a sleeping server does not last.
+	 * A server that has slept remembers only what came after. False: something from before has not arrived.
 	 */
 	again(line: ShortLine, got: number): boolean {
-		const out = line.out ?? 0;
-		const whole = this.kept.length === out;
-		const lost = whole ? this.kept.slice(got).flat() : [];
+		const slept = Math.max(0, (line.out ?? 0) - this.kept.length);
+		const lost = this.kept.slice(Math.max(0, got - slept)).flat();
 		this.kept = [];
-		if (!whole) return got >= out && !line.asked;
+		if (got < slept || (line.asked && line.asked <= slept)) return false;
 		this.items.unshift(...lost);
 		this.bytes += lost.reduce((sum, item) => sum + item.size, 0);
 		return true;
@@ -118,9 +121,7 @@ export class Backlog {
 			messages.push(`{"v":1,"type":"batch","items":[${items.map((item) => item.text).join(",")}]}`);
 		}
 		if (this.items.length) {
-			line.asked = true;
-			this.keep(line, []);
-			messages.push(more);
+			messages.push(this.ask(line));
 		}
 		return messages;
 	}

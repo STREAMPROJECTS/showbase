@@ -143,6 +143,8 @@ function remember(short: boolean) {
 }
 let Thin: typeof ThinLine | undefined;
 let thinWaited = false;
+/** This tab has gone back to ordinary lines once. If that was a mistake, it does not try again. */
+let cured = false;
 const thinFile = "/thin-line.js";
 const thinLoaded = isLocal
 	? Promise.resolve()
@@ -583,6 +585,12 @@ function connect() {
 	const thin = frozen && Thin !== undefined;
 	const socket = (thin && Thin ? new Thin(target) : new WebSocket(target)) as Line;
 	ws = socket;
+	let healthy = false;
+	if (thin && !cured)
+		socket.onhealthy = () => {
+			cured = healthy = true;
+			remember(false);
+		};
 	let finished = false;
 	let releaseOffered = false;
 	const move: { to: "direct" | "turn"; after: string; held: string[] } = { to: "direct", after: "", held: [] };
@@ -658,6 +666,7 @@ function connect() {
 		const dead = performance.now() - ticked > 9000 ? disconnect : silent;
 		ticked = performance.now();
 		if (online && probe && performance.now() - probe.at > 12000) return dead();
+		if (healthy && online && !queue.length && !mediaQueue.length && !pending.size && !mediaWaiters.size) return disconnect();
 		// The server answers this word by itself: a page that only watches costs it nothing.
 		if (served() && socket.readyState === WebSocket.OPEN) {
 			if (unanswered && performance.now() - unanswered > 12000) return dead();
@@ -825,7 +834,7 @@ function chunk(id: string, offset: number) {
 		const timer = setTimeout(() => {
 			mediaWaiters.delete(k);
 			reject(Error("timeout"));
-		}, 20000);
+		}, 60000);
 		mediaWaiters.set(k, {
 			resolve: (m) => {
 				clearTimeout(timer);

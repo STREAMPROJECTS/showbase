@@ -78,7 +78,7 @@ function empty() {
 	vi.stubGlobal("WebSocketRequestResponsePair", class {});
 	const answers: ((r: Response) => void)[] = [];
 	vi.stubGlobal("fetch", () => new Promise<Response>((done) => answers.push(done)));
-	const it = new PilotRoom(
+	const wake = () => new PilotRoom(
 		{
 			setWebSocketAutoResponse() {},
 			getWebSockets: (tag?: string) => sockets.filter((s) => s.readyState === 1 && (!tag || s.tag === tag || s.peer === tag)),
@@ -88,6 +88,9 @@ function empty() {
 		},
 		{ SUPABASE_URL: "https://database.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture", GATEWAY_SECRET: "fixture" },
 	);
+	const it = wake();
+	/** A quiet room is put to sleep: its sockets stay, its memory does not. */
+	const sleep = () => Object.assign(it, wake());
 	const enter = (tag: "host" | "peer", peer: string) => {
 		const socket = line(tag, peer);
 		sockets.push(socket);
@@ -121,7 +124,7 @@ function empty() {
 			return next;
 		};
 	};
-	return { it, host, register, guest, yes, answers, say, short };
+	return { it, host, register, guest, yes, answers, say, short, sleep };
 }
 const pinged = (socket: { got: Record<string, unknown>[] }) =>
 	socket.got.flatMap((m) => (m.type === "batch" ? (m.items as Record<string, unknown>[]) : [m])).filter((m) => m.type === "ping").map((m) => Number(String(m.id).slice(0, 8)));
@@ -244,4 +247,35 @@ test("a message that is too big for the Host ends the line of the guest who sent
 	expect(player.got.at(-1)).toEqual({ v: 1, type: "reject", code: "INVALID_PAYLOAD" });
 	expect(host.closed).toBe(0);
 	expect(JSON.stringify(host.got.at(-1)).length).toBeLessThanOrEqual(16384);
+});
+test("a room that has slept goes on over the next line of its Host", async () => {
+	for (const burst of [1, 12]) {
+		const { host, guest, say, short, sleep } = empty();
+		const dial = await short();
+		const player = await guest("00000000-0000-4000-8000-0000000000aa");
+		await say(player, ping(0));
+		sleep();
+		const next = await dial("next");
+		// The Host has read the guest and one ping; the others are on their way while it answers on the new line.
+		for (let n = 1; n <= burst; n++) await say(player, ping(n));
+		await say(next, { v: 1, type: "take", got: 2 });
+		expect(player.closed).toBe(0);
+		expect(pinged(host)[0]).toBe(0);
+		expect(pinged(next)).toEqual(Array.from({ length: burst }, (_, n) => n + 1));
+	}
+});
+test("two changes in a row: what was read twice ago is not read again", async () => {
+	const { host, guest, say, short } = empty();
+	const dial = await short();
+	const player = await guest("00000000-0000-4000-8000-0000000000aa");
+	const first = await dial("first");
+	// This one arrives between the two steps, so the Host is going to repeat it.
+	await say(host, deliver(player.peer, 1));
+	await say(first, { v: 1, type: "take", got: 1 });
+	// The repetition is late, and the next line is here already.
+	const second = await dial("second");
+	expect(second.got[0]).toMatchObject({ type: "registered", got: 0 });
+	await say(second, { v: 1, type: "take", got: 0 });
+	for (const n of [1, 2]) await say(second, deliver(player.peer, n));
+	expect(player.got.filter((m) => m.type === "pong").map((m) => Number(String(m.id).slice(0, 8)))).toEqual([1, 2]);
 });

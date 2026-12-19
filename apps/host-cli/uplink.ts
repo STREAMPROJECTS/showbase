@@ -13,8 +13,8 @@ export interface Line {
 	write(frame: string): void;
 	/** Bytes given to the socket and not sent yet. */
 	buffered(): number;
-	/** May a message of this size go now? A short line that has no room for it is changed first. */
-	takes?(bytes: number): boolean;
+	/** How big a message that begins with so many bytes may be. 0: a short line has no room and is changed first. */
+	room?(bytes: number): number;
 	/** The guest's own connection is too slow to ever catch up: they come back for a fresh state. */
 	overflow(peer: string): void;
 }
@@ -59,12 +59,14 @@ export class Uplink {
 			const items: string[] = [];
 			let size = header;
 			const [first] = this.queues.values();
-			if (this.line.takes && !this.line.takes(Buffer.byteLength(first?.items[0] as string))) break;
+			const room = this.line.room?.(Buffer.byteLength(first?.items[0] as string)) ?? Number.POSITIVE_INFINITY;
+			if (!room) break;
+			const most = Math.min(this.batch, room);
 			// One frame of every guest in turn; a guest who was served goes to the end of the line.
 			for (const [peer, queue] of [...this.queues]) {
 				const next = queue.items[0] as string;
 				const bytes = Buffer.byteLength(next);
-				if (items.length && (!this.batch || size + bytes + 1 > this.batch)) break;
+				if (items.length && size + bytes + 1 > most) break;
 				queue.items.shift();
 				queue.bytes -= bytes;
 				size += bytes + 1;

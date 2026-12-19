@@ -57,6 +57,8 @@
 	}
 	let Thin;
 	let thinWaited = false;
+	// This tab has gone back to ordinary lines once. If that was a mistake, it does not try again.
+	let cured = false;
 	const thinLoaded = local ? Promise.resolve() : import("/thin-line.js").then((m) => { Thin = m.ThinLine; }, () => {});
 	// When this page began to look for the lobby.
 	const opened = performance.now();
@@ -467,6 +469,12 @@
 		const thin = frozen && Boolean(Thin);
 		const socket = thin ? new Thin(target) : new WebSocket(target);
 		ws = socket;
+		let healthy = false;
+		if (thin && !cured)
+			socket.onhealthy = () => {
+				cured = healthy = true;
+				remember(false);
+			};
 		let finished = false;
 		let releaseOffered = false;
 		const move = { to: "direct", after: "", held: [] };
@@ -543,6 +551,7 @@
 			const dead = performance.now() - ticked > 9000 ? disconnect : silent;
 			ticked = performance.now();
 			if (online && probe && performance.now() - probe.at > 12000) return dead();
+			if (healthy && online && !queue.length && !pending.size) return disconnect();
 			// The server answers this word by itself: a page that only watches costs it nothing.
 			if (served() && socket.readyState === WebSocket.OPEN) {
 				if (unanswered && performance.now() - unanswered > 12000) return dead();
