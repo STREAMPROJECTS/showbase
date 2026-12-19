@@ -105,7 +105,7 @@ try {
 	await operator.getByText("Панель ведущего").waitFor();
 	const winner = frame.locator("#winnerName");
 	// A barrel pressed before the round has reached this page is refused: it is still there and is drawn later.
-	const barrel = operator.locator(".grid-number:not(:disabled)").first();
+	const barrel = operator.locator(".grid-number:not(:disabled):not(.drawn)").first();
 	for (const end = Date.now() + 90000; Date.now() < end && !(await winner.isVisible()); ) {
 		await barrel.click({ timeout: 1000 }).catch(() => {});
 		// The page takes ten commands a second at most.
@@ -184,7 +184,7 @@ try {
 	assert.ok(!(await aide.content()).toUpperCase().includes(secret.toUpperCase()), "An operator must not see the word");
 	await frame.locator(".board .tile.opened, .seat.out").first().waitFor({ timeout: 90000 });
 	await desk.getByRole("button", { name: "Открыть слово и закончить" }).click();
-	await desk.getByRole("dialog").getByRole("button", { name: "Открыть слово" }).click();
+	await desk.getByRole("alertdialog").getByRole("button", { name: "Открыть слово" }).click();
 	await frame.locator(".board .tile.closed").first().waitFor({ state: "detached" });
 	await command("stop");
 	assert.equal((await folders()).length, 2, "The rehearsal left its folder");

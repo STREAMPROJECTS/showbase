@@ -1,5 +1,5 @@
 // The free server has a daily quota, and people leave tabs open. A tab in the background wakes up once a minute and
-// must keep its seat; a lobby that has been away for long is asked rarely, and a hidden tab does not ask at all.
+// must keep its seat; a link opened too early works once the organizer comes; a lobby that has been away for long is asked rarely, and a hidden tab does not ask at all.
 import assert from "node:assert/strict";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
@@ -39,7 +39,7 @@ describe("a tab nobody looks at", { concurrency: 2 }, () => {
 				await route.fulfill({ response, body: (await response.text()).replaceAll(near, "wss://patience.workers.dev") });
 			});
 			let opened = 0;
-			let gone = false;
+			let gone = true;
 			const lines = new Set();
 			await page.routeWebSocket(/patience\.workers\.dev/, (ws) => {
 				opened++;
@@ -64,8 +64,16 @@ describe("a tab nobody looks at", { concurrency: 2 }, () => {
 				await page.getByRole("button", { name: "Войти" }).click();
 			}
 			const there = inside ? page.getByText(inside).first() : page.locator("body.online");
+			// The link was opened five minutes before the organizer came.
+			for (let n = 0; n < 30; n++) await page.clock.fastForward(10000);
+			assert.equal(await there.isVisible(), false);
+			gone = false;
+			for (let n = 0; n < 8 && !(await there.isVisible()); n++) {
+				await page.clock.fastForward(10000);
+				await sleep(150);
+			}
 			await there.waitFor();
-			assert.equal(opened, 1);
+			opened = 1;
 
 			// A hidden tab: every timer runs once a minute.
 			for (let minute = 0; minute < 8; minute++) {

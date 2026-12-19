@@ -180,14 +180,13 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).click();
 	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
 	await page("catalog", "Каталог игр");
-	await p.getByRole("button", { name: "Скоро", exact: true }).click();
-	assert.equal(await p.locator(".game-card").count(), 1);
-	assert.equal(await p.locator(".editions").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
+	// Every game is out: there is nothing to choose from, so there are no buttons for it.
+	assert.equal(await p.locator(".game-card").count(), 3);
+	assert.equal(await p.locator("[data-status]").count(), 0);
 	await p.locator(".game-card", { hasText: "Поле чудес" }).click();
 	await p.getByRole("heading", { name: "Поле чудес", exact: true }).waitFor();
-	assert.equal(await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).count(), 0);
+	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).waitFor();
 	await page("catalog", "Каталог игр");
-	await p.getByRole("button", { name: "Все игры", exact: true }).click();
 	await p.getByRole("searchbox").fill("Поле чудес");
 	assert.equal(await p.locator(".game-card").count(), 1);
 	await p.getByRole("searchbox").fill("неизвестное название");

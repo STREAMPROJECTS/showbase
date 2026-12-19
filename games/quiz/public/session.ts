@@ -132,6 +132,9 @@ let rtc: DirectChannel | undefined;
 // attempt gets in at once. When the organizer's program restarts or the whole network is gone, the way is not to blame.
 let shaky = 0;
 let suspect = false;
+// Some providers let a connection to a foreign server carry a few kilobytes, and then it goes silent without closing.
+// After two such lines in a row the page asks the server only for the way to a direct channel: that is short enough.
+let frozen = 0;
 /** The room was lost and is not back yet: its notice stays through all the attempts. */
 let gone = false;
 let online = false;
@@ -567,6 +570,9 @@ function connect() {
 	// frame says nothing about the line.
 	let unanswered = 0;
 	let beats = 0;
+	let frames = 0;
+	let bytes = 0;
+	let ticked = performance.now();
 	const channel =
 		isLocal || typeof RTCPeerConnection !== "function"
 			? undefined
@@ -580,16 +586,22 @@ function connect() {
 					},
 				);
 	rtc = channel;
+	const quiet = channel !== undefined && frozen >= 2;
 	// Without a network the browser keeps a closing socket for minutes: the page does not wait for its word.
 	const disconnect = () => {
 		end();
 		socket.close();
 	};
+	/** The line went silent by itself. One that has carried a lot was an ordinary one. */
+	const silent = () => {
+		if (!channel || channel.path === "relay") frozen = !quiet && frames > 0 && frames <= 60 && bytes <= 65536 ? frozen + 1 : 0;
+		disconnect();
+	};
 	// The first attempt is short: it often starts while the network is still away. A slow line gets more time next.
 	const began = performance.now();
 	const timeout = setTimeout(
 		() => {
-			if (!online && channel?.path !== "connecting") disconnect();
+			if (!online && channel?.path !== "connecting") silent();
 		},
 		attempt > 1 ? 16000 : 8000,
 	);
@@ -615,10 +627,13 @@ function connect() {
 		}, 4000);
 	};
 	const pinger = setInterval(() => {
+		// After a sleep the old line is dead whatever the network is.
+		const dead = performance.now() - ticked > 9000 ? disconnect : silent;
+		ticked = performance.now();
 		if (!online) return;
-		if (probe && performance.now() - probe.at > 12000) return disconnect();
+		if (probe && performance.now() - probe.at > 12000) return dead();
 		if (routed && (!channel || channel.path === "relay") && socket.readyState === WebSocket.OPEN) {
-			if (unanswered && performance.now() - unanswered > 12000) return disconnect();
+			if (unanswered && performance.now() - unanswered > 12000) return dead();
 			unanswered ||= performance.now();
 			socket.send("showbase:keepalive");
 			if (beats++ % 6) return;
@@ -641,13 +656,16 @@ function connect() {
 				resume: saved.joined,
 				delta: true,
 				...(channel ? { rtc: true } : {}),
-				...(channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
+				...(quiet ? { quiet: true } : channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
 				...(saved.invite ? { invite: saved.invite } : {}),
 			}),
 		);
 	};
 	socket.onmessage = (event) => {
 		unanswered = 0;
+		frames++;
+		bytes += String(event.data).length;
+		if (frames > 60 || bytes > 65536) frozen = 0;
 		if (event.data !== "showbase:alive") frame(String(event.data), false);
 	};
 	socket.onclose = () => {
@@ -728,6 +746,7 @@ function connect() {
 		}
 		const first = !online;
 		receive(text);
+		if (first && online && direct && quiet) frozen = 2;
 		if (first && online && direct && releaseOffered)
 			channel?.send(JSON.stringify({ v: 1, type: "release-signaling" }));
 	}
@@ -740,6 +759,8 @@ function connect() {
 		clearInterval(pinger);
 		if (ws !== socket) return;
 		if (!online) suspect = false;
+		// Where no direct channel is possible either, the server is still better than nothing.
+		if (quiet && !online && channel?.path === "connecting") frozen = 0;
 		online = false;
 		probe = undefined;
 		queue.length = 0;

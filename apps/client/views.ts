@@ -132,14 +132,16 @@ function store(m: Model) {
 	const games = catalog(m);
 	if (!m.acknowledged) return loading(m);
 	const featured = games.find((g) => g.status !== "soon") ?? games[0];
-	const chips = (
+	// Only the states some game is in: a button that always finds nothing is a dead end.
+	const states = (
 		[
-			["all", "Все игры"],
 			["available", "Доступно"],
 			["development", "В разработке"],
 			["soon", "Скоро"],
 		] as const
-	)
+	).filter(([value]) => games.some((g) => g.status === value));
+	if (states.length < 2 || !states.some(([value]) => value === ui.storeFilter)) ui.storeFilter = "all";
+	const chips = (states.length > 1 ? [["all", "Все игры"] as const, ...states] : [])
 		.map(([value, label]) => `<button class="chip" type="button" data-act="store-filter" data-value="${value}"${attr("aria-pressed", ui.storeFilter === value)}>${label}</button>`)
 		.join("");
 	return `<div class="page-head"><div><span class="eyebrow">Каталог Showbase</span><h1>Магазин</h1></div>

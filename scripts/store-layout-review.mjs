@@ -77,12 +77,7 @@ try {
   await page.getByRole("heading",{name:"Игровая площадка"}).waitFor();
   assert.equal(page.url(),origin+"/");
   await page.goto(origin+"/#catalog");
-  const soon = page.getByRole("button",{name:"Скоро",exact:true});
-  await soon.focus();
-  await page.keyboard.press("Enter");
-  assert(await soon.evaluate(el=>el===document.activeElement && el.getAttribute("aria-pressed")==="true"));
   await page.locator("#results").getByRole("heading",{name:"Поле чудес"}).waitFor();
-  assert.equal(await page.locator("#results").getByRole("heading",{name:"Lotomal"}).count(),0);
  }
  assert.deepEqual(errors,[]);
  await writeFile(join(out,"review.json"),JSON.stringify({origin,browser:browser.version(),sizes,routes,errors},null,2)+"\n");

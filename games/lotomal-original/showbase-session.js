@@ -47,6 +47,9 @@
 	// attempt gets in at once. When the organizer's program restarts or the whole network is gone, the way is not to blame.
 	let shaky = 0;
 	let suspect = false;
+	// Some providers let a connection to a foreign server carry a few kilobytes, and then it goes silent without closing.
+	// After two such lines in a row the page asks the server only for the way to a direct channel: that is short enough.
+	let frozen = 0;
 	let online = false;
 	let ready = false;
 	let stopped = false;
@@ -455,6 +458,9 @@
 		// frame says nothing about the line.
 		let unanswered = 0;
 		let beats = 0;
+		let frames = 0;
+		let bytes = 0;
+		let ticked = performance.now();
 		// Pages on the organizer's computer use the local screen; everyone else is offered a direct channel.
 		const channel =
 			local || typeof RTCPeerConnection !== "function"
@@ -469,16 +475,22 @@
 						},
 					);
 		rtc = channel;
+		const quiet = channel !== undefined && frozen >= 2;
 		// Without a network the browser keeps a closing socket for minutes: the page does not wait for its word.
 		const disconnect = () => {
 			end();
 			socket.close();
 		};
+		// The line went silent by itself. One that has carried a lot was an ordinary one.
+		const silent = () => {
+			if (!channel || channel.path === "relay") frozen = !quiet && frames > 0 && frames <= 60 && bytes <= 65536 ? frozen + 1 : 0;
+			disconnect();
+		};
 		// The first attempt is short: it often starts while the network is still away. A slow line gets more time next.
 		const began = performance.now();
 		const timeout = setTimeout(
 			() => {
-				if (!online && channel?.path !== "connecting") disconnect();
+				if (!online && channel?.path !== "connecting") silent();
 			},
 			attempt > 1 ? 16000 : 8000,
 		);
@@ -504,10 +516,13 @@
 			}, 4000);
 		};
 		const pinger = setInterval(() => {
+			// After a sleep the old line is dead whatever the network is.
+			const dead = performance.now() - ticked > 9000 ? disconnect : silent;
+			ticked = performance.now();
 			if (!online) return;
-			if (probe && performance.now() - probe.at > 12000) return disconnect();
+			if (probe && performance.now() - probe.at > 12000) return dead();
 			if (routed && (!channel || channel.path === "relay") && socket.readyState === WebSocket.OPEN) {
-				if (unanswered && performance.now() - unanswered > 12000) return disconnect();
+				if (unanswered && performance.now() - unanswered > 12000) return dead();
 				unanswered ||= performance.now();
 				socket.send("showbase:keepalive");
 				if (beats++ % 6) return;
@@ -529,13 +544,16 @@
 					resume: saved.joined,
 					delta: true,
 					...(channel ? { rtc: true } : {}),
-					...(channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
+					...(quiet ? { quiet: true } : channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
 					...(saved.invite ? { invite: saved.invite } : {}),
 				}),
 			);
 		};
 		socket.onmessage = (event) => {
 			unanswered = 0;
+			frames++;
+			bytes += event.data.length;
+			if (frames > 60 || bytes > 65536) frozen = 0;
 			if (event.data !== "showbase:alive") frame(event.data, false);
 		};
 		socket.onclose = () => {
@@ -602,6 +620,7 @@
 			}
 			const first = !online;
 			receive(text);
+			if (first && online && direct && quiet) frozen = 2;
 			if (first && online && direct && releaseOffered) channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
 		}
 		function end() {
@@ -613,6 +632,8 @@
 			clearInterval(pinger);
 			if (ws !== socket) return;
 			if (!online) suspect = false;
+			// Where no direct channel is possible either, the server is still better than nothing.
+			if (quiet && !online && channel?.path === "connecting") frozen = 0;
 			online = false;
 			ready = false;
 			probe = undefined;
@@ -647,30 +668,46 @@
 				}).catch(() => {});
 			return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
 		}
-		if (!(await whenReady())) throw TypeError("Нет связи с ведущим");
 		let body;
 		if (typeof options.body === "string" && options.body) body = JSON.parse(options.body);
-		const id = "h" + seq++;
-		const reply = await new Promise((resolve, reject) => {
-			const timer = setTimeout(() => {
-				pending.delete(id);
-				reject(TypeError("Нет ответа от ведущего"));
-			}, 10000);
-			options.signal?.addEventListener("abort", () => {
-				clearTimeout(timer);
-				pending.delete(id);
-				reject(new DOMException("Aborted", "AbortError"));
+		// What a page reads once at its start waits for the lobby as long as it takes: the link may be opened before
+		// the organizer comes, and the line may break in the first second.
+		const patient = method === "GET" && !options.signal && ["/api/session", "/api/join-info", "/api/loto"].includes(url.pathname);
+		const broken = (r) => r === undefined || (r.status === 503 && r.body?.code === "network");
+		let reply;
+		do {
+			if (!(await whenReady())) {
+				if (patient && !stopped) continue;
+				throw TypeError("Нет связи с ведущим");
+			}
+			reply = await ask().catch((error) => {
+				if (!patient || stopped) throw error;
 			});
-			pending.set(id, (value) => {
-				clearTimeout(timer);
-				resolve(value);
-			});
-			command({ op: "http", id, method, path: url.pathname + url.search, ...(body === undefined ? {} : { body }) });
-		});
+		} while (patient && !stopped && broken(reply));
+		if (!reply) throw TypeError("Нет связи с ведущим");
 		return new Response(JSON.stringify(reply.body ?? {}), {
 			status: reply.status || 200,
 			headers: { "Content-Type": "application/json" },
 		});
+		function ask() {
+			const id = "h" + seq++;
+			return new Promise((resolve, reject) => {
+				const timer = setTimeout(() => {
+					pending.delete(id);
+					reject(TypeError("Нет ответа от ведущего"));
+				}, 10000);
+				options.signal?.addEventListener("abort", () => {
+					clearTimeout(timer);
+					pending.delete(id);
+					reject(new DOMException("Aborted", "AbortError"));
+				});
+				pending.set(id, (value) => {
+					clearTimeout(timer);
+					resolve(value);
+				});
+				command({ op: "http", id, method, path: url.pathname + url.search, ...(body === undefined ? {} : { body }) });
+			});
+		}
 	};
 	window.labSocket = async () => {
 		const ch = "c" + seq++;

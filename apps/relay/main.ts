@@ -334,6 +334,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 					delete request.delta;
 					delete request.fallback;
 				}
+				if (host.transport !== "prefer-direct") delete request.quiet;
 				send(host.socket, { v: 1, type: "attach", peer, join: request });
 				ready = true;
 				pending = undefined;

@@ -13,7 +13,9 @@ const draft = emptyDraft();
 let game: GameView | undefined;
 let desk: DeskView | undefined;
 let clock = { stop: () => {} };
-let busy = false;
+/** Presses on their way to the Host, in the order they were made. */
+let queue: Promise<unknown> = Promise.resolve();
+const underway = new Set<string>();
 /** The word and the task as the Host has them: the fields follow only when the Host's copy changes. */
 let sent = { word: "", hint: "" };
 let adding = false;
@@ -31,12 +33,17 @@ const onAir = h("span", { class: "chip" });
 byId("tools").append(onAir, soundButton(sounds));
 
 async function send(op: string, data?: Record<string, unknown>) {
-	if (busy) return { ok: false };
-	busy = true;
+	// A double click is one press. Another press waits for its turn: a quick hand seats a player right after it has
+	// chosen the round.
+	const key = JSON.stringify([op, data]);
+	if (underway.has(key)) return { ok: false };
+	underway.add(key);
+	const done = queue.then(() => act(session, op, data));
+	queue = done.catch(() => undefined);
 	try {
-		return await act(session, op, data);
+		return await done;
 	} finally {
-		busy = false;
+		underway.delete(key);
 	}
 }
 const button = (text: string, run: () => unknown, o: { class?: string; disabled?: boolean; title?: string } = {}) =>

@@ -170,7 +170,10 @@ function closeRemote(everybody: boolean) {
 		leave(key);
 	}
 }
-/** Nobody plays before a direct channel opens, and the server never carries the game. */
+/**
+ * Nobody plays before a direct channel opens, and the server never carries the game: the whole room is like that, or
+ * this guest's network freezes the line to the server (`quiet`). Such a guest comes back through the server.
+ */
 function onlyDirect(key: string, peer: string, req: Join, client: Client) {
 	if (channels.size >= peerLimit) {
 		connections.failed({ id: key, name: req.name, role: req.role }, "full");
@@ -193,7 +196,7 @@ function onlyDirect(key: string, peer: string, req: Join, client: Client) {
 		leave(key);
 		if (!direct) connections.failed(guest, reason);
 		if (releasedSignals.delete(key)) return;
-		client.drop(code ?? (direct ? "RTC_RECONNECT" : "DIRECT_UNAVAILABLE"));
+		client.drop(code ?? (direct || req.quiet ? "RTC_RECONNECT" : "DIRECT_UNAVAILABLE"));
 	};
 	if (!rtc) {
 		failed(undefined, "host");
@@ -380,6 +383,10 @@ function connect() {
 				if (policy === "direct-only") {
 					if (req.rtc && !req.fallback) onlyDirect(key, msg.peer, req, client);
 					else client.drop("DIRECT_UNAVAILABLE");
+					return;
+				}
+				if (policy === "prefer-direct" && req.quiet && req.rtc && rtc && channels.size < peerLimit) {
+					onlyDirect(key, msg.peer, req, client);
 					return;
 				}
 				participants.attach(key, req, client);

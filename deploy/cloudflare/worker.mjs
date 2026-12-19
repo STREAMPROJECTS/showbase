@@ -370,6 +370,8 @@ export class PilotRoom {
 				)
 					reject("UNAUTHENTICATED");
 				this.authenticated(socket, s);
+				// Hosts before 0.8 validate join keys strictly.
+				if (!hs.batch) delete p.request.quiet;
 				send(host, { v: 1, type: "attach", peer: s.peer, join: p.request });
 				return;
 			}

@@ -227,11 +227,17 @@ function header(path: string) {
 	byId("menu").setAttribute("aria-expanded", "false");
 	announce("");
 }
+/** Only the states some game is in: a button that always finds nothing is a dead end. */
+function statusFilters() {
+	const present = Object.entries(statusNames).filter(([key]) => games.some((g) => g.status === key));
+	if (present.length < 2 || !present.some(([key]) => key === filters.status)) filters.status = "all";
+	return present.length > 1 ? [["all", "Все игры"], ...present] : [];
+}
 function catalogPage(term: string) {
 	return (
 		heading("Каталог игр") +
 		'<div class="tools"><div class="chips">' +
-		[["all", "Все игры"], ...Object.entries(statusNames)]
+		statusFilters()
 			.map(
 				([key, label]) =>
 					'<button data-status="' +

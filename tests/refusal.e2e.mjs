@@ -122,6 +122,58 @@ describe("the server's path goes silent", { concurrency: 4 }, () => {
 		});
 });
 
+// Some providers let a connection to a foreign server carry a few kilobytes, and then both directions go silent while
+// the connection stays. Here the third message of the server is one too many: the game does not fit, the way to a
+// direct channel does.
+describe("a provider freezes the line to the server", { concurrency: 4 }, () => {
+	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
+		test(id, { timeout: 100000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+			t.after(() => lab.close());
+			const device = await lab.setup("frozen");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const context = await browser.newContext();
+			t.after(() => context.close());
+			const page = await context.newPage();
+			let lines = 0;
+			await page.routeWebSocket(/\/room/, (ws) => {
+				lines++;
+				const server = ws.connectToServer();
+				let got = 0;
+				ws.onMessage((m) => { if (got <= 2) server.send(m); });
+				server.onMessage((m) => { if (++got <= 2) ws.send(m); });
+				ws.onClose(() => {});
+				server.onClose((code, reason) => { if (got <= 2) void ws.close({ code, reason }); });
+			});
+			const started = performance.now();
+			await page.goto(host.links.player);
+			if (!inside) {
+				await page.getByLabel("Имя", { exact: true }).fill("Игрок");
+				await page.getByRole("button", { name: "Войти" }).click();
+			}
+			const roster = async () => {
+				const answer = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+				host.child.send("roster");
+				return (await answer)[0].guests;
+			};
+			for (; (await roster())[0]?.path !== "direct"; await sleep(250)) assert.ok(performance.now() - started < 80000, "The player never got a direct channel");
+			await (inside ? page.getByText(inside).first() : page.locator("body.online")).waitFor();
+			t.diagnostic(`plays after ${Math.round((performance.now() - started) / 1000)} s, ${lines} lines`);
+			assert.ok(lines <= 4, `${lines} lines`);
+
+			// The tab remembers what its network is like: after a restart of the organizer's program it is in soon.
+			const before = performance.now();
+			await host.stop();
+			const again = await lab.host(device);
+			await again.ready("room_online");
+			host.child = again.child;
+			for (; (await roster())[0]?.path !== "direct"; await sleep(250)) assert.ok(performance.now() - before < 40000, "The player did not come back");
+			t.diagnostic(`back after ${Math.round((performance.now() - before) / 1000)} s`);
+		});
+});
+
 describe("a refused direct connection", { concurrency: 3 }, () => {
 	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 120000 }, async (t) => {

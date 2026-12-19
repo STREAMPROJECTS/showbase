@@ -26,6 +26,8 @@ export const join = z.strictObject({
 	delta: z.literal(true).optional(),
 	rtc: z.literal(true).optional(),
 	fallback: z.literal(true).optional(),
+	/** This network lets the line to the server carry only a few kilobytes: nothing but the way to a direct channel. */
+	quiet: z.literal(true).optional(),
 });
 export type Join = z.infer<typeof join>;
 export const command = z.strictObject({

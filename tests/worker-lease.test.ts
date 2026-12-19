@@ -62,7 +62,8 @@ test("a refusal of the database closes the room at once", async () => {
 	expect(r.host.closed).toBe("DEVICE_UNAVAILABLE");
 });
 
-test("a guest who is faster than the database does not reach a Host that is still registering", async () => {
+/** A room with nobody in it yet. The database answers when the test says so. */
+function empty() {
 	const sockets: ReturnType<typeof line>[] = [];
 	function line(tag: "host" | "peer", peer: string) {
 		let state: Record<string, unknown> = { isHost: tag === "host", peer, room: "1234ABCD", ready: false, count: 0, since: Date.now() };
@@ -93,9 +94,9 @@ test("a guest who is faster than the database does not reach a Host that is stil
 		it.pending.set(peer, { timer: undefined });
 		return socket;
 	};
-	const guest = async (peer: string) => {
+	const guest = async (peer: string, more: Record<string, unknown> = {}) => {
 		const socket = enter("peer", peer);
-		await it.webSocketMessage(socket, JSON.stringify({ v: 1, type: "join", room: "1234ABCD", role: "player", name: "Аня", proof: "a".repeat(64), resume: false }));
+		await it.webSocketMessage(socket, JSON.stringify({ v: 1, type: "join", room: "1234ABCD", role: "player", name: "Аня", proof: "a".repeat(64), resume: false, ...more }));
 		const token = socket.got[0]?.token;
 		if (token) await it.webSocketMessage(socket, JSON.stringify({ v: 1, type: "grant", token }));
 		return socket;
@@ -105,7 +106,12 @@ test("a guest who is faster than the database does not reach a Host that is stil
 		answers.shift()?.(Response.json(true));
 	};
 	const host = enter("host", "h");
-	const registering = it.webSocketMessage(host, JSON.stringify({ v: 1, type: "register", device: "d".repeat(64), room: "1234ABCD", transport: "prefer-direct" }));
+	const register = (transport?: string) => it.webSocketMessage(host, JSON.stringify({ v: 1, type: "register", device: "d".repeat(64), room: "1234ABCD", ...(transport ? { transport } : {}) }));
+	return { host, register, guest, yes, answers };
+}
+test("a guest who is faster than the database does not reach a Host that is still registering", async () => {
+	const { host, register, guest, yes, answers } = empty();
+	const registering = register("prefer-direct");
 	await yes();
 	// The second question, about the lease, is still on its way.
 	await vi.waitFor(() => expect(answers).toHaveLength(1));
@@ -119,4 +125,18 @@ test("a guest who is faster than the database does not reach a Host that is stil
 	expect(late.closed).toBe(0);
 	expect(host.got.at(-1)).toMatchObject({ type: "attach", peer: "late" });
 	expect(host.closed).toBe(0);
+});
+test("only a Host that knows the word hears that a guest's line freezes", async () => {
+	// Older programs check every word of a guest and would close their whole room on an unknown one.
+	for (const [transport, heard] of [["prefer-direct", true], ["direct-only", undefined]] as const) {
+		const { host, register, guest, yes } = empty();
+		const registering = register(transport);
+		await yes();
+		await yes();
+		await registering;
+		await guest("frozen", { rtc: true, quiet: true });
+		const join = host.got.at(-1)?.join as Record<string, unknown>;
+		expect(join.rtc).toBe(true);
+		expect(join.quiet).toBe(heard);
+	}
 });

@@ -95,11 +95,12 @@ async function field(t, tag, network, game = "showbase.test-game") {
 		});
 		return page;
 	}
-	async function enter(page, link, name) {
+	async function enter(page, link, name, ready) {
 		const url = new URL(link);
 		if (url.origin === origin) url.pathname = "/";
 		await page.goto(url.href);
 		await page.getByLabel("Имя", { exact: true }).fill(name);
+		ready?.();
 		await page.getByRole("button", { name: "Войти" }).click();
 	}
 	const [owner, player] = await Promise.all([computer("host"), computer("player")]);
@@ -117,6 +118,21 @@ async function field(t, tag, network, game = "showbase.test-game") {
 		host,
 		owner,
 		player,
+		/** The provider of the player freezes every connection to the server after a few packets. */
+		async joinFrozen() {
+			await enter(player, links.player, "Игрок", () => net.freeze("home"));
+			const started = performance.now();
+			for (let paths = ""; ; await sleep(250)) {
+				const path = (await ask()).guests[0]?.path;
+				const ms = Math.round(performance.now() - started);
+				if (!paths.endsWith(String(path))) paths += ` ${ms}:${path}`;
+				if (path === "direct") {
+					t.diagnostic(paths);
+					return ms;
+				}
+				assert.ok(ms < 90000, `No direct channel:${paths}`);
+			}
+		},
 		async join() {
 			const started = performance.now();
 			await enter(player, links.player, "Игрок");
@@ -219,6 +235,18 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 			await room.score(3);
 			record(t, { name, joined, path, ms });
 		});
+
+	test("plays: провайдер игрока замораживает соединения с сервером", { timeout: 180000 }, async (t) => {
+		const room = await field(t, "fz", {});
+		const ms = await room.joinFrozen();
+		// Presses for longer than a frozen line would live: the game does not need the server any more.
+		for (let i = 0; i < 12; i++) {
+			await room.score(3);
+			await sleep(1500);
+		}
+		await room.line("direct");
+		record(t, { name: "Провайдер игрока замораживает соединения с сервером", joined: true, path: "direct", ms });
+	});
 
 	// A room that keeps the server out of the game on purpose: the refusal comes soon and in words, not as a spinner.
 	const transport = "direct-only";

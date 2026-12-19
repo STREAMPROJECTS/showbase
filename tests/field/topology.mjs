@@ -141,6 +141,14 @@ export function topology(tag, { host = "home", player = "home", v6 = false, shar
 		roam() {
 			sh(`ip -n ${ns("player")} link set eth0 down; ip -n ${ns("player")} route replace default via 192.168.40.1 dev eth1`);
 		},
+		/**
+		 * What some providers do to foreign servers: a TCP connection opened from now on carries a few packets of the
+		 * answer and then goes silent in both directions without closing. UDP between players is not touched.
+		 */
+		freeze(name, packets = 25) {
+			const router = `ip netns exec ${ns(`${name}r`)}`;
+			sh(`${router} sysctl -qw net.netfilter.nf_conntrack_acct=1; ${router} iptables -I FORWARD -p tcp -m connbytes --connbytes ${packets}: --connbytes-dir reply --connbytes-mode packets -j DROP`);
+		},
 		uplink(name, up) {
 			sh(`ip -n ${ns(`${name}r`)} link set wan ${up ? "up" : "down"}`);
 			if (up && v6) sh(`ip -n ${ns(`${name}r`)} -6 route replace default via ${site.v6}`);

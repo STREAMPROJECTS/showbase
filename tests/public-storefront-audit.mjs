@@ -40,7 +40,7 @@ try {
 		await open(route, title);
 		if (route === "catalog") {
 			await page.getByText("Доступно", { exact: true }).first().waitFor();
-			await page.getByText("Скоро", { exact: true }).first().waitFor();
+			await page.getByRole("heading", { name: "Поле чудес" }).first().waitFor();
 		}
 		if (route === "home" || route === "catalog") await capture(route);
 		await page.evaluate(axe.source);

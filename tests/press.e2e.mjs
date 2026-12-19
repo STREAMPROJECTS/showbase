@@ -59,6 +59,22 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		await holding(vera, vera.getByRole("button", { name: "Хочу за барабан" }), () => seat.first().click());
 		await owner.getByText("просится за барабан").waitFor();
 	});
+	test("«Поле чудес»: two quick presses on the desk both count, a double click is one", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "wheel-show");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		await open(host.links.player, "Аня");
+		await owner.getByRole("button", { name: "Посадить", exact: true }).waitFor();
+		await owner.evaluate(() => {
+			const press = (text) => [...document.querySelectorAll("button")].find((b) => b.textContent === text).click();
+			press("Суперигра");
+			press("Настоящий");
+			press("Настоящий");
+			press("Чёрный");
+			press("Посадить");
+		});
+		for (const name of ["Суперигра", "Настоящий", "Чёрный"]) await owner.locator(".segment button.on").getByText(name, { exact: true }).waitFor();
+		await owner.locator(".pick option:checked").filter({ hasText: "Аня" }).waitFor({ state: "attached" });
+	});
 	test("«Своя игра»: the organizer's lobby", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "quiz-board");
 		const owner = await open(host.links.local_owner, "Ведущий");
