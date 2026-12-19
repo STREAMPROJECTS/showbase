@@ -177,12 +177,12 @@ function round(g: GameView, d: DeskView) {
 
 // ---------- the side ----------
 function hall(d: DeskView) {
-	if (!changed("hall", d.hall, d.setup.seats, game?.phase === "setup")) return;
+	if (!changed("hall", d.people, d.hall, d.setup.seats, game?.phase === "setup")) return;
 	const people = [...d.hall].sort((a, b) => Number(b.hand) - Number(a.hand) || Number(a.played) - Number(b.played));
 	const place = d.setup.seats.indexOf(null);
 	const canSeat = game?.phase === "setup" && place >= 0;
 	byId("hall").replaceChildren(...[
-		h("h2", {}, "Зал ", h("span", { class: "count", text: String(people.length) })),
+		h("h2", {}, "Зал ", h("span", { class: "count", text: String(d.people) })),
 		d.join ? h("div", { class: "invite" }, h("code", { text: d.join.code }), button("Скопировать ссылку", async () => {
 			try {
 				await navigator.clipboard.writeText(d.join?.url ?? "");
@@ -196,7 +196,7 @@ function hall(d: DeskView) {
 				h("span", { class: "who" }, h("b", { text: p.name }), h("small", { text: p.seat >= 0 ? "за барабаном" : p.hand ? "просится за барабан" : p.played ? "уже играл" : "в зале" })),
 				canSeat && p.seat < 0 ? button("Посадить", () => send("seat", { n: place, id: p.id })) : null)))
 			: h("p", { class: "quiet", text: "Пока никого. Отправьте игрокам ссылку: она одна для всех." }),
-		people.length > 60 ? h("p", { class: "quiet small", text: `И ещё ${count(people.length - 60, "человек", "человека", "человек")}.` }) : null,
+		d.people > people.slice(0, 60).length ? h("p", { class: "quiet small", text: `И ещё ${count(d.people - people.slice(0, 60).length, "человек", "человека", "человек")}.` }) : null,
 	].filter(present));
 }
 const pasted = h("textarea", { rows: 6, maxlength: 12000, "aria-label": "Слова с заданиями", placeholder: "Самовар — в нём кипятят воду для чая\nМаяк — светит кораблям" });
@@ -273,7 +273,10 @@ const update = calm(draw);
 session.onFrame((frame) => {
 	const next = frame as unknown as { game?: GameView; desk?: DeskView };
 	if (next.game) game = next.game;
-	if (next.desk) desk = next.desk;
+	if (next.desk) {
+		const tasks = next.desk.tasks ?? desk?.tasks;
+		desk = tasks ? { ...next.desk, tasks } : next.desk;
+	}
 	if (next.game || next.desk) update();
 });
 session.onStatus((status) => {

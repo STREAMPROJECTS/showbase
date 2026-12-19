@@ -314,8 +314,14 @@ export class PilotRoom {
 					s.game = reg.listing?.gameId;
 					s.checkedAt = Date.now();
 					s.validUntil = Date.now() + checkEvery + 20000;
+					// The place is taken at once, but guests wait for the database's word: a guest who came in before
+					// "registered" would reach a Host that is not ready for one.
+					s.opening = true;
 					this.authenticated(socket, s);
 					await this.refresh(socket, s.game ? "publish" : "check");
+					const open = socket.deserializeAttachment();
+					delete open.opening;
+					socket.serializeAttachment(open);
 					send(socket, {
 						v: 1,
 						type: "registered",
@@ -340,7 +346,7 @@ export class PilotRoom {
 			}
 			const host = this.currentHost(),
 				hs = host?.deserializeAttachment();
-			if (!host || Date.now() > hs.validUntil) reject("HOST_OFFLINE");
+			if (!host || hs.opening || Date.now() > hs.validUntil) reject("HOST_OFFLINE");
 			if (!s.ready) {
 				const p = this.pending.get(s.peer);
 				if (!p) reject("UNAUTHENTICATED");

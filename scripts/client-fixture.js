@@ -32,7 +32,7 @@
 				{ id: "scene", status: "info", title: "Сцена OBS", text: "Не открыта. Нужна, только если вы ведёте стрим." },
 			] } : null,
 			pairingId: "", rehearsal, scene: "http://127.0.0.1:4380/obs/", past: { count: 14, bytes: 73400320, days: 30 },
-			operators: running ? [{ id: "o1", name: "Помощница_Вера", role: "admin", path: "direct", rtt: 45, drops: 0 }] : [],
+			operators: running ? [{ id: "o1", name: "Помощница_Вера", role: "admin", path: "direct", rtt: 45, drops: 0, online: true }, { id: "o2", name: "Звукорежиссёр", role: "admin", drops: 0, online: false }] : [],
 		},
 		acknowledged: true, busy: false, stopped: false, notice: "",
 		events: ["12:01:04    Открыт Showbase Host", "12:03:40    Лобби запущено", "12:03:42    Связь с relay установлена"],

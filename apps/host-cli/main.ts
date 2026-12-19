@@ -361,7 +361,8 @@ function connect() {
 				);
 				return;
 			}
-			if (!registered) reject("UNAUTHENTICATED");
+			// A guest who was faster than our own registration comes again by itself: closing here would send everybody away.
+			if (!registered) return;
 			const key = `relay/${msg.peer}`;
 			const client = {
 				deliver: (body: unknown) =>

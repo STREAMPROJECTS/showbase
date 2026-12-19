@@ -145,7 +145,8 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await round("Самовар", "В нём кипятят воду для чая");
 		// The wheel goes round on the phone; where it stops is chance, so this round ends by the organizer's word.
 		await player.click(button("Крутить барабан"));
-		await until(player, "turn", "letter", "open", "done");
+		await owner.see({ css: ".log li", part: "сектор" });
+		await until(player, "turn", "letter", "open");
 		await owner.click(button("Открыть слово и закончить"));
 		await owner.click(button("Открыть слово"));
 		await until(player, "done");

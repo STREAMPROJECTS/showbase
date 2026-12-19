@@ -271,6 +271,14 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	function sendLobby(peer: Peer) {
 		send(peer, { type: "app", lobby: lobbyFor(peer) });
 	}
+	/** Who is waiting is seen only at the organizer's desk: a thousand viewers need not hear of every newcomer. */
+	let waitingTimer: ReturnType<typeof setTimeout> | undefined;
+	function waitingChanged() {
+		waitingTimer ??= setTimeout(() => {
+			waitingTimer = undefined;
+			if (!closed) for (const peer of peers.values()) if (showmanPage(peer)) sendLobby(peer);
+		}, 250);
+	}
 	/** Lobby changes reach every page at most a few times a second. */
 	function broadcastLobby(now = false) {
 		if (now) {
@@ -778,7 +786,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			answers.set(actor.id, peer.answers);
 			sendLobby(peer);
 			attach(peer);
-			if (!game && actor.role === "player") broadcastLobby();
+			if (!game && actor.role === "player") waitingChanged();
 		},
 		receive(key, payload) {
 			const peer = peers.get(key);
@@ -803,7 +811,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				if (payload.op === "hello") {
 					peer.lobbyOnly = payload.page === "lobby";
 					sendLobby(peer);
-					if (!game && peer.actor.role === "player") broadcastLobby();
+					if (!game && peer.actor.role === "player") waitingChanged();
 					const member = peer.member;
 					if (member && (member.state === "joined" || member.state === "refused")) send(peer, seatFrame(member));
 					return;
@@ -816,7 +824,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		disconnect(key) {
 			const peer = peers.get(key);
 			peers.delete(key);
-			if (!game && peer?.actor.role === "player") broadcastLobby();
+			if (!game && peer?.actor.role === "player") waitingChanged();
 			const member = peer?.member;
 			if (!member) return;
 			member.peers.delete(peer);
@@ -835,6 +843,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		close() {
 			closed = true;
 			if (lobbyTimer) clearTimeout(lobbyTimer);
+			if (waitingTimer) clearTimeout(waitingTimer);
 			const running = game;
 			if (running) {
 				for (const member of members.values()) if (member.leave) clearTimeout(member.leave);

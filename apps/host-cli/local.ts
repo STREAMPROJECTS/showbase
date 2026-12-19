@@ -29,7 +29,8 @@ export async function localScreen<S, P>(
 	server.maxConnections = 32;
 	const wss = new WebSocketServer({
 		noServer: true,
-		maxPayload: 16384,
+		// Only pages of this computer come here. The organizer pastes a whole list of words for a game at once.
+		maxPayload: 65536,
 		perMessageDeflate: false,
 	});
 	server.listen(port, "127.0.0.1");
@@ -121,7 +122,8 @@ export async function localScreen<S, P>(
 			const client = {
 				deliver: (body: unknown) => {
 					if (ws.readyState !== WebSocket.OPEN) return;
-					if (ws.bufferedAmount > 262144) {
+					// One answer may carry the organizer's whole list of words: nothing leaves this computer here.
+					if (ws.bufferedAmount > 4194304) {
 						ws.terminate();
 						return;
 					}

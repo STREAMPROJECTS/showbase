@@ -109,8 +109,11 @@ export interface DeskView {
 		seats: ({ id: string | null; name: string; online: boolean } | null)[];
 		hint: string;
 	};
+	/** How many are in the hall; an operator gets only the first of a big one. */
+	people: number;
 	hall: { id: string; name: string; hand: boolean; played: boolean; online: boolean; seat: number }[];
 	word?: string;
+	/** The organizer's own list; absent while it is the same as in the frame before. */
 	tasks?: TaskView[];
 	ready?: number;
 	log?: { at: number; text: string }[];

@@ -393,7 +393,7 @@ function operatorsCard(m: Model) {
 			people.length
 				? `<ul class="people roomy">${people
 						.map(
-							(p) => `<li class="friend${isWeak(p) ? " weak" : ""}"><span>${avatar(p.name, null, p.id)}</span><span class="friend-text"><b>${esc(p.name)}</b><small>${esc(p.path ? lineText({ ...p, role: "player" }) : "На этом компьютере")}</small></span>
+							(p) => `<li class="friend${p.online !== false && isWeak(p) ? " weak" : ""}"><span>${avatar(p.name, null, p.id)}</span><span class="friend-text"><b>${esc(p.name)}</b><small>${esc(p.online === false ? "Не в лобби, может вернуться" : p.path ? lineText({ ...p, role: "player" }) : "На этом компьютере")}</small></span>
 				<span class="friend-actions"><button class="pill small" type="button" data-act="revoke-operator" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${dis(!idle(m))}>Отозвать доступ</button></span></li>`,
 						)
 						.join("")}</ul>`

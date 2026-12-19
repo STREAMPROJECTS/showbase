@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
 import { randomUUID } from "node:crypto";
+import { Participants } from "../apps/host-cli/participants.js";
 import { Room, secret } from "../packages/host-runtime/index.js";
 import { counter } from "../games/test-game/index.js";
 import type { Role, Command, Join } from "../packages/protocol/index.js";
@@ -139,6 +140,21 @@ describe("room transactions and projections", () => {
 			}),
 		).toThrow("FORBIDDEN");
 	});
+	it("takes the controls back from an operator who has closed the page", () => {
+		const f = fixture(), peers = new Participants(f.room), req = f.join("admin");
+		const said: string[] = [];
+		const client = { deliver: () => {}, drop: (code: string) => said.push(code) };
+		peers.attach("a", req, client);
+		const [there] = peers.operators();
+		expect(there).toMatchObject({ role: "admin", online: true });
+		peers.detach("a");
+		expect(peers.operators()).toEqual([{ ...there, online: false }]);
+		expect(peers.kick(there?.id ?? "")).toBe(true);
+		expect(peers.operators()).toEqual([]);
+		peers.attach("b", { ...req, resume: true }, client);
+		expect(said).toEqual(["FORBIDDEN"]);
+		expect(peers.kick("nobody")).toBe(false);
+	});
 	it("lets several operators in by links of their own, and a withdrawn one never comes back", () => {
 		const f = fixture();
 		const links = Array.from({ length: 5 }, () => f.room.invite("admin"));
@@ -157,6 +173,9 @@ describe("room transactions and projections", () => {
 		expect(() => f.room.attach({ ...first.req, resume: true })).toThrow("FORBIDDEN");
 		expect(() => f.room.apply(first.actor, f.cmd("start", 0))).toThrow();
 		f.room.apply(second.actor, f.cmd("start", 0));
+		// Who has closed the page still holds the link: listed until the organizer takes it back.
+		f.room.detach(second.actor.id);
+		expect(f.room.operators()).toEqual([{ id: second.actor.id, name: "owner", role: "admin" }]);
 		// The organizer is not a guest of the room.
 		const owner = f.room.attach(f.join("owner"));
 		expect(f.room.removeGuest(owner.id)).toBe(false);

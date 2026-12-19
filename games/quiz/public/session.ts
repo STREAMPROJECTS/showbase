@@ -303,7 +303,7 @@ async function joined() {
 	gone = false;
 	if (suspect) shaky++;
 	suspect = false;
-	attempt = 0;
+	attempt = lostAt = 0;
 	refusals = 0;
 	saved.joined = true;
 	saved.invite = undefined;
@@ -512,13 +512,26 @@ class DirectChannel {
 // waiting for its timer.
 let check: (() => void) | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
+/** Since when the lobby has been out of reach; 0 while the page is in it. */
+let lostAt = 0;
+// Every attempt costs the free server, so a lobby that has been away for long is asked less often. An opened tab,
+// an unlocked phone and a new network ask at once (`nudge`).
+function pause() {
+	const quick = Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300;
+	lostAt ||= performance.now();
+	const away = performance.now() - lostAt;
+	if (isLocal || away < 60000) return quick;
+	return (away < 300000 ? 20000 : away < 900000 ? 60000 : 300000) * (0.8 + Math.random() * 0.4);
+}
+/** A hidden tab of a lobby that left long ago waits for its reader. */
+const asleep = () => !isLocal && document.hidden && lostAt > 0 && performance.now() - lostAt > 900000;
 function nudge() {
 	if (stopped || document.hidden) return;
 	if (online) return check?.();
 	if (retry === undefined) return check?.();
 	clearTimeout(retry);
 	retry = undefined;
-	attempt = 0;
+	attempt = lostAt = 0;
 	connect();
 }
 addEventListener("online", nudge);
@@ -527,6 +540,10 @@ document.addEventListener("visibilitychange", nudge);
 function connect() {
 	retry = undefined;
 	if (stopped) return;
+	if (asleep()) {
+		retry = setTimeout(connect, 300000);
+		return;
+	}
 	if (!/^[A-F0-9]{8}$/.test(room)) {
 		stopped = true;
 		return status({
@@ -546,7 +563,9 @@ function connect() {
 	const move: { to: "direct" | "turn"; after: string; held: string[] } = { to: "direct", after: "", held: [] };
 	// The public server answers this word by itself: a page that only watches costs it nothing.
 	const routed = target.hostname.endsWith(".workers.dev");
-	let heard = performance.now();
+	// When the server was asked and has not answered yet. A hidden tab wakes up once a minute, so time since the last
+	// frame says nothing about the line.
+	let unanswered = 0;
 	let beats = 0;
 	const channel =
 		isLocal || typeof RTCPeerConnection !== "function"
@@ -599,7 +618,8 @@ function connect() {
 		if (!online) return;
 		if (probe && performance.now() - probe.at > 12000) return disconnect();
 		if (routed && (!channel || channel.path === "relay") && socket.readyState === WebSocket.OPEN) {
-			if (performance.now() - heard > 17000) return disconnect();
+			if (unanswered && performance.now() - unanswered > 12000) return disconnect();
+			unanswered ||= performance.now();
 			socket.send("showbase:keepalive");
 			if (beats++ % 6) return;
 		}
@@ -627,7 +647,7 @@ function connect() {
 		);
 	};
 	socket.onmessage = (event) => {
-		heard = performance.now();
+		unanswered = 0;
 		if (event.data !== "showbase:alive") frame(String(event.data), false);
 	};
 	socket.onclose = () => {
@@ -737,10 +757,7 @@ function connect() {
 			});
 		}
 		cause = "";
-		retry = setTimeout(
-			connect,
-			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300,
-		);
+		retry = setTimeout(connect, pause());
 	}
 }
 

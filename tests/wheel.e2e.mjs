@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
+import { TaskList } from "../dist/games/wheel/store.js";
 import { sleep, stand } from "./stand.mjs";
 
 const shots = process.env.SHOWBASE_SHOTS;
@@ -18,10 +19,17 @@ before(async () => {
 after(() => browser.close());
 
 const phone = { width: 390, height: 844 }, desktop = { width: 1440, height: 900 }, scene = { width: 1920, height: 1080 };
-async function room(t) {
+async function room(t, words = []) {
 	const lab = await stand({ SHOWBASE_GAME_ID: "wheel-show", SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 	t.after(() => lab.close());
 	const device = await lab.setup("wheel");
+	if (words.length) {
+		const folder = join(device.env.SHOWBASE_DATA, "app");
+		mkdirSync(folder, { recursive: true });
+		const list = new TaskList(join(folder, "words.sqlite"));
+		list.add(words);
+		list.close();
+	}
 	let relay = await lab.relay();
 	const host = await lab.host(device);
 	await host.ready("room_online");
@@ -101,11 +109,11 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 		await pages[1].getByText("Вы играете в следующем раунде.").waitFor();
 		const viewer = await open(host.links.player, phone, "Зритель");
 		await viewer.getByRole("button", { name: "Хочу за барабан" }).waitFor();
-		await nameWord(owner, "Карусель", "Аттракцион, где лошадки бегут по кругу и никогда не обгоняют друг друга");
+		await nameWord(owner, "Молоко", "Его наливают в кофе, в кашу и коту в блюдце, а он всё равно просит ещё");
 		await Promise.all([shot(owner, "desk-ready"), shot(overlay, "scene-setup"), shot(pages[1], "phone-seated"), shot(viewer, "phone-hall")]);
 		await press(owner, "Начать раунд");
 		await until(pages[0], "turn");
-		assert.deepEqual(await board(overlay), Array(8).fill(""));
+		assert.deepEqual(await board(overlay), Array(6).fill(""));
 		assert.equal(await viewer.getByRole("button", { name: "Крутить барабан" }).count(), 0);
 		await shot(pages[0], "phone-turn");
 
@@ -129,7 +137,7 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 			}
 			const open = await board(page);
 			// Until the round is over nobody but the organizer has the word on the page.
-			if (now !== "done") for (const other of [...pages, viewer, overlay]) assert.ok(!(await other.content()).toUpperCase().includes("КАРУСЕЛЬ"));
+			if (now !== "done") for (const other of [...pages, viewer, overlay]) assert.ok(!(await other.content()).toUpperCase().includes("МОЛОКО"));
 			if (!back && now === "letter") {
 				// The tab reloads in the middle of the move: the same seat and the same sector.
 				back = true;
@@ -137,14 +145,14 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 				await until(page, "letter");
 				await page.getByText("Ваш ход", { exact: true }).waitFor();
 			}
-			const letter = [..."КАРУСЕЛЬ"].find((ch) => !open.includes(ch));
+			const letter = [..."МОЛОКО"].find((ch) => !open.includes(ch));
 			const before = await page.locator("#line").textContent();
 			await move(page, letter);
 			await page.waitForFunction((text) => document.querySelector("#line").textContent !== text, before, { timeout: 1500 }).catch(() => {});
 		}
 		for (const page of [...pages, viewer, overlay]) {
 			await until(page, "done");
-			assert.equal((await board(page)).join(""), "КАРУСЕЛЬ");
+			assert.equal((await board(page)).join(""), "МОЛОКО");
 			await page.locator(".seat.winner").waitFor();
 		}
 		assert.ok(back, "The round must have reached a letter");
@@ -189,6 +197,21 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 		await until(viewer, "done");
 		await viewer.getByText("Пётр Иванович угадывает слово!").waitFor();
 		await shot(viewer, "phone-phrase");
+	});
+
+	test("a list of a thousand words opens, and a long list is added at once", { timeout: 60000 }, async (t) => {
+		const hint = "Очень подробное задание. ".repeat(12).trim();
+		const { owner } = await room(t, Array.from({ length: 900 }, () => ({ word: "САМОВАР", hint })));
+		const size = (n) => owner.locator("#words h2 .count").filter({ hasText: new RegExp(`^${n}$`) }).waitFor();
+		await size(900);
+		await press(owner, "Добавить слова");
+		const lines = Array.from({ length: 100 }, () => `Маяк — ${hint}`.slice(0, 118)).join("\n");
+		assert.ok(lines.length > 11500 && lines.length <= 12000);
+		await owner.getByLabel("Слова с заданиями").fill(lines);
+		await press(owner, "Добавить");
+		await size(1000);
+		await press(owner, "Взять готовое");
+		await owner.waitForFunction(() => document.querySelector(".field input").value !== "");
 	});
 
 	test("an operator runs the round without the word, and the super game has its minute", { timeout: 90000 }, async (t) => {

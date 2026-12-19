@@ -32,6 +32,8 @@ interface Actor {
 interface Peer {
 	actor: Actor;
 	out: (body: Record<string, unknown>) => void;
+	/** Which edition of the word list this page has. */
+	words?: number;
 }
 /** Somebody who came by the player link: in the hall or at the wheel. */
 interface Guest {
@@ -78,6 +80,8 @@ export function openWheel(options: WheelOptions): RoomApp {
 	};
 	let state: State = store.load() ?? initial();
 	let closed = false;
+	/** The list of a thousand words goes to the organizer's page only when it has changed. */
+	let edition = 1;
 	const peers = new Map<string, Peer>();
 	const guests = new Map<string, Guest>();
 	for (let n = 0; n < Math.min(options.practice ?? 0, testNames.length); n++)
@@ -119,12 +123,18 @@ export function openWheel(options: WheelOptions): RoomApp {
 	function youView(guest: Guest): YouView {
 		return { seat: seatOf(guest.id), hand: guest.hand, name: guest.name };
 	}
+	/** An operator's page may be far away: of a big hall it gets those at the wheel, then those who ask for it. */
+	const hallShown = 100;
 	function deskView(owner: boolean): DeskView {
 		const seats = state.setup.seats;
+		const present = [...guests.values()].filter((g) => here(g.id));
+		const order = (g: Guest) => (seatOf(g.id) >= 0 ? 0 : 1) + (g.hand ? 0 : 2) + (state.played.includes(g.id) ? 4 : 0);
+		const shown = owner || present.length <= hallShown ? present : present.sort((a, b) => order(a) - order(b)).slice(0, hallShown);
 		return {
 			owner,
 			setup: { kind: state.setup.kind, seats: seats.map((s) => s && { id: s.id, name: s.name, online: s.id === null || here(s.id) }), hint: state.setup.hint },
-			hall: [...guests.values()].filter((g) => here(g.id)).map((g) => ({
+			people: present.length,
+			hall: shown.map((g) => ({
 				id: g.id, name: g.name, hand: g.hand, played: state.played.includes(g.id), online: true, seat: seatOf(g.id),
 			})),
 			log: state.log.slice(-40),
@@ -132,7 +142,6 @@ export function openWheel(options: WheelOptions): RoomApp {
 			...(owner
 				? {
 						word: state.round?.word ?? state.setup.word, join: entry, ready: readyTasks.length,
-						tasks: list.all().map(({ id, word, hint, used }) => ({ id, word, hint, used })),
 					}
 				: {}),
 		};
@@ -149,6 +158,11 @@ export function openWheel(options: WheelOptions): RoomApp {
 		}
 	}
 	const atDesk = (peer: Peer) => peer.actor.role === "owner" || peer.actor.role === "admin";
+	function withWords(peer: Peer, desk: DeskView): DeskView {
+		if (peer.actor.role !== "owner" || peer.words === edition) return desk;
+		peer.words = edition;
+		return { ...desk, tasks: list.all().map(({ id, word, hint, used }) => ({ id, word, hint, used })) };
+	}
 	function frame(peer: Peer, game = publicView(), desk?: DeskView) {
 		const guest = peer.actor.role === "player" ? guests.get(peer.actor.id) : undefined;
 		send(peer, {
@@ -156,7 +170,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 			...(guest ? { you: youView(guest) } : {}),
 			// Between rounds the scene tells the audience how to come in.
 			...(peer.actor.role === "overlay" ? { join: { site: entry.site, code: entry.code } } : {}),
-			...(atDesk(peer) ? { desk: desk ?? deskView(peer.actor.role === "owner") } : {}),
+			...(atDesk(peer) ? { desk: withWords(peer, desk ?? deskView(peer.actor.role === "owner")) } : {}),
 		});
 	}
 	function everyone() {
@@ -309,7 +323,10 @@ export function openWheel(options: WheelOptions): RoomApp {
 	function begin(from: State) {
 		const { word, task } = from.setup;
 		const next = start(from, clock());
-		if (!options.practice) list.spend(task, word);
+		if (!options.practice) {
+			list.spend(task, word);
+			edition++;
+		}
 		return next;
 	}
 	const kinds: readonly RoundKind[] = ["tour", "final", "super"];
@@ -350,10 +367,12 @@ export function openWheel(options: WheelOptions): RoomApp {
 				if (!tasks.length) refuse("NO_TASKS", "Впишите хотя бы одну строку: слово — задание.");
 				if (list.all().length + tasks.length > listLimit) refuse("LIST_FULL", `В списке помещается ${listLimit} слов.`);
 				list.add(tasks);
+				edition++;
 				return state;
 			}
 			case "task-del":
 				list.remove(text(data.id));
+				edition++;
 				return state;
 			case "start": {
 				// The word and the task come with the press: what is in the fields is what is played.
@@ -429,7 +448,10 @@ export function openWheel(options: WheelOptions): RoomApp {
 		receive(key, payload) {
 			const peer = peers.get(key);
 			if (!peer || closed || !record(payload)) return;
-			if (payload.op === "hello") return frame(peer);
+			if (payload.op === "hello") {
+				peer.words = 0;
+				return frame(peer);
+			}
 			if (payload.op === "identify") return identify(peer, payload);
 			const guest = guests.get(peer.actor.id);
 			if (payload.op === "hand" && guest) {

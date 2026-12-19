@@ -15,8 +15,13 @@ after(() => browser.close());
 /** Presses the button, lets `news` arrive while it is down, and lets go. */
 async function holding(page, button, news) {
 	await button.waitFor();
-	await button.scrollIntoViewIfNeeded();
-	const box = await button.boundingBox();
+	// A page that has just opened still draws itself and replaces the button between two questions: ask until it stands still.
+	let box = null;
+	for (let last, until = Date.now() + 10000; !box || box.x !== last?.x || box.y !== last?.y; await sleep(50)) {
+		assert.ok(Date.now() < until, "the button does not stand still");
+		last = box;
+		box = await button.scrollIntoViewIfNeeded().then(() => button.boundingBox()).catch(() => null);
+	}
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.down();
 	await news();

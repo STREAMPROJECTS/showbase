@@ -452,3 +452,16 @@ test("a rehearsal: the engine's computer players take the seats, choose and pres
 		return host.texts().some((t) => /^(CHOICE|PERSON|YOUTRY|TRY|ENDTRY|THINK|ANSWERS?)\n?/.test(t));
 	});
 }, 60_000);
+
+test("a newcomer is news for the organizer's desk, not for every viewer", async () => {
+	const { app } = lobby(await temp(), { helper: null });
+	const host = screen(app, "local/owner", owner);
+	const viewers = ["a", "b", "c"].map((id) => screen(app, id, player(id)));
+	await until("three in the list", () => host.lobby()?.waiting?.length === 3);
+	const before = viewers.map((v) => v.frames.length);
+	screen(app, "d", player("d"));
+	await until("the fourth in the list", () => host.lobby()?.waiting?.length === 4);
+	app.disconnect("d");
+	await until("the fourth gone", () => host.lobby()?.waiting?.length === 3);
+	expect(viewers.map((v) => v.frames.length)).toEqual(before);
+});

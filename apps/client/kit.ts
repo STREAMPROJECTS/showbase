@@ -20,6 +20,8 @@ export interface Participant {
 	path?: "direct" | "turn" | "relay";
 	rtt?: number;
 	drops?: number;
+	/** Operators only: whether the person is in the room now. */
+	online?: boolean;
 }
 export interface Waiting {
 	id: string;
@@ -55,7 +57,7 @@ export interface Runtime {
 	version?: string;
 	bytes?: number;
 	participants?: Participant[];
-	/** People the organizer gave a part of the controls to, who are in the room now. */
+	/** People the organizer gave a part of the controls to, in the room now or not. */
 	operators?: Participant[];
 	/** A lobby with test players: nothing of it is published or kept. */
 	rehearsal?: boolean;

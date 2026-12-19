@@ -202,7 +202,9 @@ export function nextKind(state: State): RoundKind {
 }
 /** The seats a round of this kind starts with: the winners meet in the final, its winner plays the super game. */
 export function seatsFor(state: State, kind: RoundKind): (Person | null)[] {
-	const people = kind === "super" ? (state.champion ? [state.champion] : []) : kind === "final" ? state.winners.slice(-seatCount) : [];
+	// Who has won two tours has one seat in the final.
+	const winners = state.winners.filter((p, n, all) => all.findIndex((other) => (p.id === null ? other.id === null && other.name === p.name : other.id === p.id)) === n);
+	const people = kind === "super" ? (state.champion ? [state.champion] : []) : kind === "final" ? winners.slice(-seatCount) : [];
 	return Array.from({ length: kind === "super" ? 1 : seatCount }, (_, n) => people[n] ?? null);
 }
 export function setKind(state: State, kind: RoundKind): State {

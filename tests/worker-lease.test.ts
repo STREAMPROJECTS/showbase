@@ -61,3 +61,62 @@ test("a refusal of the database closes the room at once", async () => {
 	await r.it.alarm();
 	expect(r.host.closed).toBe("DEVICE_UNAVAILABLE");
 });
+
+test("a guest who is faster than the database does not reach a Host that is still registering", async () => {
+	const sockets: ReturnType<typeof line>[] = [];
+	function line(tag: "host" | "peer", peer: string) {
+		let state: Record<string, unknown> = { isHost: tag === "host", peer, room: "1234ABCD", ready: false, count: 0, since: Date.now() };
+		return {
+			tag, peer, readyState: 1, closed: 0, got: [] as Record<string, unknown>[],
+			deserializeAttachment: () => structuredClone(state),
+			serializeAttachment(next: Record<string, unknown>) { state = structuredClone(next); },
+			send(text: string) { this.got.push(JSON.parse(text)); },
+			close(code: number) { this.closed ||= code; this.readyState = 3; },
+		};
+	}
+	vi.stubGlobal("WebSocketRequestResponsePair", class {});
+	const answers: ((r: Response) => void)[] = [];
+	vi.stubGlobal("fetch", () => new Promise<Response>((done) => answers.push(done)));
+	const it = new PilotRoom(
+		{
+			setWebSocketAutoResponse() {},
+			getWebSockets: (tag?: string) => sockets.filter((s) => s.readyState === 1 && (!tag || s.tag === tag || s.peer === tag)),
+			getWebSocketAutoResponseTimestamp: () => new Date(),
+			storage: { setAlarm: async () => {} },
+			waitUntil() {},
+		},
+		{ SUPABASE_URL: "https://database.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture", GATEWAY_SECRET: "fixture" },
+	);
+	const enter = (tag: "host" | "peer", peer: string) => {
+		const socket = line(tag, peer);
+		sockets.push(socket);
+		it.pending.set(peer, { timer: undefined });
+		return socket;
+	};
+	const guest = async (peer: string) => {
+		const socket = enter("peer", peer);
+		await it.webSocketMessage(socket, JSON.stringify({ v: 1, type: "join", room: "1234ABCD", role: "player", name: "Аня", proof: "a".repeat(64), resume: false }));
+		const token = socket.got[0]?.token;
+		if (token) await it.webSocketMessage(socket, JSON.stringify({ v: 1, type: "grant", token }));
+		return socket;
+	};
+	const yes = async () => {
+		await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0));
+		answers.shift()?.(Response.json(true));
+	};
+	const host = enter("host", "h");
+	const registering = it.webSocketMessage(host, JSON.stringify({ v: 1, type: "register", device: "d".repeat(64), room: "1234ABCD", transport: "prefer-direct" }));
+	await yes();
+	// The second question, about the lease, is still on its way.
+	await vi.waitFor(() => expect(answers).toHaveLength(1));
+	const early = await guest("early");
+	expect(early.got).toEqual([{ v: 1, type: "reject", code: "HOST_OFFLINE" }]);
+	expect(host.got).toEqual([]);
+	await yes();
+	await registering;
+	expect(host.got).toMatchObject([{ type: "registered", room: "1234ABCD" }]);
+	const late = await guest("late");
+	expect(late.closed).toBe(0);
+	expect(host.got.at(-1)).toMatchObject({ type: "attach", peer: "late" });
+	expect(host.closed).toBe(0);
+});

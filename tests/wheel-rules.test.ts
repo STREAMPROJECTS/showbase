@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import { alphabets, spinMs, thinkMs, wheel } from "../games/wheel/public/board.js";
 import {
-	after, box, boxPoints, cells, cleanWord, giveTurn, initial, judge, letter, must, nameLetters, openAt, pause, reveal, type Round, sector, setDesk,
+	after, box, boxPoints, cells, cleanWord, giveTurn, initial, judge, letter, must, nameLetters, newGame, openAt, pause, reveal, type Round, sector, setDesk,
 	setKind, setScore, setSeat, setTask, settle, spin, start, type State, word,
 } from "../games/wheel/rules.js";
 import { parseTasks, readyTasks } from "../games/wheel/tasks.js";
@@ -143,6 +143,19 @@ test("the last letter wins the round, and the last player left must name the wor
 	let solo = round("Карусель", ["Аня"]);
 	for (const ch of "КАР") solo = play(solo, at("points", 500), ch);
 	expect(must(now(box(solo, 0, 0)))).toBe(false);
+});
+
+test("who has won two tours has one seat in the final", () => {
+	let state = initial();
+	for (const [first, second] of [["Аня", "Борис"], ["Аня", "Вика"], ["Борис", "Аня"]] as const) state = after(word(round("Маяк", [first, second], state), "маяк", 0));
+	expect(state.setup).toMatchObject({ kind: "final", seats: [{ name: "Аня" }, { name: "Борис" }, null] });
+	// Players without a phone have only a name.
+	for (const name of ["Мария", "Пётр", "Мария"]) {
+		if (state.setup.kind === "final") state = newGame(state);
+		state = start(setTask(setSeat(state, 0, { id: null, name }), "Маяк", "Свет", null), 0);
+		state = after(word(state, "маяк", 0));
+	}
+	expect(state.setup).toMatchObject({ kind: "final", seats: [{ name: "Мария" }, { name: "Пётр" }, null] });
 });
 
 test("three tours lead to the final of their winners and to the super game", () => {

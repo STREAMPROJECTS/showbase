@@ -293,6 +293,15 @@ export class Room<S, P> {
 			return true;
 		});
 	}
+	/** Everybody who holds an operator's link of this room, in the room or not. */
+	operators() {
+		return this.db
+			.prepare(
+				"SELECT id,name FROM sessions WHERE role='admin' AND id NOT IN (SELECT session FROM removed_guests) ORDER BY rowid",
+			)
+			.all()
+			.map((row) => ({ id: String(row.id), name: String(row.name), role: "admin" as const }));
+	}
 	detach(id: string) {
 		this.db
 			.prepare(

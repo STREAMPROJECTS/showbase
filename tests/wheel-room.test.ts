@@ -188,7 +188,9 @@ test("the word, the wrong guesses, the full box and the next task reach nobody b
 		// A closed place says nothing about its letter.
 		expect(page.game().cells).toEqual(["К", "А", "Р", "", "", "", "", ""]);
 	}
-	expect(owner.desk()).toMatchObject({ word: "КАРУСЕЛЬ", tasks: [{ word: "СЕКРЕТИЩЕ", used: 0 }] });
+	expect(owner.desk()).toMatchObject({ word: "КАРУСЕЛЬ" });
+	expect(owner.frames.findLast((f) => f.desk?.tasks)?.desk?.tasks).toMatchObject([{ word: "СЕКРЕТИЩЕ", used: 0 }]);
+	for (const page of eyes) expect(page.frames.some((f) => f.desk?.tasks)).toBe(false);
 	expect(eyes.at(-1)?.desk()).not.toHaveProperty("word");
 	expect(eyes.at(-1)?.desk()).not.toHaveProperty("tasks");
 	expect(eyes[0]?.frames.every((f) => f.desk === undefined)).toBe(true);
@@ -278,6 +280,10 @@ test("the list of words serves every lobby; ready words do not repeat until all 
 	const id = owner.desk().tasks?.[0]?.id;
 	expect(owner.send("task-pick", { id })).toMatchObject({ ok: true });
 	owner.send("seat", { n: 0, name: "Гость" });
+	// The list goes to the page only when it has changed; a page that asks for everything gets it.
+	expect(owner.desk()).not.toHaveProperty("tasks");
+	first.app.receive(owner.key, { op: "hello" });
+	expect(owner.desk().tasks).toHaveLength(2);
 	expect(owner.send("start")).toMatchObject({ ok: true });
 	expect(owner.desk().tasks).toMatchObject([{ word: "МАЯК", used: 1 }, { word: "КОТ", used: 0 }]);
 	owner.send("reveal");

@@ -40,9 +40,9 @@ export class Participants<S, P> {
 			)
 			.map(({ actor: { id, name, role } }) => ({ id, name, role }));
 	}
-	/** Operators: people the organizer gave a part of the controls to. */
+	/** Operators: people the organizer gave a part of the controls to. One who has left can come back, so stays listed. */
 	operators() {
-		return [...this.peers.values()].filter(({ actor }) => actor.role === "admin").map(({ actor: { id, name, role } }) => ({ id, name, role }));
+		return this.room.operators().map((guest) => ({ ...guest, online: this.sessions.has(guest.id) }));
 	}
 	/** The organizer's own pages that are open now. */
 	screens() {
@@ -61,11 +61,13 @@ export class Participants<S, P> {
 		const peer = this.sessions.get(id);
 		const entry = peer && this.peers.get(peer);
 		const revision = this.room.game.rosterRoles && this.room.revision;
-		if (!peer || !entry || !this.room.removeGuest(id)) return false;
-		this.peers.delete(peer);
-		this.sessions.delete(id);
-		this.app?.disconnect(peer);
-		entry.client.drop("FORBIDDEN");
+		if (!this.room.removeGuest(id)) return false;
+		if (peer && entry) {
+			this.peers.delete(peer);
+			this.sessions.delete(id);
+			this.app?.disconnect(peer);
+			entry.client.drop("FORBIDDEN");
+		}
 		if (revision !== undefined && revision !== this.room.revision)
 			this.broadcast();
 		return true;
