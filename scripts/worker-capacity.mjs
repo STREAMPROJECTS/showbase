@@ -165,8 +165,8 @@ try {
 	// A Host whose provider freezes lines takes a little through each and changes them; the guests stay where they are.
 	const line = { id: randomUUID(), bytes: 8000 }, device = randomBytes(32).toString("hex");
 	const heardThere = [], perLine = [];
-	let current, got = 0, given = 0;
-	const tell = (frame) => { given++; current.send(JSON.stringify(frame)); };
+	let current, got = 0, given = [], repeated = 0;
+	const tell = (frame) => { given.push(frame); current.send(JSON.stringify(frame)); };
 	async function dial() {
 		const next = await connect("host");
 		const seen = { frames: 0, bytes: 0 };
@@ -175,12 +175,14 @@ try {
 		const registered = await next.next((m) => m.type === "registered");
 		const old = current;
 		current = next.ws;
-		if (old) {
-			assert.equal(registered.got, given);
-			next.send({ v: 1, type: "take", got });
-			await next.next((m) => m.type === "taken");
-		}
-		got = given = 0;
+		// Like the program: what the server had not read when it let the new line in is said again there.
+		const rest = old ? given.slice(registered.got) : [];
+		given = [];
+		if (old) next.send({ v: 1, type: "take", got });
+		got = 0;
+		for (const frame of rest) tell(frame);
+		repeated += rest.length;
+		if (old) await next.next((m) => m.type === "taken");
 		const take = (text) => {
 			if (current !== next.ws) return;
 			const m = JSON.parse(text);
@@ -268,7 +270,7 @@ try {
 	await all("ping", 300 + 20 * steps);
 	for (const { peer } of thin) assert.deepEqual(heardThere.filter((m) => m.type === "ping" && m.peer === peer).map((m) => Number(m.id.slice(0, 8))), Array.from({ length: steps }, (_, n) => n));
 	const heaviest = Math.max(...loads.map((load) => load.bytes)), longest = Math.max(...loads.map((load) => load.frames));
-	console.log(JSON.stringify({ pages: pages.length, linesPerPage: loads.length / pages.length, framesPerLine: longest, bytesPerLine: heaviest }));
+	console.log(JSON.stringify({ pages: pages.length, linesPerPage: loads.length / pages.length, framesPerLine: longest, bytesPerLine: heaviest, repeated }));
 	assert.ok(heaviest < 10000 && longest <= 12, "A line must end before a provider freezes it");
 	for (const page of pages) page.link.close();
 	await all("detach", 21);

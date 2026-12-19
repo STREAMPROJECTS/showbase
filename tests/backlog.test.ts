@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { Backlog, type ShortLine } from "../packages/protocol/backlog.js";
+import { Backlog, type ShortLine, tooBig } from "../packages/protocol/backlog.js";
 
 const frame = (type: string, peer: string, size = 10) => ({ v: 1, type, peer, text: "x".repeat(size) });
 const items = (messages: string[]) =>
@@ -113,7 +113,8 @@ test("a server that has slept says so when something was lost with its memory", 
 test("nobody can send the Host a message that is too big for it", () => {
 	for (const line of [{ sent: 0, frames: 0 }, { bytes: 8000, sent: 0, frames: 0 }] as ShortLine[]) {
 		const backlog = new Backlog();
-		expect(() => backlog.pass(line, frame("dispatch", "a", 16384))).toThrow("INVALID_PAYLOAD");
+		expect(tooBig(frame("dispatch", "a", 16384))).toBe(true);
+		expect(tooBig(frame("dispatch", "a", 16200))).toBe(false);
 		for (const n of [1, 2]) expect(backlog.pass(line, frame("dispatch", "a", 16200)).join("").length).toBeLessThan(16384 * n);
 		expect(Math.max(0, ...backlog.flush({ bytes: 8000, sent: 0, frames: 0 }).map((text) => text.length))).toBeLessThanOrEqual(16384);
 	}

@@ -15,7 +15,7 @@ import {
 	errorCode,
 } from "../../packages/protocol/index.ts";
 
-import { Backlog } from "../../packages/protocol/backlog.ts";
+import { Backlog, tooBig } from "../../packages/protocol/backlog.ts";
 import { canAdmitSocket } from "./capacity.ts";
 
 const send = (socket, value) => socket.send(JSON.stringify(value));
@@ -160,6 +160,7 @@ export class PilotRoom {
 	toHost(host, frame) {
 		const s = host.deserializeAttachment();
 		s.line ??= { sent: 0, frames: 0 };
+		if (tooBig(frame)) reject("INVALID_PAYLOAD");
 		if (this.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
 		const texts = this.backlog.pass(s.line, frame);
 		host.serializeAttachment(s);

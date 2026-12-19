@@ -1,8 +1,6 @@
 // Some providers freeze a connection to a foreign server after about 16 KB or two dozen packets (ADR 0036). Whoever
 // sits behind one, the organizer or a player, asks for short lines: the server puts only a little into each, keeps
 // the rest here and asks for the next line.
-import { reject } from "./index.js";
-
 export interface ShortLine {
 	/** How much this line may carry; without it the line is an ordinary one. */
 	bytes?: number | undefined;
@@ -26,6 +24,8 @@ const single = 16300;
 const piece = 1500;
 const more = '{"v":1,"type":"more"}';
 const measure = new TextEncoder();
+/** Is this frame of a guest more than a Host takes? */
+export const tooBig = (frame: unknown) => measure.encode(JSON.stringify(frame)).length > single;
 
 export class Backlog {
 	private items: Waiting[] = [];
@@ -55,7 +55,6 @@ export class Backlog {
 		}
 		const text = JSON.stringify(frame);
 		const size = measure.encode(text).length;
-		if (!this.pieces && size > single) reject("INVALID_PAYLOAD");
 		if (!line.bytes && !this.items.length) return [text];
 		if (this.pieces && size > 3000) {
 			const out: string[] = [];

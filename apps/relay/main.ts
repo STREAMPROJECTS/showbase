@@ -21,7 +21,7 @@ import {
 import { registry, origin, relayOrigin, port } from "../config.js";
 import { Devices } from "./devices.js";
 import { createInterface } from "node:readline";
-import { Backlog, type ShortLine } from "../../packages/protocol/backlog.js";
+import { Backlog, tooBig, type ShortLine } from "../../packages/protocol/backlog.js";
 import { configuredRendezvous } from "./rendezvous.js";
 import { site } from "../web/serve.js";
 import { configuredDirectory, type DirectoryPublisher } from "./directory.js";
@@ -164,6 +164,7 @@ function say(target: WebSocket, peer: string, body: unknown) {
 /** Everything a guest says goes to the Host through here. */
 function toHost(route: Route, frame: { v: 1; type: string; peer: string; [key: string]: unknown }) {
 	if (route.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
+	if (tooBig(frame)) reject("INVALID_PAYLOAD");
 	for (const text of route.backlog.pass(route.short, frame)) write(route.socket, text);
 }
 const rooms = new Map<string, Route>();
