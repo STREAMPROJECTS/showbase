@@ -128,13 +128,14 @@ export class Room<S, P> {
 		const token = secret();
 		this.transaction(() => {
 			this.db.prepare("DELETE FROM invites WHERE expires<=?").run(Date.now());
-			if (role === "player" || role === "spectator") {
-				// Keep independently issued invitations bounded while preserving the latest ones.
+			if (role === "player" || role === "spectator" || role === "admin" || role === "overlay") {
+				// Keep independently issued invitations bounded while preserving the latest ones. A link for a second
+				// operator, or for a second OBS source, must not kill the first one's.
 				this.db
 					.prepare(
-						"DELETE FROM invites WHERE rowid IN (SELECT rowid FROM invites WHERE role=? ORDER BY expires DESC,rowid DESC LIMIT -1 OFFSET 255)",
+						"DELETE FROM invites WHERE rowid IN (SELECT rowid FROM invites WHERE role=? ORDER BY expires DESC,rowid DESC LIMIT -1 OFFSET ?)",
 					)
-					.run(scope);
+					.run(scope, role === "admin" || role === "overlay" ? 3 : 255);
 			} else {
 				this.db.prepare("DELETE FROM invites WHERE role=?").run(scope);
 			}
@@ -277,7 +278,7 @@ export class Room<S, P> {
 		return this.transaction(() => {
 			const guest = this.db
 				.prepare(
-					"SELECT role FROM sessions WHERE id=? AND role IN ('player','spectator')",
+					"SELECT role FROM sessions WHERE id=? AND role IN ('player','spectator','admin')",
 				)
 				.get(id);
 			if (!guest) return false;
@@ -397,6 +398,8 @@ export class Room<S, P> {
 		const req = parse(command, input);
 		if (req.room !== this.code) reject("ROOM_NOT_FOUND");
 		return this.transaction(() => {
+			// The line of a removed guest is closed as well; their rights end here, whatever still arrives.
+			if (this.db.prepare("SELECT 1 FROM removed_guests WHERE session=?").get(actor.id)) reject("FORBIDDEN");
 			const request = JSON.stringify([
 				req.kind,
 				req.payload,

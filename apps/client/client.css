@@ -164,6 +164,7 @@ img { display:block; max-width:100% }
 .status-chip.wait i { background:var(--yellow) }
 .page-card .status-chip,.page-card .meta-chip { background:var(--surface-2); border:1.5px solid var(--line-soft) }
 .notice { display:flex; align-items:center; gap:10px; margin-bottom:18px; padding:12px 16px; border-radius:16px; background:rgba(255,213,46,.12); color:var(--yellow); font-weight:680 }
+.notice.rehearsal { margin:18px 0 0 }
 .pixel-title {
  display:inline; padding:6px 12px 4px; background:var(--ink); color:#fff; font:500 clamp(28px,3.2vw,46px)/1.32 var(--pixel); letter-spacing:.03em;
  text-transform:uppercase; box-decoration-break:clone; -webkit-box-decoration-break:clone; border-radius:8px; word-break:keep-all;
@@ -178,6 +179,7 @@ h3.pixel-title { font-size:22px }
 .page-card { padding:22px; border-radius:var(--r-panel); background:rgba(19,19,20,.94); border:1.5px solid var(--line-soft) }
 .page-card > h2 { margin-bottom:12px }
 .page-card p + .button-row,.page-card p + .play-button,.page-card p + .pill { margin-top:14px }
+.page-card .button-row + p { margin-top:18px }
 .card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px }
 .card-head .count { margin-left:4px }
 .stack { display:grid; gap:18px; align-content:start; min-width:0 }
@@ -270,7 +272,7 @@ h3.pixel-title { font-size:22px }
  position:relative; z-index:2; display:flex; flex-wrap:wrap; align-items:center; gap:16px 24px; margin:-38px 22px 0; padding:16px 18px; border-radius:22px;
  background:rgba(15,15,16,.97); border:1.5px solid var(--line-soft); box-shadow:0 18px 40px rgba(0,0,0,.45);
 }
-.play-main { display:flex; align-items:center; gap:10px }
+.play-main { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0 }
 .play-stats { display:flex; gap:28px; flex:1 1 220px; min-width:0 }
 .menu { margin-left:auto; flex:none }
 .play-stats div { display:grid; gap:2px; min-width:0 }
@@ -433,12 +435,13 @@ h3.pixel-title { font-size:22px }
 .lobby-grid { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr); gap:18px; margin-top:18px }
 .host-card { background:linear-gradient(rgba(184,236,47,.08),transparent 70%),rgba(19,19,20,.94) }
 .invites { display:grid; gap:10px }
-.invite { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:14px; padding:12px 14px; border-radius:18px; background:var(--surface-2) }
-.invite > div:nth-child(2) { display:grid; min-width:0 }
+.invite { display:flex; flex-wrap:wrap; align-items:center; gap:12px 14px; padding:12px 14px; border-radius:18px; background:var(--surface-2) }
+.invite > div:nth-child(2) { display:grid; flex:1 1 200px; min-width:0 }
 .invite b { font-weight:800 }
 .invite small { color:var(--muted); font-size:12.5px }
 .invite-icon { display:grid; place-items:center; width:42px; height:42px; border-radius:13px; background:var(--surface-3); color:var(--lime) }
 .invite-actions { display:flex; gap:8px }
+.operators-card .invite { margin-top:12px }
 .password-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; padding:10px 14px; border-radius:14px; background:var(--surface-2); font-weight:680 }
 .password-row span { display:inline-flex; align-items:center; gap:8px }
 .squad-call { background:linear-gradient(rgba(122,99,255,.18),rgba(122,99,255,.04)),rgba(19,19,20,.94); border-color:rgba(122,99,255,.5) }

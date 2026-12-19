@@ -1,6 +1,7 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
 import {fetchPackage,readPackage} from "./module-package.mjs";
-import { exportResults } from "./results.mjs";
+import { exportResults, keep, roundRow } from "./results.mjs";
+import { clearRooms, keepDays, pastRooms, rehearsalMark } from "./rooms.mjs";
 import { readiness } from "./readiness.mjs";
 import { lobbyAnswers, siteAnswers } from "./way-in.mjs";
 import { networkKind } from "./dist/apps/host-cli/network-check.js";
@@ -226,10 +227,18 @@ async function restoreInstalled() {
 	modulePath = join(bundle, "dist", "games", game.directory);
 }
 const { site: publicSite, relay: publicRelay } = deployment;
+const sitePort = Number(process.env.SHOWBASE_PLATFORM_PORT || (deployment.scope === "lotomal-lab" ? 4386 : 4380));
+// The one address for OBS: it is added once and shows whatever lobby runs on this computer.
+const sceneAddress = `http://127.0.0.1:${sitePort}/obs/`;
 let publicRoom = false,
 	pairingId = "";
+// A rehearsal is the same lobby with test players: nothing of it reaches the catalog, profiles, streams or the
+// journal, and its folder goes when it stops.
+let rehearsal = false;
+const testPlayers = 3;
 let allowGuests = true,
 	participants = [],
+	operators = [],
 	waiting = [],
 	screens = { owner: 0, overlay: 0 },
 	appReady = null;
@@ -251,7 +260,7 @@ let recovering = false;
 let queue = Promise.resolve();
 const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
 function presenceKey() {
-	if (fieldPilot) return "";
+	if (fieldPilot || (active && rehearsal)) return "";
 	const id = active && publicRoom ? active : config.lastPublicRoom;
 	if (!id) return "";
 	try {
@@ -276,6 +285,24 @@ async function check() {
 	probing = false;
 	if (active === lobby) probe = { network, site, link: seen, checked: true };
 	notify();
+}
+// What closed lobbies hold on the disk. Counted when it changes, not with every state.
+let past = { count: 0, bytes: 0 };
+function countPast() {
+	try {
+		const rooms = pastRooms(config.data, active);
+		past = { count: rooms.length, bytes: rooms.reduce((sum, room) => sum + room.bytes, 0) };
+	} catch {
+		past = { count: 0, bytes: 0 };
+	}
+}
+// Old lobbies go by themselves once a start; a rehearsal a crash left behind goes with them.
+function tidy() {
+	if (fieldPilot) return;
+	try {
+		clearRooms(config.data, { active });
+	} catch {}
+	countPast();
 }
 function readinessNow() {
 	if (!host || !localReady) return null;
@@ -318,6 +345,10 @@ function readState() {
 		participants,
 		waiting,
 		readiness: readinessNow(),
+		operators,
+		rehearsal: (Boolean(host) || recovering) && rehearsal,
+		past: { ...past, days: keepDays },
+		scene: platformReady ? sceneAddress : "",
 		running: Boolean(host) || recovering,
 		recovering,
 		room: host || recovering ? active : null,
@@ -360,7 +391,7 @@ function publish() {
 		expiresAt: Date.now() + 12000,
 	};
 	atomic(routeFile, entry);
-	if (config.listed) atomic(publicFile, entry);
+	if (config.listed && !rehearsal) atomic(publicFile, entry);
 	else if (existsSync(publicFile)) unlinkSync(publicFile);
 }
 function unpublish() {
@@ -386,7 +417,9 @@ function envFor(dir) {
 		SHOWBASE_RELAY_ONLY: "0",
 		SHOWBASE_SIGNALING: "wss",
 		SHOWBASE_ALLOW_GUEST_CODES: allowGuests ? "yes" : "no",
-		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests ? "yes" : "no",
+		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests && !rehearsal ? "yes" : "no",
+		...(rehearsal ? { SHOWBASE_PRACTICE: String(testPlayers) } : {}),
+		...(fieldPilot ? {} : { SHOWBASE_SCENE_ORIGIN: new URL(sceneAddress).origin }),
 		SHOWBASE_GAME_ID: game.id,
 		SHOWBASE_LOTOMAL_FIELD: fieldPilot ? "1" : "0",
 		SHOWBASE_TRANSPORT: config.mode,
@@ -485,12 +518,16 @@ async function stop() {
 	links = active = undefined;
 	pairingId = "";
 	participants = [];
+	operators = [];
 	waiting = [];
 	screens = { owner: 0, overlay: 0 };
 	appReady = null;
 	probe = {};
 	publicRoom = false;
 	await Promise.all([stopChild(h, true), stopChild(r)]);
+	if (rehearsal) clearRooms(config.data, { before: 0 });
+	rehearsal = false;
+	countPast();
 	notify();
 }
 async function availablePort(preferred) {
@@ -522,17 +559,19 @@ async function startRelay(env) {
 	return cp;
 }
 // Every lobby starts fresh: a lobby that stopped, or whose computer restarted, is not resumed.
-async function start() {
+async function start(practice = false) {
 	mayChange();
 	if (!installed()) throw Error("Установите проверенный модуль из магазина");
 	const id = randomUUID(),
 		dir = roomDir(id);
 	mkdirSync(dir, { recursive: true });
+	rehearsal = practice;
+	if (practice) writeFileSync(join(dir, rehearsalMark), "");
 	active = id;
 	crashes = [];
 	publicRoom = fieldPilot || (!game.externalPackage && config.publicPilot === true);
 	// Lotomal has one player link for everyone; the lobby itself can carry a password.
-	allowGuests = (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false;
+	allowGuests = (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false || rehearsal;
 	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(config.localGamePort ?? 4317);
 	try {
@@ -589,7 +628,7 @@ async function launch(id, dir) {
 				notify();
 			}
 			if (m.event === "room_online") {
-				if (publicRoom && config.lastPublicRoom !== id) {
+				if (publicRoom && !rehearsal && config.lastPublicRoom !== id) {
 					config.lastPublicRoom = id;
 					atomic(prefs, config);
 				}
@@ -600,8 +639,17 @@ async function launch(id, dir) {
 				notify();
 			}
 			// Round results go to the organizer's client, which reports them with its own session.
-			if (m.event === "round_finished" && publicRoom && Array.isArray(m.players)) {
-				const players = m.players.filter(p => typeof p?.ticket === "string" || p?.organizer === true);
+			if (m.event === "round_finished" && !rehearsal && Array.isArray(m.players)) {
+				try {
+					keep(config.data, roundRow({ room: id, gameId: game.id, title: game.title, event: m }));
+				} catch {
+					emit({ type: "error", message: "Раунд не записался в журнал результатов: проверьте место на диске." });
+				}
+			}
+			if (m.event === "round_finished" && !rehearsal && publicRoom && Array.isArray(m.players)) {
+				// The site gets a ticket and a place; names stay in the journal on this computer.
+				const players = m.players.filter(p => typeof p?.ticket === "string" || p?.organizer === true)
+					.map(({ ticket, organizer, won, rank, seconds }) => ({ ...(ticket ? { ticket } : {}), ...(organizer ? { organizer } : {}), won, rank, seconds }));
 				if (players.length) emit({ type: "round", room: m.room, device: pairingId, gameId: game.id,
 					round: m.round, seconds: m.seconds, players });
 			}
@@ -616,6 +664,7 @@ async function launch(id, dir) {
 			if (host !== cp) return;
 			if (m?.type === "roster" && Array.isArray(m.guests)) {
 				participants = m.guests;
+				operators = Array.isArray(m.operators) ? m.operators : [];
 				waiting = Array.isArray(m.waiting) ? m.waiting : [];
 				if (m.screens) screens = m.screens;
 				appReady = m.ready ?? null;
@@ -639,6 +688,14 @@ async function launch(id, dir) {
 			}
 		}, 3000);
 	}
+}
+// Which lobby the scene shows, with a fresh one-time link to it; a game without a scene shows nothing.
+async function currentScene() {
+	if (!host || !links?.local_overlay || !localReady) return {};
+	const fresh = wait(host, "invites_ready", 4000), room = active;
+	host.stdin.write("invite local_overlay\n");
+	await fresh;
+	return room === active ? { room, url: links.local_overlay } : {};
 }
 let originalLab;
 async function action(m) {
@@ -687,7 +744,8 @@ async function action(m) {
 				if (!fieldPilot) config.publicPilot = m.value === "public";
 				atomic(prefs, config);
 			}
-			await start();
+			if (m.rehearsal === true && fieldPilot) throw Error("В закрытом пилоте репетиции нет");
+			await start(m.rehearsal === true);
 			break;
 		case "stop":
 			await stop();
@@ -723,7 +781,7 @@ async function action(m) {
 			if (m.value && !(active ? allowGuests : config.guests !== false))
 				throw Error("Комната требует ролевое приглашение");
 			config.listed = m.value;
-			if (host?.stdin.writable)
+			if (host?.stdin.writable && !rehearsal)
 				host.stdin.write(m.value ? "listing on\n" : "listing off\n");
 			atomic(prefs, config);
 			publish();
@@ -735,12 +793,19 @@ async function action(m) {
 			config.data = join(resolve(m.value), "ShowbaseData");
 			mkdirSync(config.data, { recursive: true });
 			atomic(prefs, config);
+			countPast();
 			break;
 		case "export-results":
 			mayChange();
 			if(typeof m.value !== "string") throw Error("Выберите новый файл");
-			exportResults(config.data,m.value);
+			if (!exportResults(config.data,m.value)) emit({ type: "error", message: "Сыгранных раундов пока нет: файл пустой." });
 			break;
+		case "clear-rooms": {
+			const { left } = clearRooms(config.data, { active, before: Infinity });
+			countPast();
+			if (left) throw Error("Часть лобби осталась: их файлы заняты другой программой или не читаются.");
+			break;
+		}
 		case "room-password": {
 			if (!host || !localReady || publicRoom || allowGuests || game.id !== "lotomal" ||
 				typeof m.value !== "string" || m.value.length > 60) throw Error("Требуется приватная локальная комната Lotomal");
@@ -759,7 +824,7 @@ async function action(m) {
 			if (
 				!host?.connected ||
 				typeof m.value !== "string" ||
-				!participants.some((p) => p.id === m.value)
+				![...participants, ...operators].some((p) => p.id === m.value)
 			)
 				throw Error("Участник вышел из комнаты");
 			const childHost = host;
@@ -780,6 +845,7 @@ async function action(m) {
 				});
 			});
 			participants = participants.filter((p) => p.id !== m.value);
+			operators = operators.filter((p) => p.id !== m.value);
 			break;
 		}
 		case "link": {
@@ -843,7 +909,6 @@ async function updatePresence(value) {
 }
 let localSite,
 	platformReady = false;
-const sitePort = Number(process.env.SHOWBASE_PLATFORM_PORT || (deployment.scope === "lotomal-lab" ? 4386 : 4380));
 if ((await availablePort(sitePort)) === sitePort) {
 	localSite = child(
 		"scripts/alpha-server.mjs",
@@ -870,6 +935,17 @@ if ((await availablePort(sitePort)) === sitePort) {
 			}
 		},
 	);
+	// The one address of the OBS scene asks which lobby is on; the answer is a fresh one-time link.
+	localSite.on("message", (ask) => {
+		if (ask?.type !== "scene" || typeof ask.id !== "string") return;
+		const site = localSite;
+		const answer = (scene) => {
+			if (site.connected) site.send({ type: "scene", id: ask.id, ...scene }, () => {});
+		};
+		if (active && ask.have === active) return answer({ room: active });
+		// In turn with the commands: two links asked at once would mix up.
+		queue = queue.then(currentScene).then(answer, () => answer({}));
+	});
 	localSite.once("exit", () => {
 		platformReady = false;
 		notify();
@@ -909,4 +985,4 @@ input.on("close", () => {
 		.finally(() => process.exit(0));
 });
 unpublish();
-queue = queue.then(() => restoreInstalled()).catch(() => {}).then(() => notify());
+queue = queue.then(() => restoreInstalled()).catch(() => {}).then(() => tidy()).then(() => notify());

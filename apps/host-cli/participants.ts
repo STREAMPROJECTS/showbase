@@ -40,6 +40,10 @@ export class Participants<S, P> {
 			)
 			.map(({ actor: { id, name, role } }) => ({ id, name, role }));
 	}
+	/** Operators: people the organizer gave a part of the controls to. */
+	operators() {
+		return [...this.peers.values()].filter(({ actor }) => actor.role === "admin").map(({ actor: { id, name, role } }) => ({ id, name, role }));
+	}
 	/** The organizer's own pages that are open now. */
 	screens() {
 		const open = { owner: 0, overlay: 0 };

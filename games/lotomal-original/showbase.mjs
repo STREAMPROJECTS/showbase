@@ -9,7 +9,7 @@ export const manifest = Object.freeze({
 	manifestVersion: 1,
 	sdkVersion: 1,
 	id: "lotomal",
-	version: "0.2.1",
+	version: "0.3.0",
 	stateVersion: 1,
 });
 const themes = {
@@ -33,6 +33,8 @@ const profilePicture = (x, site) =>
 		(x.startsWith(`${site}/api/avatar?u=`) && /^\/api\/avatar\?u=[0-9a-f-]{36}&v=[1-9][0-9]{0,8}$/.test(x.slice(site.length))))
 		? x
 		: undefined;
+// The test players of a rehearsal: a person's name for the scene, and never taken for a real player.
+const testNames = ["Аня", "Борис", "Вика", "Гоша", "Даша", "Егор"].map((name) => `${name} (тест)`);
 const text = (x, max) => typeof x === "string" && x.length <= max;
 
 function originalRole(actor) {
@@ -64,9 +66,9 @@ export function parts(body) {
 }
 
 /**
- * @param {{file: string, link: (kind: "player" | "admin" | "overlay") => string, round?: (event: object) => void, host?: {name: string, avatar?: string}}} options
+ * @param {{file: string, link: (kind: "player" | "admin" | "overlay") => string, round?: (event: object) => void, host?: {name: string, avatar?: string}, practice?: number, pause?: () => number}} options
  */
-export function openLotomal({ file, link, round = () => {}, host }) {
+export function openLotomal({ file, link, round = () => {}, host, practice = 0, pause = () => 900 + Math.random() * 2600 }) {
 	const state = originalState(file);
 	// Uploaded avatars live on the site that serves the player page.
 	const site = new URL(link("player")).origin;
@@ -141,6 +143,7 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 		for (const p of lobby.players.values()) {
 			const ticket = tickets.get(p.id);
 			players.push({
+				name: state.store.getUser(p.id)?.nickname ?? "",
 				// The organizer's seat is counted for the signed-in organizer: the client adds its own ticket.
 				...(ticket ? { ticket } : p.id === state.ids.owner ? { organizer: true } : {}),
 				won: p.id === lobby.winner_id,
@@ -150,6 +153,40 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 		}
 		round({ round: `${lobby.id}/${lobby.started_at}`, seconds, drawn: lobby.drawn.length, players });
 	}
+	// Test players take seats through the same commands as people and cover a number a little later than it is drawn.
+	const testers = testNames.slice(0, practice).map((name, i) => {
+		// A line of their own, so that the organizer sees them in the room; nobody reads it.
+		const session = new network.Session({ readyState: 1, bufferedAmount: 0, send() {}, terminate() {} }, randomUUID());
+		state.hub.add(session);
+		return { role: `playertest${i + 1}`, name, session };
+	});
+	const hands = new Set();
+	const order = (role, command, session = null) => state.action(role, { ...command, commandId: randomUUID() }, session);
+	function seatTesters() {
+		const lobby = state.lobby();
+		if (!lobby || closed) return;
+		for (const { role, name, session } of testers) {
+			session.authUserId = state.admitPlayer(role, name);
+			order(role, { action: "join_lobby", code: lobby.code }, session);
+		}
+	}
+	function coverNumber(number) {
+		const lobby = state.lobby();
+		if (lobby?.status !== "playing") return;
+		const started = lobby.started_at;
+		for (const { role } of testers) {
+			if (!lobby.players.get(state.ids[role])?.cardSet.has(number)) continue;
+			const hand = setTimeout(() => {
+				hands.delete(hand);
+				const now = state.lobby();
+				if (closed || now?.id !== lobby.id || now.status !== "playing" || now.started_at !== started || !now.drawnSet.has(number)) return;
+				const before = roundState();
+				order(role, { action: "mark_cell", lobbyId: now.id, number });
+				finished(before);
+			}, pause());
+			hands.add(hand);
+		}
+	}
 	function dispatch(peer, command, session) {
 		// A closed lobby retires player seats; the next command of that player takes a fresh one.
 		if (peer.role.startsWith("player")) seat(peer);
@@ -157,7 +194,11 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 		const lobby = before?.id;
 		const result = state.action(peer.role, command, session);
 		finished(before);
-		if (lobby !== state.lobby()?.id) announce();
+		if (lobby !== state.lobby()?.id) {
+			seatTesters();
+			announce();
+		}
+		if (testers.length && command.action === "draw_number" && result.type === "number_drawn") coverNumber(result.number);
 		return result;
 	}
 	function profile(peer, user) {
@@ -286,6 +327,7 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 	}
 
 	ensureLobby();
+	seatTesters();
 	return {
 		manifest,
 		connect(key, actor, out, relay = true) {
@@ -348,6 +390,7 @@ export function openLotomal({ file, link, round = () => {}, host }) {
 		},
 		close() {
 			closed = true;
+			for (const hand of hands) clearTimeout(hand);
 			for (const key of [...peers.keys()]) this.disconnect(key);
 			state.close();
 		},

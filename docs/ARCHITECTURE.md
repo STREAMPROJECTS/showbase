@@ -77,6 +77,8 @@ Use pnpm workspace, TypeScript strict, supported Node LTS, lockfile, Vitest (uni
 
 ## 3. Game transport
 
+С версии 0.7 обычное лобби работает так ([ADR 0036](adr/0036-everybody-gets-in.md)): игрок сразу входит через сервер Showbase по WSS, одновременно Host и страница ищут прямой канал WebRTC и переводят на него игру без перерыва. Если прямого пути нет, игрок остаётся на сервере. Правила и карточки в обоих случаях только в Host. Ниже описаны общие требования и режимы, от которых это устройство произошло.
+
 ### 3.1 Protected connections and fallback
 
 Public rooms use a TLS WebSocket relay by default to hide host's public IP from participants (relay provider still observes network metadata). Host creates outbound authenticated WSS, no port forwarding. Browser uses HTTPS app + WSS. Relay forwards validated routing envelopes, no game logic. Host processes commands, emits per-recipient views. No arbitrary URL forwarding or open proxy. Baseline can run on a tiny development service, but bandwidth/concurrency still scale with usage; measure before pricing. TLS protects each hop; relay may see payloads. If host-to-browser E2E is needed, design authenticated key agreement and use audited primitives separately, not custom crypto.
@@ -98,6 +100,8 @@ Use explicit version negotiation (supported protocol ranges, game version, SDK v
 ## 4. Local storage and data
 
 Host SQLite WAL with explicit migrations and transaction boundaries, single writer per room. Store rooms, module ID/version, state/revision, sessions/roles and hashed resume proofs, committed commands/results/dedup, optional event history, timestamps. Version-pinned room; backup/export on owner request; keep secrets off central. Atomic state+revision+dedup commit; after crash between commit and send, next reconnect sees correct state, replay returns prior ACK. Filesystem backups use SQLite-consistent snapshot/backup API, not naive copy of active WAL database. On unsupported version, fail closed; never auto-delete game state. Define retention/deletion controls. Central DB stores catalog, releases, accounts, devices, entitlements, public room metadata, grants/lease data; never use it as game recovery source of truth. Central loss means no new discovery/relay connections; direct connected clients may continue if implementation supports it, local admin/OBS continue locally; don't promise all online sessions survive central outages.
+
+Остановленное лобби снова не открывается. Его папка удаляется через 30 дней или по кнопке в настройках, результаты раундов до этого переносятся в журнал организатора `rounds.jsonl`. Работающее лобби уборка не трогает ([ADR 0037](adr/0037-running-a-show.md)).
 
 ## 5. Desktop and content distribution
 

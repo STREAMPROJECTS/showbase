@@ -279,11 +279,13 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 
 	// Lotomal and «Своя игра» connect through code of their own.
 	const outage = async (room, name) => {
+		// The page notices by itself, or the server tells it first that the organizer is gone.
+		const word = room.player.getByText(/Связь с ведущим прервалась|Ведущий сейчас не в сети|Ведущий не в сети/).first();
 		room.net.uplink(name, false);
-		await room.player.getByText("Связь с ведущим прервалась").first().waitFor({ timeout: 60000 });
+		await word.waitFor({ timeout: 60000 });
 		room.net.uplink(name, true);
 		const started = performance.now();
-		await room.player.getByText("Связь с ведущим прервалась").first().waitFor({ state: "hidden", timeout: 60000 });
+		await word.waitFor({ state: "hidden", timeout: 60000 });
 		return Math.round(performance.now() - started);
 	};
 	for (const [tag, network, way] of [["", {}, ""], ["r", { player: "strict" }, " через сервер"]]) {

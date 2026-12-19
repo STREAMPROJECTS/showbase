@@ -50,7 +50,7 @@ function emptyCard(iconName: string, title: string, text: string, action = "") {
 // ---------- Top bar, rail and status bar ----------
 
 function liveLabel(r: Model["runtime"]) {
-	return r.recovering ? "Лобби восстанавливается" : r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт";
+	return r.rehearsal ? "Репетиция" : r.recovering ? "Лобби восстанавливается" : r.publicPilot && !r.online ? "Лобби · нет связи" : "Лобби идёт";
 }
 
 export function topActions(m: Model) {
@@ -221,12 +221,18 @@ function primaryAction(m: Model) {
 
 // A new lobby is open to players from the internet when the organizer is signed in; otherwise it stays on this computer.
 const internetReady = (m: Model) => Boolean(m.account.id) && !m.host.lab;
+// Games with test players of their own: the organizer tries the whole show alone.
+const rehearsable = new Set(["lotomal", "quiz-board"]);
+function rehearsalButton(m: Model, where: "local" | "public") {
+	if (!rehearsable.has(m.runtime.gameId ?? "") || m.runtime.closedFieldPilot) return "";
+	return `<button class="pill" type="button" data-act="start" data-where="${where}" data-rehearsal="true"${dis(!idle(m))} title="С тестовыми игроками. Ничего не публикуется и не сохраняется">${icon("game-controller")}Репетиция</button>`;
+}
 function startButton(m: Model) {
 	const ready = idle(m);
 	if (internetReady(m) || m.host.lab)
-		return `<button class="play-button" type="button" data-act="start" data-where="${m.host.lab ? "local" : "public"}"${dis(!ready)}>${icon("play")}Создать лобби</button>`;
+		return `<button class="play-button" type="button" data-act="start" data-where="${m.host.lab ? "local" : "public"}"${dis(!ready)}>${icon("play")}Создать лобби</button>${rehearsalButton(m, m.host.lab ? "local" : "public")}`;
 	return `<button class="play-button" type="button" data-act="start-signin"${dis(!ready || m.account.signingIn)}>${icon("twitch-logo")}${m.account.signingIn ? "Подтвердите вход в браузере" : "Войти и создать лобби"}</button>
-		<button class="pill" type="button" data-act="start" data-where="local"${dis(!ready)}>Только на этом компьютере</button>`;
+		<button class="pill" type="button" data-act="start" data-where="local"${dis(!ready)}>Только на этом компьютере</button>${rehearsalButton(m, "local")}`;
 }
 
 // The game always runs here; only the way to this computer differs from player to player.
@@ -245,7 +251,7 @@ function labPanel(m: Model) {
 // What the organizer does, game by game: Lotomal's barrels mean nothing at the SIGame table.
 function hostSteps(id: string) {
 	const first = "<li><b>Создайте лобби.</b> Игра запустится прямо на этом компьютере.</li>";
-	const obs = "<li><b>Добавьте сцену OBS</b> на стрим: до начала она покажет код лобби и кто уже зашёл.</li>";
+	const obs = "<li><b>Добавьте сцену OBS</b> один раз: адрес постоянный, сцена сама показывает текущее лобби.</li>";
 	const invite = "<li><b>Позовите игроков</b> ссылкой или кодом — они входят через Twitch и играют с телефона или компьютера.</li>";
 	if (id === "lotomal") return `${first}${obs}${invite}<li><b>Тяните бочонки</b> на экране ведущего. Кто первым закроет карточку, тот и молодец.</li>`;
 	if (id === "quiz-board")
@@ -283,7 +289,7 @@ function library(m: Model) {
 			${labPanel(m)}
 			${
 				r.running
-					? `<section class="page-card live-card"><header class="card-head"><h2>Лобби запущено</h2><button class="pill small lime" type="button" data-act="go" data-tab="lobby" data-sub="mine">Управлять${icon("arrow-right")}</button></header>
+					? `<section class="page-card live-card"><header class="card-head"><h2>${r.rehearsal ? "Идёт репетиция" : "Лобби запущено"}</h2><button class="pill small lime" type="button" data-act="go" data-tab="lobby" data-sub="mine">Управлять${icon("arrow-right")}</button></header>
 				<p>${players ? `${players} ${plural(players, "участник", "участника", "участников")} в комнате.` : "Пока никто не подключился. Отправьте ссылку игрока."}</p></section>`
 					: ""
 			}
@@ -332,17 +338,12 @@ function lineText(p: Participant) {
 	return `${who}${p.path === "direct" ? "Напрямую" : "Через сервер"}${delay}`;
 }
 const isWeak = (p: Participant) => (p.rtt ?? 0) >= slowLine || (p.drops ?? 0) >= shakyLine;
-const refusals: Record<NonNullable<Waiting["reason"]>, string> = {
-	network: "Сеть игрока и ваша не пропускают прямое подключение. Пусть зайдёт с другого интернета: с Wi-Fi вместо мобильного или наоборот.",
-	player: "Сеть игрока блокирует подключение. Пусть выключит VPN или зайдёт с другого интернета.",
-	host: "Ваш интернет не пропускает подключения. Выключите VPN или смените сеть.",
-	silent: "Браузер игрока не ответил. Пусть обновит страницу.",
-	full: "В лобби не осталось мест.",
-};
+// Nobody is turned away by a network (ADR 0036): whoever has no direct way plays through the server.
+const refusal = (w: Waiting) => (w.reason === "full" ? "В лобби не осталось мест." : "Связь не установилась. Пусть обновит страницу.");
 function waitingText(w: Waiting) {
 	if (w.state === "connecting") return "Подключается…";
 	const when = w.minutes ? `${w.minutes} мин назад` : "только что";
-	return w.state === "lost" ? `Вышел или потерял связь · ${when}` : `Не смог войти · ${when}. ${refusals[w.reason ?? "network"]}`;
+	return w.state === "lost" ? `Вышел или потерял связь · ${when}` : `Не смог войти · ${when}. ${refusal(w)}`;
 }
 function waitingList(r: Runtime) {
 	const rows = (r.waiting ?? []).filter((w) => w.role === "player" || w.role === "spectator");
@@ -364,6 +365,34 @@ function readyCard(m: Model) {
 			.map((i) => `<li class="${i.status}"><span class="ready-mark">${icon(readyIcons[i.status])}<span class="sr-only">${readyWords[i.status]}</span></span><span><b>${esc(i.title)}</b><small>${esc(i.text)}</small></span></li>`)
 			.join("")}</ul>
 		<button class="pill small" type="button" data-act="check" data-key="check"${dis(check.checking || !idle(m))}>${icon("arrow-clockwise")}Проверить ещё раз</button></section>`;
+}
+
+// The permanent address of the scene; without the local site (its port is taken) the lobby's own link still works.
+function sceneRow(m: Model) {
+	const r = m.runtime;
+	if (!r.scene) return invite(m, "Сцена OBS", "Источник «Браузер» 1920×1080", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]]);
+	return `<article class="invite">
+		<span class="invite-icon">${icon("broadcast")}</span><div><b>Сцена OBS</b><small>Один адрес для всех лобби. Источник «Браузер» 1920×1080</small></div>
+		<div class="invite-actions"><button class="pill small lime" type="button" data-act="copy" data-text="${esc(r.scene)}">${icon("copy")}Скопировать</button><button class="pill small" type="button" data-act="link" data-role="local_overlay" data-open="true"${dis(!r.localReady || !idle(m))}>${icon("arrow-up-right")}Открыть</button></div>
+	</article>`;
+}
+function operatorsCard(m: Model) {
+	const r = m.runtime;
+	if (r.gameId !== "lotomal") return "";
+	const people = r.operators ?? [];
+	return `<section class="page-card operators-card"><header class="card-head"><h2>Операторы <span class="count">${people.length}</span></h2></header>
+		${
+			people.length
+				? `<ul class="people roomy">${people
+						.map(
+							(p) => `<li class="friend${isWeak(p) ? " weak" : ""}"><span>${avatar(p.name, null, p.id)}</span><span class="friend-text"><b>${esc(p.name)}</b><small>${esc(p.path ? lineText({ ...p, role: "player" }) : "На этом компьютере")}</small></span>
+				<span class="friend-actions"><button class="pill small" type="button" data-act="revoke-operator" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${dis(!idle(m))}>Отозвать доступ</button></span></li>`,
+						)
+						.join("")}</ul>`
+				: ""
+		}
+		${invite(m, "Позвать оператора", "Тянет бочонки за вас. Ссылка на одного человека, действует час", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]])}
+	</section>`;
 }
 
 function myLobby(m: Model) {
@@ -393,7 +422,7 @@ function myLobby(m: Model) {
 			<div class="button-row"><button class="round" type="button" data-act="reveal" aria-label="${ui.revealCode ? "Скрыть код" : "Показать код"}">${icon("eye")}</button><button class="round" type="button" data-act="copy" data-text="${esc(code)}" aria-label="Скопировать код">${icon("copy")}</button></div></div>`
 			: `<div class="room-code muted"><small>Вход</small><b>По приглашениям</b><span class="code-note">Ссылка действует 5 минут и подходит одному игроку.</span></div>`;
 	const squadCall =
-		social.status === "ok" && social.data?.squad
+		!r.rehearsal && social.status === "ok" && social.data?.squad
 			? isLeader()
 				? `<section class="page-card squad-call"><header class="card-head"><h2>${icon("users-three-fill")}Клан «${esc(social.data.squad.name)}»</h2></header>
 				${
@@ -415,10 +444,11 @@ function myLobby(m: Model) {
 	return `<section class="lobby-hero" data-tone="${tone(id)}">
 		<div class="lobby-hero-art"><img src="${sticker(id)}" alt=""></div>
 		<div class="lobby-hero-text"><span class="eyebrow dark">Лобби</span><h1>${esc(r.gameTitle ?? "")}</h1>
-			<div class="chip-row"><span class="status-chip live"><i></i>Идёт</span><span class="status-chip">${r.publicPilot ? (r.online ? "Открыто для игроков" : "Нет связи с сайтом") : "Только этот компьютер"}</span><span class="status-chip">${r.guestOpen ? "Вход по коду" : "По приглашениям"}</span></div>
+			<div class="chip-row"><span class="status-chip live"><i></i>${r.rehearsal ? "Репетиция" : "Идёт"}</span><span class="status-chip">${r.publicPilot ? (r.online ? "Открыто для игроков" : "Нет связи с сайтом") : "Только этот компьютер"}</span><span class="status-chip">${r.guestOpen ? "Вход по коду" : "По приглашениям"}</span></div>
 		</div>
 		${codeBlock}
 	</section>
+	${r.rehearsal ? `<p class="notice rehearsal">${icon("game-controller")}<span>За столом тестовые игроки, они играют сами. По ссылке можно зайти и со своего телефона. В каталог, профили и результаты ничего не попадёт, а после остановки лобби исчезнет.</span></p>` : ""}
 	<div class="lobby-grid">
 		<div class="stack">
 			<section class="page-card host-card"><header class="card-head"><h2>Экран ведущего</h2></header>
@@ -429,10 +459,10 @@ function myLobby(m: Model) {
 			<section class="page-card"><header class="card-head"><h2>Пригласить</h2></header>
 				<div class="invites">
 					${invite(m, "Игрок", r.publicPilot ? "Одна ссылка на всех, для чата стрима" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
-					${id === "lotomal" ? invite(m, "Оператор", "Тянет бочонки за вас", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]]) : ""}
-					${id === "quiz-board" ? "" : invite(m, "Сцена OBS", id === "lotomal" ? "Источник «Браузер» 1920×1080" : "Источник «Браузер» в OBS", "broadcast", [["Скопировать", "local_overlay", false], ["Открыть", "local_overlay", true]])}
+					${id === "quiz-board" ? "" : sceneRow(m)}
 				</div>
 			</section>
+			${operatorsCard(m)}
 			${r.publicPilot && r.online && r.readiness?.items.length ? "" : pilot}
 		</div>
 		<div class="stack">
@@ -451,8 +481,8 @@ function myLobby(m: Model) {
 				${waitingList(r)}
 			</section>
 			${squadCall}
-			<section class="page-card danger-card"><header class="card-head"><h2>Завершение</h2></header><p>Игроки отключатся, а следующее лобби начнётся с чистого листа.</p>
-				<button class="pill danger" type="button" data-act="stop"${dis(!idle(m))}>${icon("x")}Остановить лобби</button></section>
+			<section class="page-card danger-card"><header class="card-head"><h2>Завершение</h2></header><p>${r.rehearsal ? "От репетиции ничего не останется." : "Игроки отключатся, а следующее лобби начнётся с чистого листа."}</p>
+				<button class="pill danger" type="button" data-act="stop"${dis(!idle(m))}>${icon("x")}${r.rehearsal ? "Закончить репетицию" : "Остановить лобби"}</button></section>
 		</div>
 	</div>`;
 }
@@ -564,9 +594,16 @@ function settings(m: Model) {
 			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}
 		</section>
 		<section class="page-card"><h2>Хранилище</h2><p class="quiet">Комнаты и игровые пакеты хранятся на этом компьютере.</p>${r.data ? `<code class="path">${esc(r.data)}</code>` : ""}
-			<div class="button-row"><button class="pill" type="button" data-act="pick-storage"${dis(!ready)}>${icon("tray")}Выбрать папку</button><button class="pill" type="button" data-act="export-results"${dis(!ready)}>${icon("download-simple")}Экспорт результатов Lotomal</button></div>
+			<div class="button-row"><button class="pill" type="button" data-act="pick-storage"${dis(!ready)}>${icon("tray")}Выбрать папку</button></div>
 			<p class="quiet">Игры ставятся из магазина. Разработчики могут установить свою сборку из файла.</p>
 			<div class="button-row"><button class="pill" type="button" data-act="pick-package"${dis(!ready)}>${icon("plus")}Установить игру из файла</button></div></section>
+		<section class="page-card" data-part="results"><h2>Результаты и прошедшие лобби</h2>
+			<p class="quiet">Результаты раундов хранятся на этом компьютере: кто играл, места и счёт. Таблица открывается в Excel.</p>
+			<div class="button-row"><button class="pill" type="button" data-act="export-results"${dis(!ready)}>${icon("download-simple")}Сохранить результаты</button></div>
+			<p class="quiet">${r.past?.count ? `Прошедшие лобби: ${r.past.count}, занимают ${size(r.past.bytes) || "меньше 1 КБ"}. Открыть их снова нельзя, через ${r.past.days} дней они удаляются сами.` : "Прошедших лобби на диске нет."}</p>
+			${r.past?.count ? `<div class="button-row"><button class="pill" type="button" data-act="clear-rooms"${dis(!idle(m))}>${icon("x")}Удалить сейчас</button></div>` : ""}</section>
+		${r.scene ? `<section class="page-card" data-part="scene"><h2>Сцена OBS</h2><p class="quiet">Один адрес для всех лобби и игр. Добавьте в OBS источник «Браузер» 1920×1080: сцена сама покажет текущее лобби, а без лобби останется прозрачной.</p><code class="path">${esc(r.scene)}</code>
+			<div class="button-row"><button class="pill" type="button" data-act="copy" data-text="${esc(r.scene)}">${icon("copy")}Скопировать адрес</button></div></section>` : ""}
 		<section class="page-card"><h2>Система</h2>${switchControl("Открывать Showbase при входе в Windows", m.autostart.enabled, "autostart", !m.autostart.available, m.autostart.available ? "Showbase будет ждать в трее, пока вы не позовёте." : "Недоступно в тестовой сборке.")}</section>
 		<details class="page-card wide support"><summary>Для поддержки</summary><p class="quiet build">Сборка: ${esc(m.host.build)}</p>${m.events.length ? `<ol class="events">${[...m.events].reverse().map((e) => `<li>${esc(e)}</li>`).join("")}</ol>` : `<p class="quiet">Событий пока нет.</p>`}</details>
 	</div>`;

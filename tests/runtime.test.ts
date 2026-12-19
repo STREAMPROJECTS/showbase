@@ -139,6 +139,28 @@ describe("room transactions and projections", () => {
 			}),
 		).toThrow("FORBIDDEN");
 	});
+	it("lets several operators in by links of their own, and a withdrawn one never comes back", () => {
+		const f = fixture();
+		const links = Array.from({ length: 5 }, () => f.room.invite("admin"));
+		const enter = (invite: string) => {
+			// A request of its own: f.join("admin") would issue one more link and push the oldest out.
+			const req: Join = { ...f.join("owner"), role: "admin", invite };
+			return { req, actor: f.room.attach(req) };
+		};
+		// The four latest unused links work; the oldest one has been replaced.
+		expect(() => enter(links[0] as string)).toThrow("FORBIDDEN");
+		const first = enter(links[1] as string);
+		const second = enter(links[4] as string);
+		// One link is for one person.
+		expect(() => enter(links[1] as string)).toThrow("FORBIDDEN");
+		expect(f.room.removeGuest(first.actor.id)).toBe(true);
+		expect(() => f.room.attach({ ...first.req, resume: true })).toThrow("FORBIDDEN");
+		expect(() => f.room.apply(first.actor, f.cmd("start", 0))).toThrow();
+		f.room.apply(second.actor, f.cmd("start", 0));
+		// The organizer is not a guest of the room.
+		const owner = f.room.attach(f.join("owner"));
+		expect(f.room.removeGuest(owner.id)).toBe(false);
+	});
 	it("keeps local invites and resume proofs separate from relay credentials", () => {
 		const f = fixture(),
 			remote = f.join("owner");

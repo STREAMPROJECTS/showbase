@@ -55,6 +55,14 @@ export interface Runtime {
 	version?: string;
 	bytes?: number;
 	participants?: Participant[];
+	/** People the organizer gave a part of the controls to, who are in the room now. */
+	operators?: Participant[];
+	/** A lobby with test players: nothing of it is published or kept. */
+	rehearsal?: boolean;
+	/** Closed lobbies still on the disk; they go by themselves after `days`. */
+	past?: { count: number; bytes: number; days: number };
+	/** The one permanent address of the OBS scene; empty when the local site is not running. */
+	scene?: string;
 	/** Guests who are not in the room now: on their way in, gone, or refused with a reason. */
 	waiting?: Waiting[];
 	/** «Готовность к эфиру» of a running lobby (apps/desktop/readiness.mjs). */

@@ -147,6 +147,7 @@ for (const part of [
 for (const path of [
 	"scripts/key.mjs",
 	"scripts/alpha-server.mjs",
+	"apps/desktop/scene",
 	"apps/platform/server.mjs",
 	"scripts/device.mjs",
 	"scripts/setup.mjs",
@@ -162,6 +163,7 @@ for (const name of readdirSync("dist/games/quiz/public").filter((file) => file.e
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
+copy("apps/desktop/rooms.mjs", join(runtime, "rooms.mjs"));
 copy("apps/desktop/readiness.mjs", join(runtime, "readiness.mjs"));
 copy("apps/desktop/way-in.mjs", join(runtime, "way-in.mjs"));
 copy("apps/desktop/supervisor.mjs", join(runtime, "supervisor.mjs"));

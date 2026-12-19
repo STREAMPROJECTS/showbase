@@ -43,7 +43,10 @@
 	let ws;
 	let rtc;
 	// A direct channel that keeps breaking is worse than the server: after two short lives this tab stays on the server.
+	// A direct channel that died young counts against the direct way only if the server still answered: then the next
+	// attempt gets in at once. When the organizer's program restarts or the whole network is gone, the way is not to blame.
 	let shaky = 0;
+	let suspect = false;
 	let online = false;
 	let ready = false;
 	let stopped = false;
@@ -232,6 +235,8 @@
 	}
 	async function joined() {
 		online = true;
+		if (suspect) shaky++;
+		suspect = false;
 		attempt = 0;
 		refusals = 0;
 		saved.joined = true;
@@ -439,7 +444,8 @@
 						socket,
 						(text) => frame(text, true),
 						() => {
-							shaky = performance.now() - channel.since < 60000 ? shaky + 1 : 0;
+							suspect = performance.now() - channel.since < 60000;
+							if (!suspect) shaky = 0;
 							disconnect();
 						},
 					);
@@ -503,7 +509,7 @@
 					resume: saved.joined,
 					delta: true,
 					...(channel ? { rtc: true } : {}),
-					...(channel && shaky >= 2 ? { fallback: true } : {}),
+					...(channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
 					...(saved.invite ? { invite: saved.invite } : {}),
 				}),
 			);
@@ -586,6 +592,7 @@
 			clearTimeout(longest);
 			clearInterval(pinger);
 			if (ws !== socket) return;
+			if (!online) suspect = false;
 			online = false;
 			ready = false;
 			probe = undefined;

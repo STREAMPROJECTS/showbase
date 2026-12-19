@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { resolve, relative, sep, extname } from "node:path";
@@ -63,6 +64,48 @@ for (const rel of await readdir(root, { recursive: true })) {
 	files.set(`/${rel.split(sep).join("/")}`, file);
 }
 const template = await readFile(resolve(root, "index.html"), "utf8");
+// The OBS scene (apps/desktop/scene): one address for every lobby. Which lobby is on only the Host program knows,
+// so each question goes to it; a source checkout without the program shows an empty scene.
+const scene = new Map(["index.html", "scene.css", "scene.js"].map((name) => [`/obs/${name === "index.html" ? "" : name}`, resolve("apps/desktop/scene", name)]));
+const asked = new Map();
+process.on("message", (m) => {
+	if (m?.type !== "scene") return;
+	asked.get(m.id)?.(m);
+	asked.delete(m.id);
+});
+function currentScene(have) {
+	if (!process.send || !process.connected) return Promise.resolve({});
+	return new Promise((ok, fail) => {
+		const id = randomUUID();
+		const timer = setTimeout(() => {
+			asked.delete(id);
+			fail(Error("no answer"));
+		}, 5000);
+		asked.set(id, ({ room, url }) => {
+			clearTimeout(timer);
+			ok({ ...(room ? { room } : {}), ...(url ? { url } : {}) });
+		});
+		process.send({ type: "scene", id, have });
+	});
+}
+async function obs(req, res, path, query) {
+	if (path === "/obs") return void res.writeHead(308, { Location: "/obs/" }).end();
+	if (path === "/obs/now") {
+		// The header keeps other sites' pages from asking: a browser will not send it across origins.
+		if (req.headers["x-showbase-scene"] !== "1") return void res.writeHead(403).end();
+		const have = query.get("have") ?? "";
+		const now = await currentScene(/^[0-9a-f-]{36}$/.test(have) ? have : "").catch(() => undefined);
+		if (!now) return void res.writeHead(503).end();
+		res.setHeader("Content-Type", types[".json"]);
+		return void res.end(JSON.stringify(now));
+	}
+	const file = scene.get(path);
+	if (!file || !existsSync(file)) return void res.writeHead(404).end();
+	res.setHeader("Content-Type", types[extname(file)]);
+	res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+	if (req.method === "HEAD") res.end();
+	else await pipeline(createReadStream(file), res);
+}
 const server = createServer(
 	{ requestTimeout: 15000, headersTimeout: 10000 },
 	async (req, res) => {
@@ -80,6 +123,10 @@ const server = createServer(
 				return;
 			}
 			const path = (req.url ?? "/").split("?")[0];
+			if (path === "/obs" || path.startsWith("/obs/")) {
+				await obs(req, res, path, new URL(req.url, origin).searchParams);
+				return;
+			}
 			if (path === download) {
 				if (!existsSync(installer)) {
 					res.writeHead(404).end();

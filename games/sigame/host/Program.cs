@@ -1,6 +1,6 @@
 // One Showbase lobby of the original SIGame («Своя игра»). The Host's Node room starts this process,
 // writes one JSON command per line to stdin and reads one JSON event per line from stdout:
-//   in:  start {folder, media, mediaDir, name, language, showman, players, rules, time}
+//   in:  start {folder, media, mediaDir, name, language, showman, players, computers, rules, time}
 //        join {peer, name, role: Player|Showman|Viewer, male}   send {peer, text}   leave {peer}   stop
 //   out: ready, joined {peer, result}, receive {peer, text, system, sender}, persons {persons},
 //        stage {stage, name, current, total}, report {results, completed, seconds, package}, kick {name},

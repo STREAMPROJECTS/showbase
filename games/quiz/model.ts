@@ -122,6 +122,8 @@ export interface LobbyView {
 	persons?: PersonInfo[];
 	/** Players already on the table page before the game starts. */
 	waiting?: string[];
+	/** A rehearsal: this many computer players take empty seats. */
+	practice?: number;
 	packs?: (PackSummary & { source: string })[];
 	busy?: string | null;
 	engine?: boolean;

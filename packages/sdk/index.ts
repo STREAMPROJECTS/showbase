@@ -88,4 +88,6 @@ export interface RoomAppOptions {
 	data?: string;
 	/** A directory the app keeps across the organizer's rooms, e.g. imported question packs. */
 	library?: string;
+	/** A rehearsal: this many test players sit down and play by themselves. */
+	practice?: number;
 }

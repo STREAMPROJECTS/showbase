@@ -93,9 +93,6 @@ function ask(options: { title: string; label: string; action: string; value?: st
 	return answer;
 }
 
-// Players always connect straight to this computer (ADR 0030). Before the first internet lobby the organizer
-// agrees once that players can learn the address of this internet connection.
-
 // ---------- Rendering ----------
 
 function render() {
@@ -142,10 +139,10 @@ function render() {
 // Starting a lobby opens the organizer screen by itself once the room is up: no second click.
 let openOwnerOnReady = false;
 
-async function startLobby(where: "local" | "public") {
+async function startLobby(where: "local" | "public", rehearsal = false) {
 	openOwnerOnReady = true;
 	try {
-		await call("broker", { cmd: "start", value: where });
+		await call("broker", { cmd: "start", value: where, rehearsal });
 	} catch (error) {
 		// A lobby that did not start must not open a screen later, when some other lobby comes up.
 		openOwnerOnReady = false;
@@ -256,7 +253,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	},
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
-		await startLobby(el.dataset.where === "local" ? "local" : "public");
+		await startLobby(el.dataset.where === "local" ? "local" : "public", el.dataset.rehearsal === "true");
 	},
 	"start-signin": async () => {
 		const signedIn = await call<boolean>("login").catch((error) => {
@@ -272,7 +269,10 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		render();
 	},
 	stop: async () => {
-		if (await confirmAction({ title: "Остановить лобби?", text: "Игроки отключатся, лобби закроется. Результаты сыгранных раундов уже записаны в профили игроков.", action: "Остановить", danger: true }))
+		const text = model?.runtime.rehearsal
+			? "Репетиция закончится, и от неё ничего не останется."
+			: "Игроки отключатся, лобби закроется. Результаты сыгранных раундов уже записаны в профили игроков.";
+		if (await confirmAction({ title: model?.runtime.rehearsal ? "Закончить репетицию?" : "Остановить лобби?", text, action: "Остановить", danger: true }))
 			await broker("stop");
 	},
 	remove: async () => {
@@ -291,6 +291,17 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		const name = el.dataset.name ?? "участника";
 		if (await confirmAction({ title: "Отключить участника?", text: `${name} будет отключён от комнаты.`, action: "Отключить", danger: true }))
 			await broker("kick", { value: el.dataset.id ?? "" });
+	},
+	"revoke-operator": async (el) => {
+		const name = el.dataset.name ?? "Оператор";
+		if (await confirmAction({ title: "Отозвать доступ?", text: `${name} потеряет пульт сразу. Чтобы вернуть доступ, пришлите новую ссылку.`, action: "Отозвать", danger: true }))
+			await broker("kick", { value: el.dataset.id ?? "" });
+	},
+	"clear-rooms": async () => {
+		const past = model?.runtime.past;
+		if (!past?.count) return;
+		const text = `Лобби: ${past.count}. Удалятся навсегда: кто заходил, карточки и ход игры. Результаты раундов останутся, их можно сохранить в таблицу.`;
+		if (await confirmAction({ title: "Удалить прошедшие лобби?", text, action: "Удалить", danger: true })) await broker("clear-rooms");
 	},
 	check: () => broker("check"),
 	"room-password": async () => {

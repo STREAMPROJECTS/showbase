@@ -72,15 +72,21 @@ if (!Number.isInteger(localPort) || localPort < 0 || localPort > 65535)
 // Files a room app keeps across the organizer's rooms, e.g. question packs; the supervisor names the folder.
 const library = process.env.SHOWBASE_APP_LIBRARY;
 if (library !== undefined && !/^[A-Za-z]:[\\/]|^\//.test(library)) throw Error("Invalid app library");
+// A rehearsal brings test players; a real lobby never does.
+const practice = Number(process.env.SHOWBASE_PRACTICE ?? 0);
+if (!Number.isInteger(practice) || practice < 0 || practice > 6) throw Error("Invalid number of test players");
+// An operator gets the link in a messenger and opens it when they are ready, not within five minutes.
+const operatorInvite = fieldPilot ? 300000 : 60 * 60 * 1000;
 const roomApp: RoomApp | undefined = loaded.openApp?.({
 	file: join(data, loaded.store ?? "app.sqlite"),
 	data: join(data, "app"),
 	...(library ? { library } : {}),
+	...(practice ? { practice } : {}),
 	link: (kind): string =>
 		kind === "player"
 			? player
 			: kind === "admin"
-				? `${screen(origin, "admin")}#${room.invite("admin")}`
+				? `${screen(origin, "admin")}#${room.invite("admin", operatorInvite)}`
 				: `${screen(local, "overlay")}#${room.invite("overlay", 300000, "local")}`,
 	...(process.env.SHOWBASE_HOST_NAME
 		? { host: { name: process.env.SHOWBASE_HOST_NAME, avatar: process.env.SHOWBASE_HOST_AVATAR ?? "" } }
@@ -120,7 +126,7 @@ function invites(only?: string) {
 			links[role] =
 				allowGuestCodes && (role === "player" || role === "spectator")
 					? base
-					: `${base}#${room.invite(role)}`;
+					: `${base}#${room.invite(role, role === "admin" ? operatorInvite : undefined)}`;
 		}
 		if (
 			(role === "owner" || role === "overlay") &&
@@ -211,6 +217,13 @@ function onlyDirect(key: string, peer: string, req: Join, client: Client) {
 	}
 }
 /**
+ * Guests whose direct channel broke soon after it opened, while this program was running. A page asks to stay on the
+ * server after two short lives of its channel, but it cannot tell a bad way from a restart of this program: a page
+ * notices a dead channel seconds later, when the new process already answers.
+ */
+const broken = new Set<string>();
+const shortLife = 60000;
+/**
  * The guest already plays through the server. A direct channel is looked for at the same time and takes the game
  * over once it is open; where the networks do not allow one, nothing changes for the guest.
  */
@@ -218,10 +231,10 @@ function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
 	if (!rtc || channels.size >= peerLimit) return;
 	let direct: Client | undefined;
 	let way: "direct" | "turn" | "relay" = "relay";
-	let moved = false;
+	let moved = 0;
 	const move = () => {
 		if (moved || !direct) return;
-		moved = true;
+		moved = Date.now();
 		// The last frame through the server: the page reads the direct channel from here on, so nothing is lost,
 		// doubled or out of order.
 		client.deliver({ v: 1, type: "moved" });
@@ -247,6 +260,8 @@ function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
 						client.deliver({ v: 1, type: "reject", code: "RTC_FALLBACK" });
 						return;
 					}
+					if (Date.now() - moved < shortLife) broken.add(guest.id);
+					else broken.delete(guest.id);
 					remote.delete(key);
 					leave(key);
 					if (!releasedSignals.delete(key)) client.drop(code ?? "RTC_RECONNECT");
@@ -371,7 +386,7 @@ function connect() {
 				if (!guest) return;
 				guests.set(key, guest);
 				connections.online(guest, "relay");
-				if (policy === "prefer-direct" && req.rtc && !req.fallback) seekDirect(key, msg.peer, guest, client);
+				if (policy === "prefer-direct" && req.rtc && !(req.fallback && broken.has(guest.id))) seekDirect(key, msg.peer, guest, client);
 			} else if (msg.type === "detach") {
 				uplink.forget(msg.peer);
 				if (channels.get(key)?.retainsDirectChannel()) {
@@ -430,6 +445,7 @@ process.on("message", (msg) => {
 		process.send?.({
 			type: "roster",
 			guests: participants.guests().map((guest) => ({ ...guest, ...connections.line(guest.id) })),
+			operators: participants.operators().map((guest) => ({ ...guest, ...connections.line(guest.id) })),
 			waiting: connections.waiting(),
 			screens: participants.screens(),
 			ready: roomApp?.ready?.() ?? null,

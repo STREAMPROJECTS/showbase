@@ -119,7 +119,12 @@ const accountReady = (async () => {
 let ws: WebSocket | undefined;
 let rtc: DirectChannel | undefined;
 // A direct channel that keeps breaking is worse than the server: after two short lives this tab stays on the server.
+// A direct channel that died young counts against the direct way only if the server still answered: then the next
+// attempt gets in at once. When the organizer's program restarts or the whole network is gone, the way is not to blame.
 let shaky = 0;
+let suspect = false;
+/** The room was lost and is not back yet: its notice stays through all the attempts. */
+let gone = false;
 let online = false;
 let stopped = false;
 let attempt = 0;
@@ -281,6 +286,9 @@ function receive(text: string) {
 }
 async function joined() {
 	online = true;
+	gone = false;
+	if (suspect) shaky++;
+	suspect = false;
 	attempt = 0;
 	refusals = 0;
 	saved.joined = true;
@@ -513,7 +521,7 @@ function connect() {
 		});
 	}
 	// After a refusal the advice stays on the screen during the next attempts.
-	if (!refusals) status({ state: "connecting" });
+	if (!refusals && !gone) status({ state: "connecting" });
 	const target = new URL("/room", relay);
 	if (target.hostname.endsWith(".workers.dev"))
 		target.searchParams.set("room", room);
@@ -533,7 +541,8 @@ function connect() {
 					socket,
 					(text) => frame(text, true),
 					() => {
-						shaky = performance.now() - (channel?.since ?? 0) < 60000 ? shaky + 1 : 0;
+						suspect = performance.now() - (channel?.since ?? 0) < 60000;
+						if (!suspect) shaky = 0;
 						disconnect();
 					},
 				);
@@ -598,7 +607,7 @@ function connect() {
 				resume: saved.joined,
 				delta: true,
 				...(channel ? { rtc: true } : {}),
-				...(channel && shaky >= 2 ? { fallback: true } : {}),
+				...(channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
 				...(saved.invite ? { invite: saved.invite } : {}),
 			}),
 		);
@@ -696,6 +705,7 @@ function connect() {
 		clearTimeout(longest);
 		clearInterval(pinger);
 		if (ws !== socket) return;
+		if (!online) suspect = false;
 		online = false;
 		probe = undefined;
 		queue.length = 0;
@@ -705,11 +715,13 @@ function connect() {
 		for (const waiter of mediaWaiters.values()) waiter.reject(Error("offline"));
 		mediaWaiters.clear();
 		if (stopped) return;
-		if (saved.joined || cause)
+		if (saved.joined || cause) {
+			gone = true;
 			status({
 				state: "offline",
 				text: cause || "Связь с ведущим прервалась. Подключаемся снова…",
 			});
+		}
 		cause = "";
 		retry = setTimeout(
 			connect,

@@ -8,7 +8,7 @@ import type { RoomApp } from "../packages/sdk/index.js";
 // The original Lotomal runs inside Host behind the Showbase room adapter; these checks drive it the way the pages do.
 type Body = Record<string, unknown>;
 type Adapter = {
-	openLotomal(options: { file: string; link: (kind: string) => string; round: (event: Body) => void }): RoomApp;
+	openLotomal(options: { file: string; link: (kind: string) => string; round: (event: Body) => void; practice?: number; pause?: () => number }): RoomApp;
 	parts(body: Body): Body[];
 };
 const source = "../games/lotomal-original/showbase.mjs";
@@ -18,7 +18,7 @@ afterEach(() => {
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function lab() {
+async function lab(extra: { practice?: number; pause?: () => number } = {}) {
 	const { openLotomal } = await load();
 	const dir = mkdtempSync(join(tmpdir(), "showbase-lotomal-"));
 	dirs.push(dir);
@@ -27,6 +27,7 @@ async function lab() {
 		file: join(dir, "lotomal.sqlite"),
 		link: (kind) => `https://site.test/lotomal/${kind === "player" ? "" : `${kind}.html`}?room=ABCDEF12`,
 		round: (event) => rounds.push(event),
+		...extra,
 	});
 	let next = 0;
 	function peer(role: string, id: number, name: string) {
@@ -143,7 +144,7 @@ test("a finished round reports winner, places and time with the tickets of signe
 		expect(round.seconds).toBeGreaterThanOrEqual(0);
 		expect(round.players).toHaveLength(3);
 		const winner = round.players.filter((p) => p.won);
-		expect(winner).toEqual([{ ticket, won: true, rank: 1, seconds: round.seconds }]);
+		expect(winner).toEqual([{ name: expect.any(String), ticket, won: true, rank: 1, seconds: round.seconds }]);
 		expect(round.players.filter((p) => "ticket" in p)).toHaveLength(1);
 		// A repeated command after the finish changes nothing and reports nothing twice.
 		anna.api({ action: "mark_cell", userId: anna.userId, lobbyId: lobby.id, number: numbers[0] });
@@ -202,4 +203,52 @@ test("large original messages travel in ordered parts below the relay frame limi
 	const joined = frames.map((f) => f.s as string).join("");
 	expect(JSON.parse(joined)).toEqual(body);
 	expect(parts({ small: true })).toEqual([{ small: true }]);
+});
+
+test("a rehearsal: test players sit down, cover their numbers and win, and nobody takes them for real ones", async () => {
+	const { app, rounds, peer } = await lab({ practice: 3, pause: () => 1 });
+	const settle = () => new Promise((done) => setTimeout(done, 15));
+	try {
+		const owner = peer("owner", 1, "Ведущий");
+		const hello = owner.take((m) => "hello" in m).hello as { lobby: { id: string; code: string } };
+		const api = owner.channel("a");
+		const names = (lobbyId: string) =>
+			(peer("admin", 9, "Оператор").http("GET", `/api/admin-state?lobbyId=${lobbyId}`).body as { players: { name: string; online: boolean }[] }).players.map((p) => (p.online ? p.name : `${p.name} offline`)).sort();
+		expect(names(hello.lobby.id).filter((name) => !name.startsWith("Ведущий"))).toEqual(["Аня (тест)", "Борис (тест)", "Вика (тест)"]);
+		expect(api({ action: "start_game", lobbyId: hello.lobby.id }).type).toBe("game_started");
+		let draw = api;
+		for (let n = 1; n <= 90 && !rounds.length; n++) {
+			// A channel takes only so many commands a second: a new one for every ten barrels.
+			if (n % 10 === 1) draw = owner.channel(`d${n}`);
+			expect(draw({ action: "draw_number", lobbyId: hello.lobby.id, number: n }).type).toBe("number_drawn");
+			await settle();
+		}
+		expect(rounds).toHaveLength(1);
+		const players = (rounds[0] as { players: { name: string; ticket?: string; won: boolean }[] }).players;
+		expect(players).toHaveLength(4);
+		// No ticket: a test player never reaches anybody's profile.
+		expect(players.every((p) => p.ticket === undefined)).toBe(true);
+		expect(players.find((p) => p.won)?.name).toMatch(/\(тест\)$/);
+		// The next lobby of the same room gets them back.
+		const late = owner.channel("late");
+		expect(late({ action: "close_lobby", lobbyId: hello.lobby.id }).type).toBe("left_lobby");
+		const created = late({ action: "create_lobby", name: "Ещё раз", maxPlayers: 1000 }) as { lobbyId?: string; type: string };
+		expect(created.type).not.toBe("error");
+		await settle();
+		const again = owner.http("GET", "/api/session").body as { activeLobby: string };
+		expect(names(again.activeLobby)).toHaveLength(4);
+	} finally {
+		app.close();
+	}
+});
+test("a real lobby has no test players", async () => {
+	const { app, peer } = await lab();
+	try {
+		const owner = peer("owner", 1, "Ведущий");
+		const hello = owner.take((m) => "hello" in m).hello as { lobby: { id: string } };
+		const seen = peer("admin", 9, "Оператор").http("GET", `/api/admin-state?lobbyId=${hello.lobby.id}`).body as { players: unknown[] };
+		expect(seen.players).toHaveLength(1);
+	} finally {
+		app.close();
+	}
 });

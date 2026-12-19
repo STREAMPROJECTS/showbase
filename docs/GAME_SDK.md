@@ -120,6 +120,8 @@ Adding Wheel Show after Lotomal should require new module files and normal catal
 
 С 9 декабря Host запускает Lotomal 0.2.0: исходные правила и страницы оригинала через first-party room app ([ADR 0027](adr/0027-original-lotomal-room.md)). Room app недоступен сторонним модулям. Описанный выше модуль `games/lotomal` 0.1.x остаётся примером SDK и тестом runtime, Host его больше не запускает.
 
+Room app получает от Host число `practice`, если идёт репетиция: столько тестовых игроков модуль сажает сам, и они играют без людей. Правило для модуля одно: тестовый игрок не получает билета аккаунта и назван так, чтобы его нельзя было принять за настоящего ([ADR 0037](adr/0037-running-a-show.md)).
+
 Локальная проверка: `pnpm build`, `pnpm exec vitest run tests/lotomal-adapter.test.ts tests/lotomal.test.ts`, `node --test tests/lotomal.e2e.mjs`. Сборка Windows: `pnpm run build:site`, `node scripts/desktop-build.mjs`, `node scripts/lotomal-installed.mjs`. Для самостоятельного запуска CLI задайте `SHOWBASE_GAME_ID=lotomal`, `SHOWBASE_TRANSPORT=protected`, новый каталог `SHOWBASE_DATA` и отдельный `SHOWBASE_REGISTRY_DIR` перед `pnpm dev`.
 
 3 декабря. В установленном обычном Windows Host проверен полный закрытый раунд с отдельным пакетом. Браузер получил отказ с неверным паролем, вошёл с верным, отметил 15 вручную объявленных номеров. Владелец увидел победителя и архив. После перезапуска браузер восстановил результат без повторного ввода пароля. Сообщения о местах доступны в чате. `roundEvent` — опциональное событие first-party модуля для атомарного сохранения результата. [Решение по доступу и архиву](adr/0016-room-access-and-results.md).

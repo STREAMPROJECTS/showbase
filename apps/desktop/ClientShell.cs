@@ -30,7 +30,7 @@ namespace Showbase
         static readonly HashSet<string> BrokerCommands = new HashSet<string>
         {
             "select", "install", "remove", "start", "stop", "public-pilot", "guests", "listed",
-            "link", "kick", "check", "room-password", "original-lotomal"
+            "link", "kick", "check", "room-password", "original-lotomal", "clear-rooms"
         };
         static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
         static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar", "/api/profile-view" };
@@ -353,7 +353,7 @@ namespace Showbase
                     return false;
                 case "export-results":
                     RequireRuntime();
-                    using (var save = new SaveFileDialog { Filter = "Архив результатов (*.jsonl)|*.jsonl", FileName = "Showbase-results-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl" })
+                    using (var save = new SaveFileDialog { Filter = "Таблица для Excel (*.csv)|*.csv|Данные для программ (*.jsonl)|*.jsonl", DefaultExt = "csv", AddExtension = true, FileName = "Showbase-results-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") })
                         if (save.ShowDialog(this) == DialogResult.OK)
                         {
                             Send(new { cmd = "export-results", value = save.FileName });
@@ -489,6 +489,8 @@ namespace Showbase
                         deviceFailures = 0;
                         deviceRetryAt = DateTime.MinValue;
                         command["value"] = where;
+                        if (args.ContainsKey("rehearsal") && ArgBool(args, "rehearsal"))
+                            command["rehearsal"] = true;
                         // The game shows the organizer under the name and picture of the signed-in Twitch account.
                         if (accountId.Length != 0 && displayName.Length != 0)
                             command["host"] = new Dictionary<string, object> { { "name", displayName }, { "avatar", avatar ?? "" } };
@@ -716,8 +718,10 @@ namespace Showbase
         async void AutoDevice()
         {
             bool running = Flag("running") && Flag("publicPilot");
-            if (running != presenceLive)
-                Presence(running);
+            // A rehearsal opens for a phone by its link, but the organizer's stream is not announced.
+            bool onAir = running && !Flag("rehearsal");
+            if (onAir != presenceLive)
+                Presence(onAir);
             string code = Value("code"), pairing = Value("pairingId");
             if (!running && deviceCode.Length != 0)
             {

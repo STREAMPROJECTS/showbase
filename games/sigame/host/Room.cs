@@ -45,6 +45,21 @@ public sealed class Room : IAsyncDisposable
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
     private bool disposed;
 
+    // The engine's own computer players: the table's «Сделать ботом» picks from these, as in SIGame, and a
+    // rehearsal seats them at once. One for every seat a table can have.
+    private static readonly string[] ComputerNames =
+    [
+        "Бот Ася", "Бот Боря", "Бот Вика", "Бот Гоша", "Бот Даша", "Бот Егор",
+        "Бот Жанна", "Бот Захар", "Бот Ира", "Бот Костя", "Бот Лена", "Бот Миша",
+    ];
+
+    private static SIData.ComputerAccount[] Computers(string[] names) => names.Select((name, i) =>
+    {
+        var account = new SIData.ComputerAccount(name, i % 2 == 1);
+        account.Randomize();
+        return account;
+    }).ToArray();
+
     private Room(SIDocument document, RoomSettings room, TimeSettings time, RulesSettings rules, string language,
         Events events)
     {
@@ -52,7 +67,7 @@ public sealed class Room : IAsyncDisposable
         this.events = events;
         node.Error += (error, warning) => Console.Error.WriteLine(error);
         game = GameRunner.CreateGame(node, room, time, rules, language, document, new EngineHost(this),
-            new NoShare(), [], [], [], new NoAvatars(), new NoPin(), null, room.Name);
+            new NoShare(), Computers(ComputerNames), Computers(["Бот-ведущий"]), [], new NoAvatars(), new NoPin(), null, room.Name);
         game.PersonsChanged += (_, _, _) => Persons();
         game.Controller.StageChanged += (_, stage, name, current, total) => events.Emit(new JsonObject
         {
@@ -73,6 +88,7 @@ public sealed class Room : IAsyncDisposable
         var name = Clip((string?)command["name"], 60, "Своя игра");
         var showman = Name((string?)command["showman"]) ?? throw new InvalidDataException("Нет имени ведущего");
         var seats = Math.Clamp((int?)command["players"] ?? 3, 1, 12);
+        var computers = Math.Clamp((int?)command["computers"] ?? 0, 0, seats);
         var language = (string?)command["language"] == "en-US" ? "en-US" : "ru-RU";
         var rules = command["rules"]?.Deserialize<RulesSettings>(Json.Settings) ?? new RulesSettings();
         // Preloading sends every remote person the media of the whole round, answers included.
@@ -83,7 +99,9 @@ public sealed class Room : IAsyncDisposable
             Name = name,
             HostName = showman,
             Showman = new Account { Name = showman, Type = AccountType.Human },
-            Players = Enumerable.Range(0, seats).Select(_ => new Account { Name = "", Type = AccountType.Human }).ToArray(),
+            Players = Enumerable.Range(0, seats).Select(i => i < seats - computers
+                ? new Account { Name = "", Type = AccountType.Human }
+                : new Account { Name = ComputerNames[i - (seats - computers)], Type = AccountType.Bot }).ToArray(),
             IsPrivate = true,
         };
         var document = Open(folder, media, mediaDir);

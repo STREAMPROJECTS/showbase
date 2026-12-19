@@ -273,6 +273,34 @@ test("a player plays through the server at once and moves to a direct channel in
 	await press();
 	await owner.p.waitForFunction((n) => document.querySelector("#score").textContent === String(n), points);
 });
+test("a direct way that keeps breaking is left alone, and a restart of the organizer's program is not blamed on it", { timeout: 60000 }, async (t) => {
+	const { page, h, s, dev } = await session(t, "prefer-direct");
+	const { p } = await page("player", "slow");
+	const line = (text) => p.locator("#transport").filter({ hasText: text }).waitFor({ state: "attached", timeout: 15000 });
+	const breaks = async (n) => {
+		await p.evaluate(() => window.openDirect());
+		await line("Прямой WebRTC");
+		await p.evaluate(() => window.closeDirect());
+		await line(`Переподключения ${n}`);
+		await p.locator("body.online").waitFor();
+	};
+	await p.locator("body.online").waitFor();
+	await breaks(1);
+	await breaks(2);
+	// After two short lives this tab stays on the server: no offer comes any more.
+	await p.evaluate(() => { window.openDirect = undefined; });
+	await p.waitForTimeout(2500);
+	assert.equal(await p.evaluate(() => window.openDirect), undefined);
+	assert.match(await p.locator("#transport").textContent(), /WebSocket/);
+	assert.equal((await h.stats()).rtc.ready, 0);
+	// The page cannot tell a bad way from a restart, so the new process starts with a clean sheet and tries again.
+	await h.stop();
+	const again = await s.host(dev);
+	await again.ready("room_online");
+	await p.waitForFunction(() => window.openDirect, undefined, { timeout: 20000 });
+	await p.evaluate(() => window.openDirect());
+	await line("Прямой WebRTC");
+});
 test("negotiation failure falls back only in prefer-direct", {
 	timeout: 30000,
 }, async (t) => {

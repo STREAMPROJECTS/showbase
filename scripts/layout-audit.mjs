@@ -193,11 +193,23 @@ let browser;
 const stops = [];
 try {
 	browser = await chromium.launch({ channel: "chrome" });
-	const page = await browser.newPage({ reducedMotion: "reduce" });
 	const errors = [];
-	page.on("pageerror", (e) => errors.push(e.message));
+	async function open() {
+		const page = await browser.newPage({ reducedMotion: "reduce" });
+		page.on("pageerror", (e) => errors.push(e.message));
+		return page;
+	}
+	// Window widths are independent of each other: four of them at a time, each in a page of its own.
+	async function each(widths, walk) {
+		const left = [...widths];
+		await Promise.all(Array.from({ length: Math.min(4, left.length) }, async () => {
+			const page = await open();
+			for (let width = left.shift(); width !== undefined; width = left.shift()) await walk(page, width);
+			await page.close();
+		}));
+	}
 	// Inspects every scroll position of the scrolling region, so content below the fold counts too.
-	async function check(label, scroller) {
+	async function check(page, label, scroller) {
 		await page.evaluate(async () => {
 			await document.fonts.ready;
 			// The pixel font loads when text first needs it; the glyph check measures with it, so wait for it too.
@@ -244,13 +256,14 @@ try {
 		}
 		const routes = [
 			["store", ""], ["store", "game:lotomal"], ["store", "game:quiz-board"], ["store", "game:wheel-show"],
-			["library", "lotomal"], ["library", "quiz-board"], ["library", "showbase.test-game"],
+			// Lotomal goes last: the lobby below belongs to the chosen game, and Lotomal has every card of it.
+			["library", "showbase.test-game"], ["library", "quiz-board"], ["library", "lotomal"],
 			["lobby", "mine"], ["lobby", "find"], ["community", "friends"], ["community", "squad"], ["community", "streams"],
 			["profile", ""], ["profile", "edit"], ["profile", "edit:avatar"], ["profile", "edit:background"], ["profile", "edit:frame"],
 			["profile", "public"], ["profile", "user:f1"], ["settings", ""], ["downloads", ""],
 		];
-		for (const scene of ["idle", "running", "fresh", "guest", "nosocial"])
-			for (const width of [820, 1024, 1280, 1600, 1920]) {
+		await each([820, 1024, 1280, 1600, 1920], async (page, width) => {
+			for (const scene of ["idle", "running", "rehearsal", "fresh", "guest", "nosocial"]) {
 				await page.setViewportSize({ width, height: width < 1100 ? 640 : 860 });
 				await page.goto(`${origin}/?scene=${scene}`);
 				await page.locator("#view").waitFor();
@@ -273,10 +286,11 @@ try {
 						[tab, sub],
 					);
 					const label = `client-${scene}-${width}-${tab}${sub ? `-${sub}` : ""}`;
-					await check(label, "#view");
-					if (shots && scene === "idle" && (width === 1024 || width === 1280)) await page.screenshot({ path: join(out, `${label.replace(/[^\w.-]+/g, "_")}.png`) });
+					await check(page, label, "#view");
+					if (shots && (scene === "idle" || scene === "rehearsal") && (width === 1024 || width === 1280)) await page.screenshot({ path: join(out, `${label.replace(/[^\w.-]+/g, "_")}.png`) });
 				}
 			}
+		});
 	}
 
 	if (doSite) {
@@ -293,26 +307,27 @@ try {
 		await server.ready("alpha_ready");
 		const origin = `http://127.0.0.1:${port}`;
 		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "user/00000000-0000-4000-8000-000000000000", "download", "developers", "settings", "missing"];
-		for (const width of [320, 360, 390, 768, 1024, 1280, 1440, 1920]) {
+		await each([320, 360, 390, 768, 1024, 1280, 1440, 1920], async (page, width) => {
 			await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
 			for (const route of routes) {
 				await page.goto(`${origin}/${route ? `#${route}` : ""}`);
 				await page.locator('main[aria-busy="false"]').waitFor();
 				await page.getByText(/^(Проверяем эфиры|Ищем активные комнаты|Загружаем профиль)…$/).first().waitFor({ state: "hidden" });
 				const label = `site-${width}-${route || "home"}`;
-				await check(label, null);
+				await check(page, label, null);
 				if (shots && (width === 390 || width === 1440)) await page.screenshot({ path: join(out, `${label.replace(/[^\w.-]+/g, "_")}.png`), fullPage: true });
 			}
-		}
+		});
 	}
 
+	const page = urls.length ? await open() : undefined;
 	for (const [name, address] of urls)
 		for (const [width, height] of [[390, 844], [1280, 800]]) {
 			await page.setViewportSize({ width, height });
 			await page.goto(address);
 			await page.waitForTimeout(2500);
 			const label = `page-${name}-${width}`;
-			await check(label, null);
+			await check(page, label, null);
 			await page.screenshot({ path: join(out, `${label.replace(/[^\w.-]+/g, "_")}.png`), fullPage: true });
 			// Each tab shows another part of the page (settings, rules, timers, the pack library).
 			const tabs = page.locator("[role=tab]:visible");
@@ -324,7 +339,7 @@ try {
 				// A tab that loads (the pack library) is audited once it has loaded.
 				await page.getByText(/^(Загружаем|Подключаемся)/).first().waitFor({ state: "hidden", timeout: 15000 }).catch(() => {});
 				const tabLabel = `${label}-tab${i + 1}-${tabName}`;
-				await check(tabLabel, null);
+				await check(page, tabLabel, null);
 				await page.screenshot({ path: join(out, `${tabLabel.replace(/[^\w.-]+/g, "_")}.png`), fullPage: true });
 			}
 		}

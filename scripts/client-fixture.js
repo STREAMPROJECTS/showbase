@@ -11,7 +11,8 @@
 		{"id": "wheel-show", "title": "Поле чудес", "tagline": "Три игрока, слово и барабан.", "description": "Будущий формат шоу со словами. Игроки открывают буквы, ведущий управляет очередностью и раундами. Пакет для Showbase пока не опубликован.", "status": "soon", "category": "Слова", "version": "", "developer": "Showbase", "players": "3 игрока", "free": false},
 		{"id": "quiz-board", "title": "Своя игра", "tagline": "Оригинальная «Своя игра»: табло тем, кнопка, кот в мешке и финал.", "description": "Оригинальная «Своя игра» (SIGame): те же правила и тот же стол, что в SIGame Online. Ведущий выбирает пак в библиотеке паков — готовые русские паки сообщества скачиваются в один клик — загружает свой файл .siq или собирает пак прямо в лобби. Картинки, звук и видео из пака видят все за столом.\n\nЗа столом до 12 игроков, остальные смотрят. Ведущий — человек, игроки по умолчанию отвечают голосом, как на эфире; тип игры можно сменить на упрощённую, квиз или игру по очереди. Вопросы со ставкой, кот в мешке, вопросы без риска и финальный раунд работают как в оригинале.\n\nИгроки заходят по одной ссылке и входят через Twitch. Игра идёт на компьютере ведущего, паки остаются у него. Очки виртуальные: без ставок на деньги и призов.", "status": "available", "category": "Викторина", "version": "0.2.0", "developer": "Paracetamol", "players": "До 12 игроков и зрители", "free": false},
 	];
-	const running = scene === "running";
+	const rehearsal = scene === "rehearsal";
+	const running = scene === "running" || rehearsal;
 	const signedIn = scene !== "guest";
 	const model = {
 		host: { version: "0.5.0", build: "fixture · design review", preview: false, lab: false, site: "https://showbase-swart.vercel.app" },
@@ -22,15 +23,16 @@
 			games: [{ id: "lotomal", title: "Lotomal" }, { id: "quiz-board", title: "Своя игра" }, { id: "showbase.test-game", title: "Счётчик" }],
 			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.3.0",
 			participants: running ? [{ id: "p1", name: "Арина", role: "player", path: "direct", rtt: 20, drops: 0 }, { id: "p2", name: "Max_Play", role: "player", path: "direct", rtt: 380, drops: 1 }, { id: "p3", name: "Тимур", role: "player", path: "direct", rtt: 60, drops: 4 }, { id: "p4", name: "nightowl", role: "spectator" }] : [],
-			waiting: running ? [{ id: "w1", name: "Kostya_Show", role: "player", state: "connecting", drops: 0, minutes: 0 }, { id: "w2", name: "Лиза К.", role: "player", state: "failed", reason: "network", drops: 0, minutes: 2 }, { id: "w3", name: "Очень_Длинное_Имя_Игрока_Twitch", role: "player", state: "lost", drops: 2, minutes: 5 }] : [],
+			waiting: running ? [{ id: "w1", name: "Kostya_Show", role: "player", state: "connecting", drops: 0, minutes: 0 }, { id: "w2", name: "Лиза К.", role: "player", state: "failed", reason: "full", drops: 0, minutes: 2 }, { id: "w3", name: "Очень_Длинное_Имя_Игрока_Twitch", role: "player", state: "lost", drops: 2, minutes: 5 }] : [],
 			readiness: running ? { checking: false, items: [
 				{ id: "screen", status: "ok", title: "Экран ведущего", text: "Открыт." },
 				{ id: "site", status: "ok", title: "Вход из интернета", text: "Ссылка игрока открывается и ведёт в ваше лобби." },
-				{ id: "network", status: "ok", title: "Ваш интернет", text: "Подходит для прямых подключений. Из некоторых мобильных сетей игрок может не войти: причина появится в списке участников." },
+				{ id: "network", status: "ok", title: "Ваш интернет", text: "Подходит для прямых подключений. Кого не пустит своя сеть, тот играет через сервер Showbase." },
 				{ id: "players", status: "warn", title: "Игроки", text: "1 игрок не смог войти. Причины в списке участников." },
 				{ id: "scene", status: "info", title: "Сцена OBS", text: "Не открыта. Нужна, только если вы ведёте стрим." },
 			] } : null,
-			pairingId: "",
+			pairingId: "", rehearsal, scene: "http://127.0.0.1:4380/obs/", past: { count: 14, bytes: 73400320, days: 30 },
+			operators: running ? [{ id: "o1", name: "Помощница_Вера", role: "admin", path: "direct", rtt: 45, drops: 0 }] : [],
 		},
 		acknowledged: true, busy: false, stopped: false, notice: "",
 		events: ["12:01:04    Открыт Showbase Host", "12:03:40    Лобби запущено", "12:03:42    Связь с relay установлена"],
@@ -54,7 +56,7 @@
 			{ id: me, name: "Ведущий Олег", avatar: null, status: "online", leader: true },
 			{ id: "f1", name: "Арина", avatar: null, status: "online", leader: false },
 			{ id: "f2", name: "Max_Play", avatar: null, status: "online", leader: false },
-		], invited: [{ id: "f3", name: "Тимур" }], lobby: running ? { code: "7F3A91C2", gameId: "lotomal", sharedAt: now - 60000 } : null },
+		], invited: [{ id: "f3", name: "Тимур" }], lobby: running && !rehearsal ? { code: "7F3A91C2", gameId: "lotomal", sharedAt: now - 60000 } : null },
 		squadInvites: [{ squadId: "s9", name: "Ночные стримеры", from: { id: "f4", name: "nightowl" }, at: now - 300000 }],
 		limits: { friends: 200, squadMembers: 200 },
 	};
@@ -109,7 +111,8 @@
 			if (op === "platform") return reply(id, signedIn ? { status: scene === "nosocial" ? 503 : 200, body: scene === "nosocial" ? { error: "Друзья и кланы появятся после обновления сервера." } : social } : { status: 401, body: {} });
 			if (op === "lobbies") return reply(id, [{ code: "7F3A91C2", gameId: "lotomal", title: "Lotomal" }, { code: "B04D22E1", gameId: "lotomal", title: "Lotomal" }, { code: "19C0FFEE", gameId: "showbase.test-game", title: "Счётчик" }]);
 			if (op === "copy") return reply(id, null);
-			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; push(); }
+			if (op === "broker" && args.cmd === "start") { model.runtime.running = true; model.runtime.rehearsal = args.rehearsal === true; push(); }
+			if (op === "broker" && args.cmd === "clear-rooms") { model.runtime.past = { count: 0, bytes: 0, days: 30 }; push(); }
 			if (op === "broker" && args.cmd === "select") {
 				const game = catalog.find((g) => g.id === args.value);
 				// Sizes as the Host reports them: Lotomal's files, the quiz with the SIGame engine.

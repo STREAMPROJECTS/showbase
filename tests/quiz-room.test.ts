@@ -426,3 +426,28 @@ test("the SIGame library: the list once an hour, a download into the library, ho
 	}) as typeof fetch);
 	await expect(offline.packs()).rejects.toThrow(/недоступна/);
 });
+
+test("a rehearsal: the engine's computer players take the seats, choose and press; the table can make a bot by itself", async () => {
+	const dir = await temp();
+	const { app } = lobby(dir, { practice: 3 });
+	const host = screen(app, "local/owner", owner);
+	const anya = screen(app, "a", player("a", "Аня"));
+	await until("the waiting player", () => host.lobby()?.waiting?.length === 1);
+	await savePack(app, host, dir);
+	expect(await host.send("settings", { players: 4 })).toMatchObject({ ok: true });
+	expect(await host.send("start")).toMatchObject({ ok: true });
+	await until("the seat", () => anya.seat()?.result === "Success");
+	expect(anya.seat()).toMatchObject({ role: "Player", name: "Аня" });
+	const persons = () => [...host.frames].reverse().find((f) => f.persons)?.persons ?? [];
+	await until("the computer players", () => persons().filter((p) => p.Role === "Player" && p.Name.startsWith("Бот ")).length === 3);
+	// «Сделать ботом» of the original table: a seat of a person becomes a computer player.
+	expect(await host.send("si", { text: "CONFIG\nADDTABLE" })).toMatchObject({ ok: true });
+	expect(await host.send("si", { text: "CONFIG\nCHANGETYPE\nplayer\n4" })).toMatchObject({ ok: true });
+	await until("a fourth computer player", () => new Set(persons().filter((p) => p.Role === "Player" && p.Name.startsWith("Бот ")).map((p) => p.Name)).size === 4);
+	// The game goes by itself: somebody of them picks a question or presses the button.
+	expect(await host.send("si", { text: "START" })).toMatchObject({ ok: true });
+	await until("a question picked or a button pressed", () => {
+		app.receive("local/owner", { op: "si", cid: `m${++counter}`, text: "MOVE\n1" });
+		return host.texts().some((t) => /^(CHOICE|PERSON|YOUTRY|TRY|ENDTRY|THINK|ANSWERS?)\n?/.test(t));
+	});
+}, 60_000);

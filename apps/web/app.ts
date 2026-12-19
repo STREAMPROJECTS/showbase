@@ -62,7 +62,10 @@ let saved: Saved,
 let last: Snapshot | undefined;
 let reconnects = 0;
 // A direct channel that keeps breaking is worse than the server: after two short lives this tab stays on the server.
+// A direct channel that died young counts against the direct way only if the server still answered: then the next
+// attempt gets in at once. When the organizer's program restarts or the whole network is gone, the way is not to blame.
 let shaky = 0;
+let suspect = false;
 let rtc: BrowserChannel | undefined;
 let closeTransport: (() => void) | undefined;
 function diagnostics(rtt?: number) {
@@ -286,7 +289,7 @@ function connect() {
 				resume: saved.joined,
 				delta: true,
 				rtc: true,
-				...(shaky >= 2 ? { fallback: true } : {}),
+				...(shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
 				invite: saved.invite,
 			}),
 		);
@@ -294,7 +297,8 @@ function connect() {
 		ws,
 		(text) => receive(text, true),
 		() => {
-			shaky = performance.now() - channel.since < 60000 ? shaky + 1 : 0;
+			suspect = performance.now() - channel.since < 60000;
+			if (!suspect) shaky = 0;
 			disconnect();
 		},
 		() => flush(ws),
@@ -450,6 +454,8 @@ function connect() {
 			return;
 		}
 		last = m;
+		if (!online && suspect) shaky++;
+		suspect = false;
 		online = true;
 		attempt = refusals = 0;
 		saved.joined = true;
@@ -481,6 +487,7 @@ function connect() {
 		clearInterval(interval);
 		clearTimeout(timeout);
 		clearTimeout(longest);
+		if (!online) suspect = false;
 		online = false;
 		diagnostics();
 		document.body.classList.remove("online");
@@ -571,6 +578,7 @@ async function begin() {
 	save();
 	stopped = false;
 	shaky = 0;
+	suspect = false;
 	last = undefined;
 	attempt = refusals = 0;
 	history.replaceState(null, "", `/?room=${room}&role=${as}`);

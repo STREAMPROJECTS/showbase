@@ -28,7 +28,7 @@ export const manifest = {
 	manifestVersion: 1,
 	sdkVersion: 1,
 	id: "quiz-board",
-	version: "0.3.0",
+	version: "0.4.0",
 	stateVersion: 2,
 } as const;
 
@@ -50,6 +50,8 @@ export interface QuizOptions {
 	/** The engine process; null = not installed (tests). Found next to the module by default. */
 	helper?: HelperCommand | null;
 	storage?: Storage;
+	/** A rehearsal: this many of the engine's computer players take the free seats. */
+	practice?: number;
 	/** How long a seat waits for a person who lost the connection (tests shorten it). */
 	grace?: number;
 }
@@ -285,6 +287,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			stage: game?.stage ?? null,
 			persons: game?.persons ?? [],
 			waiting: game ? [] : waitingPlayers(),
+			practice: options.practice ?? 0,
 			packs: library.all().map(summary),
 			busy: busy ?? null,
 			engine: options.helper === null ? false : !!(options.helper ?? findHelper()),
@@ -539,6 +542,11 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			};
 		});
 		game = running;
+		// As many seats as players already came, up to the organizer's number: an empty seat would get
+		// questions in the original rules. Later players take a free seat or watch. In a rehearsal the engine's
+		// computer players sit beside them.
+		const people = Math.min(lobby.players, waitingPlayers().length);
+		const computers = Math.min(options.practice ?? 0, Math.max(1, lobby.players - people));
 		running.helper.send({
 			op: "start",
 			folder: join(packsDir, pack.id),
@@ -546,9 +554,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			mediaDir,
 			name: lobby.name || "Своя игра",
 			showman: showmanName,
-			// As many seats as players already came, up to the organizer's number: an empty seat would get
-			// questions in the original rules. Later players take a free seat or watch.
-			players: waitingPlayers().length ? Math.min(lobby.players, waitingPlayers().length) : lobby.players,
+			players: computers ? Math.min(12, people + computers) : people || lobby.players,
+			computers,
 			language: "ru-RU",
 			rules: lobby.rules,
 			time: lobby.time,
@@ -579,12 +586,12 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		const ordered = scores.map(([, s]) => s).sort((a, b) => b - a);
 		const players: Record<string, unknown>[] = [];
 		for (const [name, score] of scores) {
+			// Only a ticket leads to a profile; the organizer's own journal names everybody at the table.
 			const ticket = running.tickets.get(name);
-			if (!ticket) continue;
 			const rank = ordered.indexOf(score) + 1;
-			players.push({ ticket, won: rank === 1 && score > 0, rank, seconds });
+			players.push({ name, ...(ticket ? { ticket } : {}), score, won: rank === 1 && score > 0, rank, seconds });
 		}
-		players.push({ organizer: true, won: false, rank: null, seconds });
+		players.push({ organizer: true, showman: true, won: false, rank: null, seconds });
 		try {
 			options.round?.({ round: `${running.started}/${running.pack.id}`, seconds, drawn: 0, players });
 		} catch {}
