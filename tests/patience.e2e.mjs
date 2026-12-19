@@ -67,18 +67,18 @@ describe("a tab nobody looks at", { concurrency: 2 }, () => {
 			// The link was opened five minutes before the organizer came.
 			for (let n = 0; n < 30; n++) await page.clock.fastForward(10000);
 			assert.equal(await there.isVisible(), false);
+			// The browser does not tell the page why the server opens no line, so the page names both reasons.
+			assert.ok(await page.getByText("Возможно, лобби уже закрыто").first().isVisible(), "The page says why nothing happens");
 			gone = false;
-			for (let n = 0; n < 8 && !(await there.isVisible()); n++) {
-				await page.clock.fastForward(10000);
-				await sleep(150);
-			}
-			await there.waitFor();
+			// The clock jumps until the page asks again; the answers of the real Host take real time.
+			for (const from = opened; opened === from; await sleep(50)) await page.clock.fastForward(10000);
+			await there.waitFor({ timeout: 8000 });
 			opened = 1;
 
 			// A hidden tab: every timer runs once a minute.
 			for (let minute = 0; minute < 8; minute++) {
 				await page.clock.fastForward(60000);
-				await sleep(120);
+				await sleep(400);
 			}
 			assert.equal(opened, 1, "a healthy line was dropped");
 			await there.waitFor();

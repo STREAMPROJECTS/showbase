@@ -135,6 +135,8 @@ let suspect = false;
 // Some providers let a connection to a foreign server carry a few kilobytes, and then it goes silent without closing.
 // After two such lines in a row the page asks the server only for the way to a direct channel: that is short enough.
 let frozen = 0;
+/** When this page began to look for the lobby. */
+const opened = performance.now();
 /** The room was lost and is not back yet: its notice stays through all the attempts. */
 let gone = false;
 let online = false;
@@ -776,6 +778,10 @@ function connect() {
 				state: "offline",
 				text: cause || "Связь с ведущим прервалась. Подключаемся снова…",
 			});
+		} else if (performance.now() - opened > 15000) {
+			// The server does not say why it did not open the line: the browser keeps that from the page.
+			gone = true;
+			status({ state: "offline", text: "Пока не получается войти. Возможно, лобби уже закрыто или сеть не пускает к серверу Showbase. Пробуем ещё…" });
 		}
 		cause = "";
 		retry = setTimeout(connect, pause());

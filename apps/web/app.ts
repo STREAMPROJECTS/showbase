@@ -69,6 +69,8 @@ let suspect = false;
 // Some providers let a connection to a foreign server carry a few kilobytes, and then it goes silent without closing.
 // After two such lines in a row the page asks the server only for the way to a direct channel: that is short enough.
 let frozen = 0;
+/** When this page began to look for the room. */
+let sought = performance.now();
 let rtc: BrowserChannel | undefined;
 let closeTransport: (() => void) | undefined;
 function diagnostics(rtt?: number) {
@@ -543,7 +545,8 @@ function connect() {
 		}
 		reconnects++;
 		// After a refusal the advice stays on the screen during the next attempt.
-		if (!refusals) report(ru.offline);
+		// The server does not say why it did not open the line: the browser keeps that from the page.
+		if (!refusals) report(saved.joined ? ru.offline : performance.now() - sought > 15000 ? ru.unreachable : ru.connecting);
 		retry = setTimeout(connect, pause());
 	}
 }
@@ -620,6 +623,7 @@ async function begin() {
 	suspect = false;
 	last = undefined;
 	attempt = refusals = lostAt = 0;
+	sought = performance.now();
 	history.replaceState(null, "", `/?room=${room}&role=${as}`);
 	document.body.dataset.role = as;
 	document.body.classList.toggle("overlay", as === "overlay");

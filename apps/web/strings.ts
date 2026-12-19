@@ -14,6 +14,7 @@ export const ru = {
 	},
 	connecting: "Подключение…",
 	offline: "Связь прервана. Восстанавливаем подключение…",
+	unreachable: "Пока не получается войти. Возможно, лобби уже закрыто или сеть не пускает к серверу Showbase. Пробуем ещё…",
 	localTransport: "Локальный Showbase Host",
 	direct: "Прямой WebRTC",
 	turn: "WebRTC через TURN организатора",

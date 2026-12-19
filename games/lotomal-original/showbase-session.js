@@ -50,6 +50,8 @@
 	// Some providers let a connection to a foreign server carry a few kilobytes, and then it goes silent without closing.
 	// After two such lines in a row the page asks the server only for the way to a direct channel: that is short enough.
 	let frozen = 0;
+	// When this page began to look for the lobby.
+	const opened = performance.now();
 	let online = false;
 	let ready = false;
 	let stopped = false;
@@ -643,6 +645,8 @@
 			for (const open of [...channels.values()]) open.drop();
 			if (stopped) return;
 			if (saved.joined || cause) notice(cause || "Связь с ведущим прервалась. Подключаемся снова…", true);
+			// The server does not say why it did not open the line: the browser keeps that from the page.
+			else if (performance.now() - opened > 15000) notice("Пока не получается войти. Возможно, лобби уже закрыто или сеть не пускает к серверу Showbase. Пробуем ещё…", true);
 			cause = "";
 			retry = setTimeout(connect, pause());
 		}
@@ -815,7 +819,7 @@
 	};
 	const style = document.createElement("style");
 	style.textContent = `
-.sb-notice{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:14px;background:#14121f;color:#fff;font:600 15px/1.35 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}
+.sb-notice{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483000;box-sizing:border-box;width:max-content;max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:14px;background:#14121f;color:#fff;font:600 15px/1.35 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14)}
 .sb-notice[data-busy=true]::before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:50%;background:#f5c542;animation:sb-pulse 1s infinite alternate}
 @keyframes sb-pulse{to{opacity:.3}}
 .sb-gate{position:fixed;inset:0;z-index:2147483001;display:grid;place-items:center;padding:16px;background:rgba(8,7,16,.78);backdrop-filter:blur(6px)}
