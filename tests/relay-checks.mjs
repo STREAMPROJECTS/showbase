@@ -34,8 +34,9 @@ export async function verifyRelay(origin, room) {
 	try {
 		const expired = await open();
 		const challenge = await exchange(expired, join);
-		await new Promise((resolve) => setTimeout(resolve, 3100));
-		assert.equal((await exchange(expired, challenge)).code, "UNAUTHENTICATED");
+		// Ten seconds are enough for a slow network on the other side of the world; after that the token is dead.
+		const late = new Promise((resolve) => setTimeout(resolve, 10100)).then(() => exchange(expired, challenge));
+		late.catch(() => {});
 		const fresh = await open();
 		await exchange(fresh, join);
 		assert.equal((await exchange(fresh, challenge)).code, "UNAUTHENTICATED");
@@ -84,6 +85,7 @@ export async function verifyRelay(origin, room) {
 			}
 		}
 		assert.ok(limited);
+		assert.equal((await late).code, "UNAUTHENTICATED");
 	} finally {
 		for (const ws of sockets) ws.terminate();
 	}

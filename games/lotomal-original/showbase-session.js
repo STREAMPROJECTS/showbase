@@ -400,7 +400,24 @@
 	}
 
 	// ---- the room connection ----
+	// A phone was unlocked or changed its network: the old line is often dead, and the page asks at once instead of
+	// waiting for its timer.
+	let check;
+	let retry;
+	function nudge() {
+		if (stopped || document.hidden) return;
+		if (online) return check?.();
+		if (retry === undefined) return check?.();
+		clearTimeout(retry);
+		retry = undefined;
+		attempt = 0;
+		connect();
+	}
+	addEventListener("online", nudge);
+	document.addEventListener("visibilitychange", nudge);
+	navigator.connection?.addEventListener?.("change", nudge);
 	function connect() {
+		retry = undefined;
 		if (stopped) return;
 		if (!/^[A-F0-9]{8}$/.test(room)) return notice("В ссылке нет кода лобби. Откройте ссылку от ведущего.", false);
 		const target = new URL("/room", relay);
@@ -423,15 +440,44 @@
 						(text) => frame(text, true),
 						() => {
 							shaky = performance.now() - channel.since < 60000 ? shaky + 1 : 0;
-							end();
-							socket.close();
+							disconnect();
 						},
 					);
 		rtc = channel;
-		const disconnect = () => (channel?.released ? end() : socket.close());
-		const timeout = setTimeout(() => {
+		// Without a network the browser keeps a closing socket for minutes: the page does not wait for its word.
+		const disconnect = () => {
+			end();
+			socket.close();
+		};
+		// The first attempt is short: it often starts while the network is still away. A slow line gets more time next.
+		const began = performance.now();
+		const timeout = setTimeout(
+			() => {
+				if (!online && channel?.path !== "connecting") disconnect();
+			},
+			attempt > 1 ? 16000 : 8000,
+		);
+		const longest = setTimeout(() => {
 			if (!online) disconnect();
 		}, 16000);
+		check = () => {
+			if (finished) return;
+			if (!online) {
+				if (channel?.path === "connecting") return;
+				// An attempt that has just begun may belong to the new network already.
+				if (performance.now() - began < 1500) return void setTimeout(() => check?.(), 1500);
+				attempt = 0;
+				return disconnect();
+			}
+			if (!probe) {
+				probe = { id: crypto.randomUUID(), at: performance.now() };
+				post(JSON.stringify({ v: 1, type: "ping", id: probe.id }));
+			}
+			const { id } = probe;
+			setTimeout(() => {
+				if (probe?.id === id) disconnect();
+			}, 4000);
+		};
 		const pinger = setInterval(() => {
 			if (!online) return;
 			if (probe && performance.now() - probe.at > 12000) return disconnect();
@@ -537,6 +583,7 @@
 			finished = true;
 			channel?.close();
 			clearTimeout(timeout);
+			clearTimeout(longest);
 			clearInterval(pinger);
 			if (ws !== socket) return;
 			online = false;
@@ -549,7 +596,7 @@
 			if (stopped) return;
 			if (saved.joined || cause) notice(cause || "Связь с ведущим прервалась. Подключаемся снова…", true);
 			cause = "";
-			setTimeout(connect, Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300);
+			retry = setTimeout(connect, Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 300);
 		}
 	}
 

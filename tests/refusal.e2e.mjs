@@ -62,6 +62,66 @@ describe("a closed network and the server", { concurrency: 2 }, () => {
 		});
 });
 
+// The network is gone, and nothing tells the browser: bytes just stop, as in a lift. A browser without WebRTC plays
+// only through the server, so the page has to notice this by itself.
+describe("the server's path goes silent", { concurrency: 3 }, () => {
+	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
+		test(id, { timeout: 70000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+			t.after(() => lab.close());
+			const device = await lab.setup("silence");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const context = await browser.newContext();
+			t.after(() => context.close());
+			await context.addInitScript(() => { delete window.RTCPeerConnection; });
+			const page = await context.newPage();
+			let silent = false;
+			await page.routeWebSocket(/\/room/, (ws) => {
+				const server = ws.connectToServer();
+				const dead = () => silent || ws.lost;
+				ws.onMessage((m) => { if (dead()) ws.lost = true; else server.send(m); });
+				server.onMessage((m) => { if (dead()) ws.lost = true; else ws.send(m); });
+				// The word about closing does not come through either.
+				ws.onClose(() => {});
+				server.onClose((code, reason) => { if (!dead()) void ws.close({ code, reason }); });
+			});
+			await page.goto(host.links.player);
+			if (!inside) {
+				await page.getByLabel("Имя", { exact: true }).fill("Игрок");
+				await page.getByRole("button", { name: "Войти" }).click();
+			}
+			const there = inside ? page.getByText(inside).first() : page.locator("body.online");
+			await there.waitFor();
+			const word = page.getByText(/Связь с ведущим прервалась|Переподключаемся/).first();
+			silent = true;
+			const started = performance.now();
+			await (inside ? word.waitFor({ timeout: 25000 }) : page.locator("body:not(.online)").waitFor({ timeout: 25000 }));
+			t.diagnostic(`noticed after ${Math.round(performance.now() - started)} ms`);
+			silent = false;
+			const back = performance.now();
+			const returned = async () => {
+				await (inside ? word.waitFor({ state: "hidden", timeout: 20000 }) : there.waitFor({ timeout: 20000 }));
+				await there.waitFor();
+			};
+			await returned();
+			t.diagnostic(`back after ${Math.round(performance.now() - back)} ms`);
+
+			// A phone left the Wi-Fi for the mobile network: the line is dead, and the browser says so.
+			await sleep(500);
+			silent = true;
+			await page.evaluate(() => new Promise((sent) => setTimeout(sent, 300)));
+			const changed = performance.now();
+			await page.evaluate(() => dispatchEvent(new Event("online")));
+			await (inside ? word.waitFor({ timeout: 6000 }) : page.locator("body:not(.online)").waitFor({ timeout: 6000 }));
+			silent = false;
+			await page.evaluate(() => dispatchEvent(new Event("online")));
+			await returned();
+			t.diagnostic(`another network after ${Math.round(performance.now() - changed)} ms`);
+		});
+});
+
 describe("a refused direct connection", { concurrency: 2 }, () => {
 	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
 		test(id, { timeout: 120000 }, async (t) => {

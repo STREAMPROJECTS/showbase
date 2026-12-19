@@ -9,6 +9,7 @@ import {
 	batch,
 	parse,
 	reject,
+	Fault,
 	errorCode,
 } from "../../packages/protocol/index.ts";
 
@@ -26,6 +27,12 @@ const batchBytes = 131072;
 // Slow mobile networks on the other side of the world need time for two round trips.
 const authTime = 15000,
 	grantTime = 10000;
+// A room asks the database about its Host twice a minute: the listing there lives 45 seconds, and every question
+// counts against the daily quota. A revoked device is cut off at once by /control/revoke, not by this timer.
+const checkEvery = 30000,
+	checkAgain = 10000;
+// While the database does not answer, nobody can be revoked either: the evening goes on this long without it.
+const grace = 600000;
 const roomPattern = /^[A-F0-9]{8}$/;
 async function gateway(
 	env,
@@ -55,6 +62,8 @@ async function gateway(
 			}),
 		},
 	);
+	if (response.status === 429 || response.status >= 500)
+		throw Error("Database unavailable");
 	return response.ok && (await response.json()) === true;
 }
 const reply = (data, status = 200) =>
@@ -113,8 +122,10 @@ export default {
 				headers: { "Retry-After": "60" },
 			});
 		// For guests the room itself knows whether its Host is here, without a question to the database.
-		if (url.pathname === "/host" && !(await gateway(env, code)))
-			return new Response(null, { status: 404 });
+		if (url.pathname === "/host") {
+			const known = await gateway(env, code).catch(() => undefined);
+			if (!known) return new Response(null, { status: known === false ? 404 : 503 });
+		}
 		return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
 	},
 };
@@ -142,11 +153,12 @@ export class PilotRoom {
 			update,
 			s.game || null,
 		);
-		if (!valid) throw Error("Device lease expired");
+		if (!valid) reject("UNAUTHENTICATED");
 		const latest = socket.deserializeAttachment();
-		latest.validUntil = Date.now() + 20000;
+		latest.checkedAt = Date.now();
+		latest.validUntil = Date.now() + checkEvery + 20000;
 		socket.serializeAttachment(latest);
-		await this.ctx.storage.setAlarm(Date.now() + 12000);
+		await this.ctx.storage.setAlarm(Date.now() + checkEvery);
 	}
 	async alarm() {
 		const host = this.currentHost();
@@ -157,12 +169,19 @@ export class PilotRoom {
 				this.ctx.getWebSocketAutoResponseTimestamp(host)?.getTime() ??
 				s.connectedAt ??
 				0;
-			if (Date.now() - last > 20000) throw Error("Host heartbeat expired");
-			await this.refresh(
-				host,
-				host.deserializeAttachment().game ? "publish" : "check",
-			);
-		} catch {
+			if (Date.now() - last > 20000) reject("HOST_OFFLINE");
+			await this.refresh(host, s.game ? "publish" : "check");
+		} catch (error) {
+			const s = host.deserializeAttachment();
+			if (
+				!(error instanceof Fault) &&
+				Date.now() - (s.checkedAt ?? 0) < grace
+			) {
+				s.validUntil = Date.now() + checkAgain + 20000;
+				host.serializeAttachment(s);
+				await this.ctx.storage.setAlarm(Date.now() + checkAgain);
+				return;
+			}
 			host.close(4003, "DEVICE_UNAVAILABLE");
 			this.webSocketClose(host);
 		}
@@ -185,11 +204,10 @@ export class PilotRoom {
 		const isHost = url.pathname === "/host";
 		if (!isHost) {
 			const live = this.currentHost()?.deserializeAttachment();
-			if (
-				!(live && Date.now() <= live.validUntil) &&
-				!(await gateway(this.env, url.searchParams.get("room")))
-			)
-				return new Response(null, { status: 404 });
+			if (!(live && Date.now() <= live.validUntil)) {
+				const known = await gateway(this.env, url.searchParams.get("room")).catch(() => undefined);
+				if (!known) return new Response(null, { status: known === false ? 404 : 503 });
+			}
 		}
 		if (
 			!canAdmitSocket(
@@ -294,7 +312,8 @@ export class PilotRoom {
 					// Hosts before 0.7 check this answer strictly and play only directly.
 					s.batch = s.mode === "prefer-direct";
 					s.game = reg.listing?.gameId;
-					s.validUntil = Date.now() + 20000;
+					s.checkedAt = Date.now();
+					s.validUntil = Date.now() + checkEvery + 20000;
 					this.authenticated(socket, s);
 					await this.refresh(socket, s.game ? "publish" : "check");
 					send(socket, {

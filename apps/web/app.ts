@@ -192,7 +192,24 @@ function sendAction(ws: WebSocket, text: string) {
 function flush(ws: WebSocket) {
 	for (const text of waiting.splice(0)) sendAction(ws, text);
 }
+// A phone was unlocked or changed its network: the old line is often dead, and the page asks at once instead of
+// waiting for its timer.
+let check: (() => void) | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined;
+function nudge() {
+	if (stopped || document.hidden) return;
+	if (online) return check?.();
+	if (retry === undefined) return check?.();
+	clearTimeout(retry);
+	retry = undefined;
+	attempt = 0;
+	connect();
+}
+addEventListener("online", nudge);
+document.addEventListener("visibilitychange", nudge);
+(navigator as { connection?: EventTarget }).connection?.addEventListener?.("change", nudge);
 function connect() {
+	retry = undefined;
 	const endpoint =
 		document.querySelector<HTMLMetaElement>('meta[name="showbase-relay"]')
 			?.content ||
@@ -227,9 +244,35 @@ function connect() {
 		probe = { id: crypto.randomUUID(), at: performance.now() };
 		sendAction(ws, JSON.stringify({ v: 1, type: "ping", id: probe.id }));
 	}
+	check = () => {
+		if (finished) return;
+		if (!online) {
+			if (channel.path === "connecting") return;
+			// An attempt that has just begun may belong to the new network already.
+			if (performance.now() - began < 1500) return void setTimeout(() => check?.(), 1500);
+			attempt = 0;
+			return disconnect();
+		}
+		if (!probe) {
+			probe = { id: crypto.randomUUID(), at: performance.now() };
+			sendAction(ws, JSON.stringify({ v: 1, type: "ping", id: probe.id }));
+		}
+		const { id } = probe;
+		setTimeout(() => {
+			if (probe?.id === id) disconnect();
+		}, 4000);
+	};
 	const interval = setInterval(ping, 4000);
-	const timeout = setTimeout(() => {
-		if (!online) ws.close();
+	// The first attempt is short: it often starts while the network is still away. A slow line gets more time next.
+	const began = performance.now();
+	const timeout = setTimeout(
+		() => {
+			if (!online && channel.path !== "connecting") disconnect();
+		},
+		attempt > 1 ? 16000 : 8000,
+	);
+	const longest = setTimeout(() => {
+		if (!online) disconnect();
 	}, 16000);
 	ws.onopen = () =>
 		ws.send(
@@ -252,14 +295,14 @@ function connect() {
 		(text) => receive(text, true),
 		() => {
 			shaky = performance.now() - channel.since < 60000 ? shaky + 1 : 0;
-			endSession();
-			ws.close();
+			disconnect();
 		},
 		() => flush(ws),
 	);
+	// Without a network the browser keeps a closing socket for minutes: the page does not wait for its word.
 	function disconnect() {
-		if (channel.released) endSession();
-		else ws.close();
+		endSession();
+		ws.close();
 	}
 	closeTransport = disconnect;
 	rtc = channel;
@@ -437,6 +480,7 @@ function connect() {
 		channel.close();
 		clearInterval(interval);
 		clearTimeout(timeout);
+		clearTimeout(longest);
 		online = false;
 		diagnostics();
 		document.body.classList.remove("online");
@@ -451,7 +495,7 @@ function connect() {
 		reconnects++;
 		// After a refusal the advice stays on the screen during the next attempt.
 		if (!refusals) report(ru.offline);
-		setTimeout(
+		retry = setTimeout(
 			connect,
 			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200,
 		);
