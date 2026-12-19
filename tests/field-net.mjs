@@ -120,18 +120,18 @@ async function field(t, tag, network, game = "showbase.test-game") {
 		player,
 		frozen: async () => (await ask()).frozen,
 		/** The provider of the player freezes every connection to the server after a few packets. */
-		async joinFrozen(here = true) {
+		async joinFrozen(here = true, expected = "direct") {
 			await enter(player, links.player, "Игрок", () => here && net.freeze("home"));
 			const started = performance.now();
 			for (let paths = ""; ; await sleep(250)) {
 				const path = (await ask()).guests[0]?.path;
 				const ms = Math.round(performance.now() - started);
 				if (!paths.endsWith(String(path))) paths += ` ${ms}:${path}`;
-				if (path === "direct") {
+				if (path === expected) {
 					t.diagnostic(paths);
 					return ms;
 				}
-				assert.ok(ms < 90000, `No direct channel:${paths}`);
+				assert.ok(ms < 90000, `Not «${expected}»:${paths}`);
 			}
 		},
 		async join() {
@@ -251,7 +251,7 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 
 	test("plays: провайдер ведущего замораживает соединения с сервером", { timeout: 420000 }, async (t) => {
 		const room = await field(t, "fh", { frozen: "host" });
-		// The program needs two frozen lines to tell such a provider from a lost Wi-Fi.
+		// One frozen line tells the program about such a provider.
 		for (const until = Date.now() + 270000; !(await room.frozen()); await sleep(1000)) assert.ok(Date.now() < until, "The program has not noticed");
 		const ms = await room.joinFrozen(false);
 		for (let i = 0; i < 20; i++) {
@@ -261,6 +261,30 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 		await room.line("direct");
 		record(t, { name: "Провайдер ведущего замораживает соединения с сервером", joined: true, path: "direct", ms });
 	});
+
+	// No direct way and a provider that freezes the line: short lines carry the game through the server.
+	for (const [i, [name, network, here]] of [
+		["Мобильный игрок, его провайдер замораживает соединения с сервером", { player: "strict" }, true],
+		["Мобильный игрок, провайдер ведущего замораживает соединения с сервером", { player: "strict", frozen: "host" }, false],
+	].entries())
+		test(`plays: ${name}`, { timeout: 300000 }, async (t) => {
+			const room = await field(t, `ft${i}`, network);
+			if (!here) for (const until = Date.now() + 150000; !(await room.frozen()); await sleep(1000)) assert.ok(Date.now() < until, "The program has not noticed");
+			const ms = await room.joinFrozen(here, "relay");
+			const gaps = [];
+			for (let n = 0; n < 50; n++) {
+				const at = performance.now();
+				await room.score(1);
+				gaps.push(Math.round(performance.now() - at));
+				await sleep(1200);
+			}
+			await room.line("relay");
+			const slow = gaps.filter((gap) => gap > 3000);
+			record(t, { name, joined: true, path: "relay", ms, stops: slow });
+			// The first line is an ordinary one, so the page has to meet the limit once.
+			assert.ok(slow.length <= 1 && Math.max(...gaps) < 30000, `The game stopped: ${slow}`);
+			assert.ok(gaps.slice(-20).every((gap) => gap < 3000), `The end is not smooth: ${gaps.slice(-20)}`);
+		});
 
 	// A room that keeps the server out of the game on purpose: the refusal comes soon and in words, not as a spinner.
 	const transport = "direct-only";

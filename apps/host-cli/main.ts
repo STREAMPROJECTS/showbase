@@ -1,6 +1,7 @@
 import { writeFileSync, renameSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { WebSocket } from "ws";
 import { fieldPilot, loadGame } from "./first-party.js";
@@ -12,6 +13,7 @@ import {
 	parse,
 	proof,
 	reject,
+	type Inbound,
 	type Join,
 } from "../../packages/protocol/index.js";
 import { data, relayOrigin, origin } from "../config.js";
@@ -172,8 +174,6 @@ function closeRemote(everybody: boolean) {
 	}
 }
 const freeze = new FreezeWatch();
-/** Guests who found no direct way while our own line to the server freezes: they play through it as well as it goes. */
-const noWay = new Set<string>();
 /**
  * Nobody plays before a direct channel opens, and the server never carries the game: the whole room is like that, or
  * the line of this guest (`quiet`) or of this program to the server freezes. Such a guest comes back through the server.
@@ -200,7 +200,6 @@ function onlyDirect(key: string, peer: string, req: Join, client: Client) {
 		leave(key);
 		if (!direct) connections.failed(guest, reason);
 		if (releasedSignals.delete(key)) return;
-		if (!direct && policy === "prefer-direct") noWay.add(req.proof);
 		client.drop(code ?? (direct || policy === "prefer-direct" ? "RTC_RECONNECT" : "DIRECT_UNAVAILABLE"));
 	};
 	if (!rtc) {
@@ -281,17 +280,24 @@ function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
 		// No adapter for this computer: the server's path stays.
 	}
 }
+/**
+ * Behind a provider that freezes lines this program changes the line while it is still alive, and no guest notices.
+ * The frozen ones end after about 16 KB, the greetings of a new line take a third of that.
+ */
+const shortBytes = 8000;
+const shortFrames = 14;
 function connect() {
 	const routed = new URL(relayOrigin).hostname.endsWith(".workers.dev");
-	const ws = new WebSocket(
-		`${relayOrigin}/host${routed ? "?room=" + room.code : ""}`,
-		{
-			maxPayload: 16384,
-			handshakeTimeout: 5000,
-			perMessageDeflate: false,
-			followRedirects: false,
-		},
-	);
+	const line = randomUUID();
+	/** The line in use, and the one that is about to replace it. */
+	let ws: WebSocket;
+	let next: WebSocket | undefined;
+	const shorts = new WeakSet<WebSocket>();
+	let used = { frames: 0, read: 0, written: 0 };
+	let renewal: NodeJS.Timeout | undefined;
+	let replacedAt = 0;
+	let testedAt = 0;
+	let over = false;
 	let lastContact = Date.now(),
 		registered = false,
 		silent = false,
@@ -303,9 +309,67 @@ function connect() {
 		if (Date.now() - lastContact > 15000) {
 			silent = !slept;
 			ws.terminate();
-		} else if (routed && registered && ws.readyState === WebSocket.OPEN)
+		} else if (routed && registered && ws.readyState === WebSocket.OPEN) {
 			ws.send("showbase:keepalive");
+			spend(0, 18);
+		}
 	}, 5000);
+	const worn = () => shorts.has(ws) && (used.frames >= shortFrames || used.read >= shortBytes || used.written >= shortBytes);
+	/** Counts what the short line has carried; a worn one is replaced. */
+	function spend(read: number, written: number) {
+		used.frames++;
+		used.read += read;
+		used.written += written;
+		if (worn()) renew();
+	}
+	function renew() {
+		if (next || renewal || over || !registered) return;
+		// Twice a second at most: every line is a request to the free server.
+		renewal = setTimeout(() => {
+			renewal = undefined;
+			if (over || !registered) return;
+			const line = dial();
+			next = line;
+			setTimeout(() => {
+				if (next === line) line.terminate();
+			}, 8000);
+		}, Math.max(0, replacedAt + 500 - Date.now()));
+	}
+	function replace(line: WebSocket) {
+		const old = ws;
+		ws = line;
+		next = undefined;
+		used = { frames: 0, read: 0, written: 0 };
+		lastContact = replacedAt = Date.now();
+		// What the server has written there before the change is still on its way.
+		setTimeout(() => {
+			if (shorts.has(old) && shorts.has(ws) && Date.now() - testedAt > 600000) return test(old);
+			old.close(1000);
+			setTimeout(() => old.terminate(), 1000);
+		}, 1000);
+	}
+	/** The organizer may have changed the network: a line that is not needed any more shows whether it still freezes. */
+	function test(old: WebSocket) {
+		testedAt = Date.now();
+		let asked = 0,
+			answers = 0;
+		old.on("pong", () => {
+			answers++;
+		});
+		const timer = setInterval(() => {
+			if (answers < 300 && asked - answers < 12 && old.readyState === WebSocket.OPEN && !over) {
+				old.ping();
+				asked++;
+				return;
+			}
+			clearInterval(timer);
+			old.terminate();
+			if (answers < 300) return;
+			freeze.healthy();
+			console.log(JSON.stringify({ event: "uplink_healthy" }));
+			renew();
+		}, 1000);
+	}
 	function send(frame: unknown) {
 		if (ws.readyState !== WebSocket.OPEN) return;
 		if (ws.bufferedAmount > 262144) {
@@ -316,38 +380,74 @@ function connect() {
 	}
 	const uplink = new Uplink({
 		write(frame) {
-			if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+			if (ws.readyState !== WebSocket.OPEN) return;
+			ws.send(frame);
+			if (shorts.has(ws)) spend(0, frame.length);
+			else freeze.sent(frame.length);
 		},
-		buffered: () => ws.bufferedAmount,
+		// A worn line takes nothing more: the frames wait for the next one.
+		buffered: () => (worn() ? Number.POSITIVE_INFINITY : ws.bufferedAmount),
 		overflow: (peer) => uplink.push(peer, { v: 1, type: "drop", peer, code: "RTC_RECONNECT" }),
 	});
 	let advertised = listed;
-	ws.on("open", () => {
-		advertised = listed;
-		send({
-			v: 1,
-			type: "register",
-			device,
-			room: room.code,
-			transport: policy,
-			...(listed ? { listing: listing() } : {}),
+	function dial() {
+		const socket = new WebSocket(
+			`${relayOrigin}/host${routed ? "?room=" + room.code : ""}`,
+			{
+				maxPayload: 16384,
+				handshakeTimeout: 5000,
+				perMessageDeflate: false,
+				followRedirects: false,
+			},
+		);
+		const short = policy === "prefer-direct" && freeze.frozen;
+		if (short) shorts.add(socket);
+		socket.on("open", () => {
+			if (!registered) advertised = listed;
+			socket.send(
+				JSON.stringify({
+					v: 1,
+					type: "register",
+					device,
+					room: room.code,
+					transport: policy,
+					...(advertised ? { listing: listing() } : {}),
+					// Servers before 0.9 do not know this word; an ordinary line does without it.
+					...(short || registered ? { line: { id: line, ...(short ? { bytes: shortBytes } : {}) } } : {}),
+				}),
+			);
 		});
-	});
-	ws.on("pong", () => {
-		lastContact = Date.now();
-	});
-	ws.on("ping", () => {
-		lastContact = Date.now();
-	});
-	ws.on("message", (raw) => {
+		const heard = () => {
+			if (socket === ws) lastContact = Date.now();
+		};
+		socket.on("pong", heard);
+		socket.on("ping", () => {
+			heard();
+			if (socket === ws && shorts.has(ws)) spend(0, 0);
+		});
+		socket.on("message", (raw) => read(socket, raw.toString()));
+		socket.on("error", () => socket.terminate());
+		socket.on("close", (_code, reason) => {
+			if (socket === ws) return finish(reason.toString());
+			if (socket !== next) return;
+			next = undefined;
+			replacedAt = Date.now() + 500;
+			if (worn()) renew();
+		});
+		return socket;
+	}
+	function read(socket: WebSocket, frame: string) {
 		try {
-			const frame = raw.toString();
-			freeze.heard(frame.length);
-			if (routed && registered && frame === "showbase:alive") {
-				lastContact = Date.now();
+			if (socket === ws) {
+				if (shorts.has(ws)) spend(frame.length, 0);
+				else freeze.heard(frame.length, frame === "showbase:alive");
+			}
+			if (frame === "showbase:alive" && routed && registered) {
+				if (socket === ws) lastContact = Date.now();
 				return;
 			}
 			const obj = JSON.parse(frame);
+			if (obj?.type === "reject" && socket === next) return socket.terminate();
 			if (obj?.type === "reject" && !registered) {
 				const code = ["UNAUTHENTICATED", "ROOM_RESERVED", "HOST_BUSY"].includes(
 					obj.code,
@@ -355,6 +455,8 @@ function connect() {
 					? obj.code
 					: "REGISTRATION_FAILED";
 				if (code === "UNAUTHENTICATED" || code === "ROOM_RESERVED") closeRemote(true);
+				// A server of an older version does not know the word about short lines.
+				if (code === "REGISTRATION_FAILED") freeze.healthy();
 				console.log(JSON.stringify({ event: "registration_rejected", code }));
 				ws.close();
 				return;
@@ -363,9 +465,10 @@ function connect() {
 			lastContact = Date.now();
 			if (msg.type === "registered") {
 				if (msg.room !== room.code) reject("ROOM_NOT_FOUND");
+				uplink.batch = Math.min(msg.batch ?? 0, shorts.has(socket) ? shortBytes : Number.POSITIVE_INFINITY);
+				if (socket === next) return replace(socket);
 				registered = true;
 				freeze.opened();
-				uplink.batch = msg.batch ?? 0;
 				syncListing = () => {
 					if (listed !== advertised) {
 						send({ v: 1, type: "visibility", listing: listing() });
@@ -381,60 +484,69 @@ function connect() {
 			}
 			// A guest who was faster than our own registration comes again by itself: closing here would send everybody away.
 			if (!registered) return;
-			const key = `relay/${msg.peer}`;
-			const client = {
-				deliver: (body: unknown) =>
-					uplink.push(msg.peer, { v: 1, type: "deliver", peer: msg.peer, body }),
-				drop: (code: string) =>
-					uplink.push(msg.peer, { v: 1, type: "drop", peer: msg.peer, code }),
-			};
-			if (msg.type === "attach") {
-				const req = msg.join;
-				if (fieldPilot && (req.role === "owner" || req.role === "overlay")) {
-					client.drop("FORBIDDEN");
-					return;
-				}
-				remote.add(key);
-				if (policy === "direct-only") {
-					if (req.rtc && !req.fallback) onlyDirect(key, msg.peer, req, client);
-					else client.drop("DIRECT_UNAVAILABLE");
-					return;
-				}
-				const short = req.quiet || (freeze.frozen && !noWay.has(req.proof));
-				if (policy === "prefer-direct" && short && req.rtc && rtc && channels.size < peerLimit) {
-					onlyDirect(key, msg.peer, req, client);
-					return;
-				}
-				participants.attach(key, req, client);
-				const guest = participants.actorOf(key);
-				if (!guest) return;
-				guests.set(key, guest);
-				connections.online(guest, "relay");
-				if (policy === "prefer-direct" && req.rtc && !(req.fallback && broken.has(guest.id))) seekDirect(key, msg.peer, guest, client);
-			} else if (msg.type === "detach") {
-				uplink.forget(msg.peer);
-				if (channels.get(key)?.retainsDirectChannel()) {
-					releasedSignals.add(key);
-					return;
-				}
-				channels.get(key)?.close();
-				channels.delete(key);
-				remote.delete(key);
-				leave(key);
-			} else if (msg.type === "signal")
-				channels.get(key)?.respond(msg.signal.answer);
-			else if (policy !== "direct-only")
-				participants.dispatch(
-					key,
-					msg.type === "ping" ? msg : msg.command,
-					client,
-				);
+			if (msg.type === "more") {
+				if (socket !== ws) return;
+				used.frames = shortFrames;
+				renew();
+			} else for (const one of msg.type === "batch" ? msg.items : [msg]) take(one);
 		} catch {
-			ws.close(1008, "INVALID_PAYLOAD");
+			socket.close(1008, "INVALID_PAYLOAD");
 		}
-	});
-	ws.on("error", () => ws.terminate());
-	ws.on("close", (_code, reason) => {
+	}
+	function take(msg: Exclude<Inbound, { type: "registered" | "more" | "batch" }>) {
+		const key = `relay/${msg.peer}`;
+		const client = {
+			deliver: (body: unknown) =>
+				uplink.push(msg.peer, { v: 1, type: "deliver", peer: msg.peer, body }),
+			drop: (code: string) =>
+				uplink.push(msg.peer, { v: 1, type: "drop", peer: msg.peer, code }),
+		};
+		if (msg.type === "attach") {
+			const req = msg.join;
+			if (fieldPilot && (req.role === "owner" || req.role === "overlay")) {
+				client.drop("FORBIDDEN");
+				return;
+			}
+			remote.add(key);
+			if (policy === "direct-only") {
+				if (req.rtc && !req.fallback) onlyDirect(key, msg.peer, req, client);
+				else client.drop("DIRECT_UNAVAILABLE");
+				return;
+			}
+			// Only pages of 0.8 ask for this.
+			if (policy === "prefer-direct" && req.quiet && req.rtc && rtc && channels.size < peerLimit) {
+				onlyDirect(key, msg.peer, req, client);
+				return;
+			}
+			participants.attach(key, req, client);
+			const guest = participants.actorOf(key);
+			if (!guest) return;
+			guests.set(key, guest);
+			connections.online(guest, "relay");
+			if (policy === "prefer-direct" && req.rtc && !(req.fallback && broken.has(guest.id))) seekDirect(key, msg.peer, guest, client);
+		} else if (msg.type === "detach") {
+			uplink.forget(msg.peer);
+			if (channels.get(key)?.retainsDirectChannel()) {
+				releasedSignals.add(key);
+				return;
+			}
+			channels.get(key)?.close();
+			channels.delete(key);
+			remote.delete(key);
+			leave(key);
+		} else if (msg.type === "signal")
+			channels.get(key)?.respond(msg.signal.answer);
+		else if (policy !== "direct-only")
+			participants.dispatch(
+				key,
+				msg.type === "ping" ? msg : msg.command,
+				client,
+			);
+	}
+	function finish(reason: string) {
+		over = true;
+		clearTimeout(renewal);
+		next?.terminate();
 		syncListing = undefined;
 		if (registered) {
 			const before = freeze.frozen;
@@ -443,14 +555,15 @@ function connect() {
 		}
 		uplink.stop();
 		clearInterval(watch);
-		closeRemote(reason.toString() === "DEVICE_REVOKED");
-		const delay =
-			Math.min(5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200;
+		closeRemote(reason === "DEVICE_REVOKED");
+		// Everybody waits for this line. A network that is away costs the server nothing; a server that refuses is asked less.
+		const delay = Math.min(attempt < 60 ? 2000 : 5000, 250 * 2 ** Math.min(attempt++, 5)) + Math.random() * 200;
 		console.log(
 			JSON.stringify({ event: "room_offline", retryMs: Math.ceil(delay) }),
 		);
 		setTimeout(connect, delay);
-	});
+	}
+	ws = dial();
 }
 createInterface({ input: process.stdin }).on("line", (line) => {
 	if (line.trim() === "listing on" || line.trim() === "listing off") {

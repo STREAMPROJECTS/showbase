@@ -1,4 +1,6 @@
 // Signaling uses the authenticated room WebSocket. Game frames use the ordered DC.
+import type { Line } from "../../packages/protocol/thin-line.js";
+
 export class BrowserChannel {
 	private pc?: RTCPeerConnection;
 	private dc?: RTCDataChannel;
@@ -9,7 +11,7 @@ export class BrowserChannel {
 	since = 0;
 	path: "relay" | "connecting" | "moving" | "direct" | "turn" = "relay";
 	constructor(
-		private ws: WebSocket,
+		private ws: Line,
 		private receive: (text: string) => void,
 		private disconnected: () => void,
 		private stays: () => void,

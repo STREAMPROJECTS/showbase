@@ -183,6 +183,15 @@ function round(g: GameView, d: DeskView) {
 }
 
 // ---------- the side ----------
+/** Seats given away by presses the Host has not shown yet: the next quick press takes the next free one. */
+const promised = new Set<number>();
+async function seat(id: string) {
+	const n = (desk?.setup.seats ?? []).findIndex((s, i) => !s && !promised.has(i));
+	if (n < 0) return toast("Свободных мест за барабаном нет.", "error");
+	promised.add(n);
+	const ack = await send("seat", { n, id });
+	setTimeout(() => promised.delete(n), ack.ok ? 1000 : 0);
+}
 function hall(d: DeskView) {
 	if (!changed("hall", d.people, d.hall, d.setup.seats, game?.phase === "setup")) return;
 	const people = [...d.hall].sort((a, b) => Number(b.hand) - Number(a.hand) || Number(a.played) - Number(b.played));
@@ -201,7 +210,7 @@ function hall(d: DeskView) {
 		people.length
 			? h("ul", { class: "people" }, ...people.slice(0, 60).map((p) => h("li", {},
 				h("span", { class: "who" }, h("b", { text: p.name }), h("small", { text: p.seat >= 0 ? "за барабаном" : p.hand ? "просится за барабан" : p.played ? "уже играл" : "в зале" })),
-				canSeat && p.seat < 0 ? button("Посадить", () => send("seat", { n: place, id: p.id })) : null)))
+				canSeat && p.seat < 0 ? button("Посадить", () => seat(p.id)) : null)))
 			: h("p", { class: "quiet", text: "Пока никого. Отправьте игрокам ссылку: она одна для всех." }),
 		d.people > people.slice(0, 60).length ? h("p", { class: "quiet small", text: `И ещё ${count(d.people - people.slice(0, 60).length, "человек", "человека", "человек")}.` }) : null,
 	].filter(present));

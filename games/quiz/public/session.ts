@@ -1,5 +1,6 @@
 // The pages of «Своя игра» and «Поле чудес» ↔ the organizer's Host, inside one Showbase room connection: through
 // the server at once, then a direct channel to the organizer's computer (or the local screen there).
+import type { Line, ThinLine } from "../../../packages/protocol/thin-line.js";
 import type { AppFrame } from "../model.js";
 
 // The installation fills these in; request parameters never do.
@@ -125,7 +126,7 @@ const accountReady = (async () => {
 })();
 
 // ---- sending: the Host and the relay close a browser that sends more than 20 frames in a second ----
-let ws: WebSocket | undefined;
+let ws: Line | undefined;
 let rtc: DirectChannel | undefined;
 // A direct channel that keeps breaking is worse than the server: after two short lives this tab stays on the server.
 // A direct channel that died young counts against the direct way only if the server still answered: then the next
@@ -133,8 +134,19 @@ let rtc: DirectChannel | undefined;
 let shaky = 0;
 let suspect = false;
 // Some providers let a connection to a foreign server carry a few kilobytes, and then it goes silent without closing.
-// After two such lines in a row the page asks the server only for the way to a direct channel: that is short enough.
-let frozen = 0;
+// After one such line this tab takes short ones that change in time (thin-line.ts), also after a reload.
+const frozenKey = "showbase/short-lines";
+let frozen = Number(sessionStorage.getItem(frozenKey)) > Date.now();
+function remember(short: boolean) {
+	frozen = short;
+	sessionStorage.setItem(frozenKey, String(short ? Date.now() + 1800000 : 0));
+}
+let Thin: typeof ThinLine | undefined;
+let thinWaited = false;
+const thinFile = "/thin-line.js";
+const thinLoaded = isLocal
+	? Promise.resolve()
+	: import(thinFile).then((m: { ThinLine: typeof ThinLine }) => { Thin = m.ThinLine; }, () => {});
 /** When this page began to look for the lobby. */
 const opened = performance.now();
 /** The room was lost and is not back yet: its notice stays through all the attempts. */
@@ -368,7 +380,7 @@ class DirectChannel {
 	pc: RTCPeerConnection | undefined;
 	dc: RTCDataChannel | undefined;
 	constructor(
-		readonly socket: WebSocket,
+		readonly socket: Line,
 		readonly onText: (text: string) => void,
 		readonly lost: () => void,
 	) {}
@@ -549,6 +561,12 @@ function connect() {
 		retry = setTimeout(connect, 300000);
 		return;
 	}
+	// Without the short lines the page goes on as before.
+	if (frozen && !Thin && !thinWaited) {
+		thinWaited = true;
+		void Promise.race([thinLoaded, new Promise((resolve) => setTimeout(resolve, 4000))]).then(connect);
+		return;
+	}
 	if (!/^[A-F0-9]{8}$/.test(room)) {
 		stopped = true;
 		return status({
@@ -561,7 +579,8 @@ function connect() {
 	const target = new URL("/room", relay);
 	if (target.hostname.endsWith(".workers.dev"))
 		target.searchParams.set("room", room);
-	const socket = new WebSocket(target);
+	const thin = frozen && Thin !== undefined;
+	const socket = (thin && Thin ? new Thin(target) : new WebSocket(target)) as Line;
 	ws = socket;
 	let finished = false;
 	let releaseOffered = false;
@@ -588,7 +607,6 @@ function connect() {
 					},
 				);
 	rtc = channel;
-	const quiet = channel !== undefined && frozen >= 2;
 	// Without a network the browser keeps a closing socket for minutes: the page does not wait for its word.
 	const disconnect = () => {
 		end();
@@ -596,7 +614,7 @@ function connect() {
 	};
 	/** The line went silent by itself. One that has carried a lot was an ordinary one. */
 	const silent = () => {
-		if (!channel || channel.path === "relay") frozen = !quiet && frames > 0 && frames <= 60 && bytes <= 65536 ? frozen + 1 : 0;
+		if (!thin && (!channel || channel.path === "relay" || channel.path === "moving") && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
 		disconnect();
 	};
 	// The first attempt is short: it often starts while the network is still away. A slow line gets more time next.
@@ -610,6 +628,11 @@ function connect() {
 	const longest = setTimeout(() => {
 		if (!online) disconnect();
 	}, 16000);
+	// A call made while the network was away is repeated by the system ever more rarely: a new one gets through sooner.
+	// Every third call is patient, for a network that really is slow.
+	const dialing = setTimeout(() => {
+		if (socket.readyState === WebSocket.CONNECTING) disconnect();
+	}, attempt % 3 ? 6000 : 16000);
 	check = () => {
 		if (finished) return;
 		if (!online) {
@@ -658,7 +681,8 @@ function connect() {
 				resume: saved.joined,
 				delta: true,
 				...(channel ? { rtc: true } : {}),
-				...(quiet ? { quiet: true } : channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
+				...(socket.line ? { line: socket.line } : {}),
+				...(channel && shaky + Number(suspect) >= 2 ? { fallback: true } : {}),
 				...(saved.invite ? { invite: saved.invite } : {}),
 			}),
 		);
@@ -667,7 +691,7 @@ function connect() {
 		unanswered = 0;
 		frames++;
 		bytes += String(event.data).length;
-		if (frames > 60 || bytes > 65536) frozen = 0;
+		if (frozen && !thin && (frames > 60 || bytes > 65536)) remember(false);
 		if (event.data !== "showbase:alive") frame(String(event.data), false);
 	};
 	socket.onclose = () => {
@@ -706,6 +730,10 @@ function connect() {
 				move.to = wire.path;
 				move.after = crypto.randomUUID();
 				socket.send(JSON.stringify({ v: 1, type: "ping", id: move.after }));
+				// The game stands still until the server has said its last word. A frozen line never says it.
+				setTimeout(() => {
+					if (!finished && channel.path === "moving") silent();
+				}, 8000);
 				return;
 			}
 			channel.path = wire.path;
@@ -748,7 +776,6 @@ function connect() {
 		}
 		const first = !online;
 		receive(text);
-		if (first && online && direct && quiet) frozen = 2;
 		if (first && online && direct && releaseOffered)
 			channel?.send(JSON.stringify({ v: 1, type: "release-signaling" }));
 	}
@@ -758,11 +785,11 @@ function connect() {
 		channel?.close();
 		clearTimeout(timeout);
 		clearTimeout(longest);
+		clearTimeout(dialing);
 		clearInterval(pinger);
 		if (ws !== socket) return;
 		if (!online) suspect = false;
 		// Where no direct channel is possible either, the server is still better than nothing.
-		if (quiet && !online && channel?.path === "connecting") frozen = 0;
 		online = false;
 		probe = undefined;
 		queue.length = 0;

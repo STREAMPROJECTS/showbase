@@ -11,6 +11,7 @@ import {
 	visibility,
 	grant,
 	join,
+	nextLine,
 	parse,
 	reject,
 	errorCode,
@@ -19,6 +20,7 @@ import {
 import { registry, origin, relayOrigin, port } from "../config.js";
 import { Devices } from "./devices.js";
 import { createInterface } from "node:readline";
+import { Backlog, type ShortLine } from "../../packages/protocol/backlog.js";
 import { configuredRendezvous } from "./rendezvous.js";
 import { site } from "../web/serve.js";
 import { configuredDirectory, type DirectoryPublisher } from "./directory.js";
@@ -117,7 +119,10 @@ function send(ws: WebSocket, value: unknown) {
 		ws.terminate();
 		return;
 	}
-	const frame = JSON.stringify(value);
+	write(ws, JSON.stringify(value));
+}
+function write(ws: WebSocket, frame: string) {
+	if (ws.readyState !== WebSocket.OPEN) return;
 	traffic.outBytes += Buffer.byteLength(frame);
 	traffic.outFrames++;
 	ws.send(frame);
@@ -131,7 +136,32 @@ type Route = {
 	publishTimer?: NodeJS.Timeout | undefined;
 	transport?: "protected" | "direct-only" | "prefer-direct" | undefined;
 	peers: Map<string, WebSocket>;
+	/** A Host behind a freezing provider changes its line under the same id. */
+	line?: string | undefined;
+	short: ShortLine;
+	backlog: Backlog;
 };
+/** A page behind such a provider: known by the secret id of its line. */
+interface Thin {
+	route: Route;
+	peer: string;
+	socket: WebSocket;
+	short: ShortLine;
+	backlog: Backlog;
+}
+const thin = new Map<string, Thin>();
+const thinPeers = new Map<string, Thin>();
+function say(target: WebSocket, peer: string, body: unknown) {
+	const page = thinPeers.get(peer);
+	if (!page) return send(target, body);
+	if (page.backlog.full) return target.close(4003, "RTC_RECONNECT");
+	for (const text of page.backlog.pass(page.short, body as { type?: unknown })) write(target, text);
+}
+/** Everything a guest says goes to the Host through here. */
+function toHost(route: Route, frame: { v: 1; type: string; peer: string; [key: string]: unknown }) {
+	if (route.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
+	for (const text of route.backlog.pass(route.short, frame)) write(route.socket, text);
+}
 const rooms = new Map<string, Route>();
 function setListing(route: Route, gameId?: string) {
 	if (!directory || route.requestedGame === gameId) return;
@@ -179,7 +209,7 @@ function hand(route: Route, frame: ReturnType<typeof delivery.parse>) {
 		return;
 	}
 	if (frame.body.type !== "rtc-offer" || !rendezvous) {
-		send(target, frame.body);
+		say(target, frame.peer, frame.body);
 		return;
 	}
 	const live = () =>
@@ -190,7 +220,7 @@ function hand(route: Route, frame: ReturnType<typeof delivery.parse>) {
 		devices.active(route.device);
 	void rendezvous
 		.issue(live, (answer) =>
-			send(route.socket, {
+			toHost(route, {
 				v: 1,
 				type: "signal",
 				peer: frame.peer,
@@ -199,7 +229,7 @@ function hand(route: Route, frame: ReturnType<typeof delivery.parse>) {
 		)
 		.then((ticket) => {
 			if (live())
-				send(target, ticket ? { ...frame.body, rendezvous: ticket } : frame.body);
+				say(target, frame.peer, ticket ? { ...frame.body, rendezvous: ticket } : frame.body);
 		});
 }
 
@@ -216,11 +246,12 @@ const lease = setInterval(() => {
 function connect(ws: WebSocket, isHost: boolean) {
 	alive.add(ws);
 	ws.on("pong", () => alive.add(ws));
-	const peer = randomUUID();
+	let peer: string = randomUUID();
+	let line: string | undefined;
 	let ready = false;
 	let host: Route | undefined;
 	let pending:
-		| { token: string; req: Join; expires: number; hostSocket: WebSocket }
+		| { token: string; req: Join; expires: number }
 		| undefined;
 	let frames = 0;
 	let since = Date.now();
@@ -255,15 +286,28 @@ function connect(ws: WebSocket, isHost: boolean) {
 				if (!ready) {
 					const req = parse(hello, value);
 					const id = devices.authorize(req.device, req.room);
-					if (rooms.has(req.room)) reject("HOST_BUSY");
-					host = {
-						socket: ws,
-						room: req.room,
-						device: id,
-						transport: req.transport,
-						peers: new Map(),
-					};
-					rooms.set(req.room, host);
+					const same = rooms.get(req.room);
+					const takes = same?.line !== undefined && same.line === req.line?.id && same.device === id;
+					if (same && !takes) reject("HOST_BUSY");
+					const short = { bytes: req.line?.bytes, sent: 0, frames: 0 };
+					if (same) {
+						// The old line is closed by the Host once it has read everything there.
+						same.socket = ws;
+						same.short = short;
+						host = same;
+					} else {
+						host = {
+							socket: ws,
+							room: req.room,
+							device: id,
+							transport: req.transport,
+							peers: new Map(),
+							line: req.line?.id,
+							short,
+							backlog: new Backlog(),
+						};
+						rooms.set(req.room, host);
+					}
 					setListing(host, req.listing?.gameId);
 					ready = true;
 					clearTimeout(timeout);
@@ -273,6 +317,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 						room: req.room,
 						...(req.transport === "prefer-direct" ? { batch: batchBytes } : {}),
 					});
+					for (const text of host.backlog.flush(host.short)) write(ws, text);
 					return;
 				}
 				if (
@@ -294,6 +339,23 @@ function connect(ws: WebSocket, isHost: boolean) {
 				for (const frame of frames) hand(route, frame);
 				return;
 			}
+			if (!ready && !pending && (value as { type?: unknown } | null)?.type === "line") {
+				const req = parse(nextLine, value);
+				const page = thin.get(req.id);
+				if (!page || rooms.get(page.route.room) !== page.route || page.route.peers.get(page.peer) !== page.socket) reject("HOST_OFFLINE");
+				// The old line says its last word and is closed by the page once it has come.
+				write(page.socket, '{"v":1,"type":"end"}');
+				page.socket = ws;
+				page.short = { bytes: req.bytes, sent: 0, frames: 0 };
+				host = page.route;
+				peer = page.peer;
+				line = req.id;
+				host.peers.set(peer, ws);
+				ready = true;
+				clearTimeout(timeout);
+				for (const text of page.backlog.flush(page.short)) write(ws, text);
+				return;
+			}
 			if (!ready && !pending) {
 				const req = parse(join, value);
 				host = rooms.get(req.room);
@@ -305,7 +367,6 @@ function connect(ws: WebSocket, isHost: boolean) {
 					req,
 					token: randomBytes(32).toString("hex"),
 					expires: Date.now() + 10000,
-					hostSocket: host.socket,
 				};
 				send(ws, { v: 1, type: "grant", token: pending.token });
 				return;
@@ -317,7 +378,6 @@ function connect(ws: WebSocket, isHost: boolean) {
 				if (
 					!host ||
 					rooms.get(host.room) !== host ||
-					host.socket !== pending.hostSocket ||
 					host.room !== pending.req.room
 				)
 					reject("HOST_OFFLINE");
@@ -327,7 +387,13 @@ function connect(ws: WebSocket, isHost: boolean) {
 				)
 					reject("ROOM_FULL");
 				host.peers.set(peer, ws);
-				const request = pending.req;
+				const { line: wanted, ...request } = pending.req;
+				if (wanted) {
+					line = wanted.id;
+					const page = { route: host, peer, socket: ws, short: { bytes: wanted.bytes, sent: 0, frames: 0 }, backlog: new Backlog(262144, true) };
+					thin.set(line, page);
+					thinPeers.set(peer, page);
+				}
 				if (!host.transport) {
 					// Hosts from the original v1 release validate join keys strictly.
 					delete request.rtc;
@@ -335,7 +401,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 					delete request.fallback;
 				}
 				if (host.transport !== "prefer-direct") delete request.quiet;
-				send(host.socket, { v: 1, type: "attach", peer, join: request });
+				toHost(host, { v: 1, type: "attach", peer, join: request });
 				ready = true;
 				pending = undefined;
 				clearTimeout(timeout);
@@ -353,7 +419,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 					rooms.get(host.room) !== host
 				)
 					reject("FORBIDDEN");
-				send(host.socket, {
+				toHost(host, {
 					v: 1,
 					type: "signal",
 					peer,
@@ -366,11 +432,11 @@ function connect(ws: WebSocket, isHost: boolean) {
 			id = req.id;
 			if (!host || rooms.get(host.room) !== host) reject("HOST_OFFLINE");
 			if (req.type === "ping") {
-				send(host.socket, { v: 1, type: "ping", peer, id: req.id });
+				toHost(host, { v: 1, type: "ping", peer, id: req.id });
 				return;
 			}
 			if (req.room !== host.room) reject("ROOM_NOT_FOUND");
-			send(host.socket, { v: 1, type: "dispatch", peer, command: req });
+			toHost(host, { v: 1, type: "dispatch", peer, command: req });
 		} catch (e) {
 			const code = errorCode(e);
 			send(ws, { v: 1, type: "reject", id, code });
@@ -381,8 +447,13 @@ function connect(ws: WebSocket, isHost: boolean) {
 	ws.on("close", () => {
 		clearTimeout(timeout);
 		if (host?.socket === ws) retire(host);
-		else if (host?.peers.delete(peer) && rooms.get(host.room) === host)
-			send(host.socket, { v: 1, type: "detach", peer });
+		else if (host && (!line || thin.get(line)?.socket === ws)) {
+			if (line) {
+				thin.delete(line);
+				thinPeers.delete(peer);
+			}
+			if (host.peers.delete(peer) && rooms.get(host.room) === host) toHost(host, { v: 1, type: "detach", peer });
+		}
 	});
 }
 server.maxConnections = 1152;

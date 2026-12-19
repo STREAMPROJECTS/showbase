@@ -1,6 +1,8 @@
 name: Showbase
 on:
+  # A release tag stands on a commit whose branch has passed already.
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
     inputs:

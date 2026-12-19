@@ -26,9 +26,13 @@ export const join = z.strictObject({
 	delta: z.literal(true).optional(),
 	rtc: z.literal(true).optional(),
 	fallback: z.literal(true).optional(),
-	/** This network lets the line to the server carry only a few kilobytes: nothing but the way to a direct channel. */
+	/** Pages of 0.8 behind a provider that freezes lines asked for nothing but the way to a direct channel. */
 	quiet: z.literal(true).optional(),
+	/** Newer ones change the line in time (thin-line.ts). The server keeps this word to itself. */
+	line: z.strictObject({ id: z.uuid(), bytes: z.number().int().min(1000).max(12000) }).optional(),
 });
+/** The first frame of a page's next line. */
+export const nextLine = z.strictObject({ v, type: z.literal("line"), id: z.uuid(), bytes: z.number().int().min(1000).max(12000) });
 export type Join = z.infer<typeof join>;
 export const command = z.strictObject({
 	v,
@@ -55,6 +59,8 @@ export const hello = z.strictObject({
 	device: proof,
 	listing: listing.optional(),
 	transport: z.enum(["protected", "direct-only", "prefer-direct"]).optional(),
+	/** A line with the same id takes the place of the previous one and no guest notices (backlog.ts). */
+	line: z.strictObject({ id: z.uuid(), bytes: z.number().int().min(1000).max(12000).optional() }).optional(),
 });
 export const grant = z.strictObject({
 	v,
@@ -84,14 +90,7 @@ export const browserAction = z.discriminatedUnion("type", [
 	command,
 	page,
 ]);
-export const inbound = z.discriminatedUnion("type", [
-	z.strictObject({
-		v,
-		type: z.literal("registered"),
-		room: roomCode,
-		// The largest message with several deliveries inside, in bytes. Only Hosts that can use it are told.
-		batch: z.number().int().min(16384).max(1048576).optional(),
-	}),
+const toHost = [
 	z.strictObject({ v, type: z.literal("signal"), peer: peerId, signal }),
 	z.strictObject({ v, type: z.literal("attach"), peer: peerId, join }),
 	z.strictObject({
@@ -102,7 +101,21 @@ export const inbound = z.discriminatedUnion("type", [
 	}),
 	z.strictObject({ v, type: z.literal("ping"), peer: peerId, id: peerId }),
 	z.strictObject({ v, type: z.literal("detach"), peer: peerId }),
+] as const;
+export const inbound = z.discriminatedUnion("type", [
+	z.strictObject({
+		v,
+		type: z.literal("registered"),
+		room: roomCode,
+		// The largest message with several deliveries inside, in bytes. Only Hosts that can use it are told.
+		batch: z.number().int().min(16384).max(1048576).optional(),
+	}),
+	...toHost,
+	// Only for a Host with short lines: the rest waits for the next one, and the next one begins with several at once.
+	z.strictObject({ v, type: z.literal("more") }),
+	z.strictObject({ v, type: z.literal("batch"), items: z.array(z.discriminatedUnion("type", toHost)).min(1).max(64) }),
 ]);
+export type Inbound = z.infer<typeof inbound>;
 export const delivery = z.discriminatedUnion("type", [
 	z.strictObject({
 		v,

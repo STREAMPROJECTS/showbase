@@ -71,8 +71,15 @@ const atOnce = engine === "safari" || engine === "ios" ? 1 : 3;
 describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 	before(async () => {
 		// One after another takes longer than the five minutes an organizer's link lives: those rooms open in their turn.
-		if (atOnce > 1) await Promise.all(["showbase.test-game", "lotomal", "quiz-board", "wheel-show"].map(async (id) => (rooms[id] = await room(id))));
-		use = await browsers(engine, Object.values(rooms).map(({ host }) => Number(new URL(host.links.player).port)));
+		// Every room is waited for, also after a failure of one: a program left behind keeps this process alive for hours.
+		const ready = atOnce > 1 ? await Promise.allSettled(["showbase.test-game", "lotomal", "quiz-board", "wheel-show"].map(async (id) => (rooms[id] = await room(id)))) : [];
+		try {
+			for (const one of ready) if (one.status === "rejected") throw one.reason;
+			use = await browsers(engine, Object.values(rooms).map(({ host }) => Number(new URL(host.links.player).port)));
+		} catch (error) {
+			console.error(error);
+			throw error;
+		}
 	}, { timeout: 600000 });
 	after(async () => {
 		await use?.close();

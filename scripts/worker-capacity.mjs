@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import WebSocket from "ws";
 import { Uplink } from "../dist/apps/host-cli/uplink.js";
+import { ThinLine } from "../dist/packages/protocol/thin-line.js";
 import { freePort, sleep } from "../tests/stand.mjs";
 
 if (!process.argv[2]) throw Error("Pass the local Wrangler CLI JS entrypoint");
@@ -90,6 +91,7 @@ try {
 		if (await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok).catch(() => false)) break;
 		await sleep(250);
 	}
+	console.log("ready");
 	await assert.rejects(connect("room", "000000FF"), /404/);
 
 	// A Host before 0.7 reads the answer strictly and never gives its game to the server.
@@ -157,6 +159,107 @@ try {
 	uplink.push(peers.at(-1), { v: 1, type: "drop", peer: peers.at(-1), code: "FORBIDDEN" });
 	assert.equal((await guests.at(-1).next()).code, "FORBIDDEN");
 	assert.deepEqual(host.frames.filter((m) => m.type === "reject"), []);
+	host.ws.close(1000);
+	await sleep(500);
+
+	// A Host whose provider freezes lines takes a little through each and changes them; the guests stay where they are.
+	const line = { id: randomUUID(), bytes: 8000 }, device = randomBytes(32).toString("hex");
+	const heardThere = [], perLine = [];
+	let current;
+	async function dial() {
+		const next = await connect("host");
+		const seen = { frames: 0, bytes: 0 };
+		perLine.push(seen);
+		next.send({ v: 1, type: "register", transport: "prefer-direct", room, device, line });
+		await next.next((m) => m.type === "registered");
+		const old = current;
+		current = next.ws;
+		const take = (text) => {
+			const m = JSON.parse(text);
+			seen.frames++;
+			seen.bytes += text.length;
+			// The program changes lines twice a second at most.
+			if (m.type === "more") setTimeout(() => void dial(), 400);
+			else heardThere.push(...(m.type === "batch" ? m.items : [m]));
+		};
+		for (const m of next.frames.splice(0)) take(JSON.stringify(m));
+		next.ws.removeAllListeners("message");
+		next.ws.on("message", (raw) => take(String(raw)));
+		if (old) setTimeout(() => old.close(1000), 1000);
+	}
+	await dial();
+	const before = questions;
+	const few = await Promise.all(Array.from({ length: 60 }, () => enter()));
+	const all = async (type, n) => {
+		for (const until = Date.now() + 20000; heardThere.filter((m) => m.type === type).length < n; await sleep(20)) assert.ok(Date.now() < until, `${heardThere.filter((m) => m.type === type).length} of ${n} ${type}`);
+	};
+	await all("attach", 60);
+	const there = heardThere.map((m) => m.peer);
+	assert.equal(new Set(there).size, 60, "Every guest once");
+	for (let n = 0; n < 5; n++) {
+		for (const guest of few) guest.send({ v: 1, type: "ping", id: `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000` });
+		await sleep(150);
+	}
+	await all("ping", 300);
+	for (const peer of there) assert.deepEqual(heardThere.filter((m) => m.type === "ping" && m.peer === peer).map((m) => Number(m.id.slice(0, 8))), [0, 1, 2, 3, 4], "In order, nothing lost or doubled");
+	current.send(JSON.stringify({ v: 1, type: "batch", items: there.map((peer) => ({ v: 1, type: "deliver", peer, body: { v: 1, type: "app", n: "after" } })) }));
+	await Promise.all(few.map(async (guest) => assert.equal((await guest.next()).n, "after")));
+	assert.ok(few.every((guest) => guest.ws.readyState === WebSocket.OPEN));
+	assert.ok(perLine.every((one) => one.frames <= 10 && one.bytes <= 9000), JSON.stringify(perLine));
+	// Another program with a line of its own does not take the room away.
+	const stranger = await connect("host");
+	stranger.send({ v: 1, type: "register", transport: "prefer-direct", room, device, line: { id: randomUUID(), bytes: 8000 } });
+	assert.equal((await stranger.next()).code, "HOST_BUSY");
+	few[0].ws.close(1000);
+	await all("detach", 1);
+	console.log(JSON.stringify({ lines: perLine.length, framesPerLine: Math.max(...perLine.map((one) => one.frames)), bytesPerLine: Math.max(...perLine.map((one) => one.bytes)), questionsToDatabase: questions - before }));
+
+	// Players whose provider freezes lines: every page changes its own, nothing is lost, doubled or out of order.
+	const loads = [];
+	globalThis.WebSocket = class extends WebSocket {
+		constructor(url) {
+			super(url, { origin });
+			const load = { frames: 0, bytes: 0 };
+			loads.push(load);
+			sockets.add(this);
+			this.on("error", () => {});
+			this.on("message", (raw) => { load.frames++; load.bytes += raw.length; });
+		}
+	};
+	const pages = await Promise.all(Array.from({ length: 20 }, async () => {
+		const page = { got: [], closed: false, link: new ThinLine(`ws://127.0.0.1:${port}/room?room=${room}`) };
+		page.link.onclose = () => { page.closed = true; };
+		await new Promise((go) => { page.link.onopen = go; });
+		const grant = new Promise((go) => { page.link.onmessage = ({ data }) => go(data); });
+		page.link.send(JSON.stringify({ v: 1, type: "join", room, role: "player", name: "Thin", resume: false, proof: randomBytes(32).toString("hex"), line: page.link.line }));
+		const token = await grant;
+		page.link.onmessage = ({ data }) => page.got.push(JSON.parse(data));
+		page.link.send(token);
+		return page;
+	}));
+	await all("attach", 80);
+	const thin = heardThere.filter((m) => m.type === "attach").slice(60);
+	assert.ok(thin.every((m) => m.join.line === undefined), "A Host does not hear about the lines of its guests");
+	const big = "Барабан ".repeat(1200), steps = 30;
+	for (let n = 0; n < steps; n++) {
+		const items = thin.map(({ peer }) => ({ v: 1, type: "deliver", peer, body: { v: 1, type: "app", n, text: n % 10 ? "я".repeat(300) : big } }));
+		for (let at = 0; at < items.length; at += 4) current.send(JSON.stringify({ v: 1, type: "batch", items: items.slice(at, at + 4) }));
+		for (const page of pages) page.link.send(JSON.stringify({ v: 1, type: "ping", id: `${String(n).padStart(8, "0")}-0000-4000-8000-00000000000f` }));
+		await sleep(250);
+	}
+	for (const until = Date.now() + 15000; pages.some((page) => page.got.length < steps); await sleep(50)) assert.ok(Date.now() < until, `Frames: ${pages.map((page) => page.got.length)}`);
+	for (const page of pages) {
+		assert.deepEqual(page.got.map((m) => m.n), Array.from({ length: steps }, (_, n) => n));
+		assert.ok(page.got.every((m) => m.text === (m.n % 10 ? "я".repeat(300) : big)));
+		assert.equal(page.closed, false);
+	}
+	await all("ping", 300 + 20 * steps);
+	for (const { peer } of thin) assert.deepEqual(heardThere.filter((m) => m.type === "ping" && m.peer === peer).map((m) => Number(m.id.slice(0, 8))), Array.from({ length: steps }, (_, n) => n));
+	const heaviest = Math.max(...loads.map((load) => load.bytes)), longest = Math.max(...loads.map((load) => load.frames));
+	console.log(JSON.stringify({ pages: pages.length, linesPerPage: loads.length / pages.length, framesPerLine: longest, bytesPerLine: heaviest }));
+	assert.ok(heaviest < 10000 && longest <= 12, "A line must end before a provider freezes it");
+	for (const page of pages) page.link.close();
+	await all("detach", 21);
 	console.log(`PASS: ${crowd} guests of one room play through the server; a Host before 0.7 is served as before`);
 } finally {
 	for (const ws of sockets) ws.terminate();

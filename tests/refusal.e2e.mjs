@@ -124,32 +124,32 @@ describe("the server's path goes silent", { concurrency: 4 }, () => {
 });
 
 // Some providers let a connection to a foreign server carry a few kilobytes, and then both directions go silent while
-// the connection stays. Here the third message of the server is one too many: the game does not fit, the way to a
-// direct channel does.
+// the connection stays. The program and the pages take short lines there and change them in time.
 describe("a provider freezes the line to the server", { concurrency: 3 }, () => {
-	// The organizer sits behind such a provider: the program notices it and looks for a direct way to everybody first.
-	test("the organizer's own line", { timeout: 200000 }, async (t) => {
+	// The organizer sits behind such a provider: the program notices it, and the guests do not.
+	test("the organizer's own line", { timeout: 360000 }, async (t) => {
 		const lab = await stand({ SHOWBASE_GAME_ID: "showbase.test-game", SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 		t.after(() => lab.close());
 		const device = await lab.setup("provider");
 		await lab.relay();
 		const sockets = new Set();
 		let lines = 0;
+		let limit = 7;
 		const provider = createServer((client) => {
 			lines++;
 			const server = connect(Number(lab.base.SHOWBASE_PORT), "127.0.0.1");
 			let got = 0;
-			server.on("data", (data) => { if (++got <= 7) client.write(data); });
+			server.on("data", (data) => { if (++got <= limit) client.write(data); });
 			// The relay answers only to its own address.
 			client.on("data", (data) => {
-				if (got <= 7) server.write(got ? data : Buffer.from(data.toString("latin1").replace(/^Host: .*$/im, `Host: 127.0.0.1:${lab.base.SHOWBASE_PORT}`), "latin1"));
+				if (got <= limit) server.write(got ? data : Buffer.from(data.toString("latin1").replace(/^Host: .*$/im, `Host: 127.0.0.1:${lab.base.SHOWBASE_PORT}`), "latin1"));
 			});
 			for (const socket of [client, server]) {
 				sockets.add(socket);
 				socket.on("error", () => {});
 			}
 			client.on("close", () => server.destroy());
-			server.on("close", () => { if (got <= 7) client.destroy(); });
+			server.on("close", () => { if (got <= limit) client.destroy(); });
 		});
 		provider.listen(0, "127.0.0.1");
 		await once(provider, "listening");
@@ -175,9 +175,17 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 			return page;
 		};
 		const started = performance.now();
+		let state = [];
 		const passed = () => Math.round((performance.now() - started) / 1000);
 		for (; !(await roster()).frozen; await sleep(1000)) assert.ok(passed() < 120, "The program has not noticed");
 		t.diagnostic(`noticed after ${passed()} s, ${lines} lines`);
+		// Real ones let about two dozen packets through.
+		limit = 18;
+		const owner = await browser.newPage();
+		t.after(() => owner.close());
+		await owner.goto(host.links.local_owner);
+		await owner.getByRole("button", { name: "Войти" }).click();
+		await owner.getByRole("button", { name: "Начать раунд" }).click();
 		await enter("Игрок");
 		for (; !(await roster()).guests.some((g) => g.name === "Игрок" && g.path === "direct"); await sleep(250)) assert.ok(passed() < 180, "No direct channel");
 		t.diagnostic(`a player is in after ${passed()} s`);
@@ -186,9 +194,77 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 		await other.locator("body.online").waitFor({ timeout: 60000 });
 		assert.equal(await other.getByText("Не получилось подключиться").count(), 0);
 		assert.ok((await roster()).guests.some((g) => g.name === "Игрок" && g.path === "direct"));
+
+		// More players at once than one line can carry. The program changes lines in time: everybody gets in, and the
+		// one who plays through the server does not notice.
+		const crowd = ["Аня", "Борис", "Вера", "Глеб", "Даша", "Егор", "Жанна", "Зоя"];
+		const from = performance.now();
+		const drops = () => state.find((g) => g.name === "Другой")?.drops;
+		state = (await roster()).guests;
+		const dropped = drops();
+		const began = lines;
+		await Promise.all(crowd.map((name) => enter(name)));
+		for (; !crowd.every((name) => state.some((g) => g.name === name && g.path === "direct")); await sleep(500)) {
+			state = (await roster()).guests;
+			assert.ok(performance.now() - from < 150000, JSON.stringify(state.map((g) => [g.name, g.path])));
+		}
+		t.diagnostic(`eight more are on the direct way after ${Math.round((performance.now() - from) / 1000)} s, ${lines - began} lines`);
+		for (let press = 1; press <= 15; press++) {
+			await other.getByRole("button", { name: "Добавить очко" }).click();
+			await other.locator("#score").filter({ hasText: new RegExp(`^${press}$`) }).waitFor({ timeout: 10000 });
+		}
+		await sleep(40000);
+		state = (await roster()).guests;
+		assert.equal(drops(), dropped, "The change of lines was noticed");
+		assert.equal(state.find((g) => g.name === "Другой").path, "relay");
+		t.diagnostic(`${lines - began} lines by the end`);
 	});
-	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
-		test(id, { timeout: 150000 }, async (t) => {
+	// The provider's limit runs out later: the direct channel is open, the server's last word before the move is lost.
+	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
+		test(`in the middle of the move, ${id}`, { timeout: 90000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+			t.after(() => lab.close());
+			const device = await lab.setup("move");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const page = await browser.newPage();
+			t.after(() => page.close());
+			let lines = 0;
+			await page.routeWebSocket(/\/room/, (ws) => {
+				lines++;
+				const server = ws.connectToServer();
+				let cut = false;
+				// This page asks once about the line as soon as it is in.
+				let pings = lines > 1 ? 0 : inside ? 1 : 2;
+				ws.onMessage((m) => {
+					if (String(m).includes('"ping"')) cut ||= --pings === 0;
+					if (!cut) server.send(m);
+				});
+				server.onMessage((m) => { if (!cut) ws.send(m); });
+				ws.onClose(() => {});
+				server.onClose((code, reason) => { if (!cut) void ws.close({ code, reason }); });
+			});
+			const started = performance.now();
+			await page.goto(host.links.player);
+			if (!inside) {
+				await page.getByLabel("Имя", { exact: true }).fill("Игрок");
+				await page.getByRole("button", { name: "Войти" }).click();
+			}
+			for (let guests = []; guests[0]?.path !== "direct"; await sleep(250)) {
+				const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
+				host.child.send("roster");
+				guests = (await answer)[0].guests;
+				assert.ok(performance.now() - started < 30000, "The game stands still next to an open channel");
+			}
+			await (inside ? page.getByText(inside).first() : page.locator("body.online")).waitFor();
+			t.diagnostic(`plays after ${Math.round((performance.now() - started) / 1000)} s, ${lines} lines`);
+		});
+	// The player sits behind such a provider, and no direct way exists either: the page changes its lines in time and plays
+	// through the server. The last game has a direct way and ends there.
+	const games = [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["wheel-show", "Ведущий готовит раунд."], ["quiz-board", "Ведущий ещё выбирает пак"]];
+	for (const [id, inside] of games)
+		test(`the player's line, ${id}`, { timeout: 120000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 			t.after(() => lab.close());
 			const device = await lab.setup("frozen");
@@ -197,16 +273,23 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 			await host.ready("room_online");
 			const context = await browser.newContext();
 			t.after(() => context.close());
+			const direct = id === "quiz-board";
+			if (!direct) await context.addInitScript(closedNetwork);
 			const page = await context.newPage();
-			let lines = 0;
+			let lines = 0, frozen = 0;
 			await page.routeWebSocket(/\/room/, (ws) => {
-				lines++;
+				// The first line ends soon, to save time here; the others carry 16 KB or 18 messages.
+				const most = lines++ ? 18 : 3;
 				const server = ws.connectToServer();
-				let got = 0;
-				ws.onMessage((m) => { if (got <= 2) server.send(m); });
-				server.onMessage((m) => { if (++got <= 2) ws.send(m); });
-				ws.onClose(() => {});
-				server.onClose((code, reason) => { if (got <= 2) void ws.close({ code, reason }); });
+				let got = 0, bytes = 0, dead = false;
+				const through = () => {
+					if (!dead && (got > most || bytes > 16000)) { dead = true; frozen++; }
+					return !dead;
+				};
+				ws.onMessage((m) => { if (through()) server.send(m); });
+				server.onMessage((m) => { got++; bytes += Buffer.byteLength(m); if (through()) ws.send(m); });
+				ws.onClose((code, reason) => { if (!dead) void server.close({ code: code === 1000 ? 1000 : undefined, reason }); });
+				server.onClose((code, reason) => { if (!dead) void ws.close({ code, reason }); });
 			});
 			const started = performance.now();
 			await page.goto(host.links.player);
@@ -214,24 +297,46 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 				await page.getByLabel("Имя", { exact: true }).fill("Игрок");
 				await page.getByRole("button", { name: "Войти" }).click();
 			}
-			const roster = async () => {
+			const player = async () => {
 				const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
 				host.child.send("roster");
-				return (await answer)[0].guests;
+				return (await answer)[0].guests.find((g) => g.role === "player");
 			};
-			for (; (await roster())[0]?.path !== "direct"; await sleep(250)) assert.ok(performance.now() - started < 80000, "The player never got a direct channel");
-			await (inside ? page.getByText(inside).first() : page.locator("body.online")).waitFor();
-			t.diagnostic(`plays after ${Math.round((performance.now() - started) / 1000)} s, ${lines} lines`);
-			assert.ok(lines <= 4, `${lines} lines`);
+			const there = inside ? page.getByText(inside).first() : page.locator("body.online");
+			for (; frozen < 1; await sleep(100)) assert.ok(performance.now() - started < 30000, "The first line did not freeze");
+			for (; lines < 2; await sleep(100)) assert.ok(performance.now() - started < 45000, "No second line");
+			await there.waitFor({ timeout: 10000 });
+			t.diagnostic(`plays after ${Math.round((performance.now() - started) / 1000)} s`);
+			if (direct) {
+				for (; (await player())?.path !== "direct"; await sleep(250)) assert.ok(performance.now() - started < 60000, "The player never got a direct channel");
+				assert.equal(frozen, 1);
+				return;
+			}
+			await sleep(2000);
+			const { drops } = await player();
+			const from = lines;
+			if (!inside) {
+				const owner = await browser.newPage();
+				t.after(() => owner.close());
+				await owner.goto(host.links.local_owner);
+				await owner.getByRole("button", { name: "Войти" }).click();
+				await owner.getByRole("button", { name: "Начать раунд" }).click();
+				for (let press = 1; press <= 30; press++) {
+					await page.getByRole("button", { name: "Добавить очко" }).click();
+					await page.locator("#score").filter({ hasText: new RegExp(`^${press}$`) }).waitFor({ timeout: 10000 });
+				}
+			}
+			await sleep(25000);
+			assert.deepEqual(await player().then((g) => ({ path: g.path, drops: g.drops })), { path: "relay", drops });
+			assert.equal(frozen, 1, "Only the first line was frozen");
+			assert.ok(lines > from, "The lines change");
+			t.diagnostic(`${lines - from} lines in half a minute`);
 
-			// The tab remembers what its network is like: after a restart of the organizer's program it is in soon.
+			// The tab remembers what its network is like.
 			const before = performance.now();
-			await host.stop();
-			const again = await lab.host(device);
-			await again.ready("room_online");
-			host.child = again.child;
-			for (; (await roster())[0]?.path !== "direct"; await sleep(250)) assert.ok(performance.now() - before < 40000, "The player did not come back");
-			t.diagnostic(`back after ${Math.round((performance.now() - before) / 1000)} s`);
+			await page.reload();
+			await there.waitFor({ timeout: 5000 });
+			t.diagnostic(`back after a reload in ${((performance.now() - before) / 1000).toFixed(1)} s`);
 		});
 });
 

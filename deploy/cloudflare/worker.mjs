@@ -2,6 +2,7 @@ import {
 	hello,
 	join,
 	grant,
+	nextLine,
 	browserAction,
 	signal,
 	visibility,
@@ -13,6 +14,7 @@ import {
 	errorCode,
 } from "../../packages/protocol/index.ts";
 
+import { Backlog } from "../../packages/protocol/backlog.ts";
 import { canAdmitSocket } from "./capacity.ts";
 
 const send = (socket, value) => socket.send(JSON.stringify(value));
@@ -33,6 +35,8 @@ const checkEvery = 30000,
 	checkAgain = 10000;
 // While the database does not answer, nobody can be revoked either: the evening goes on this long without it.
 const grace = 600000;
+/** A Host may change its line; its guests and its place in the catalogue belong to the first one. */
+const lease = (s) => s.route ?? s.peer;
 const roomPattern = /^[A-F0-9]{8}$/;
 async function gateway(
 	env,
@@ -134,6 +138,10 @@ export class PilotRoom {
 		this.ctx = ctx;
 		this.env = env;
 		this.pending = new Map();
+		this.backlog = new Backlog();
+		/** Pages on short lines: whose socket is whose, and what waits for their next line. */
+		this.turned = undefined;
+		this.thin = new Map();
 		ctx.setWebSocketAutoResponse(
 			new WebSocketRequestResponsePair("showbase:keepalive", "showbase:alive"),
 		);
@@ -141,7 +149,64 @@ export class PilotRoom {
 	currentHost() {
 		return this.ctx
 			.getWebSockets("host")
-			.find((s) => s.readyState === 1 && s.deserializeAttachment()?.ready);
+			.find((s) => {
+				const state = s.readyState === 1 && s.deserializeAttachment();
+				return state?.ready && !state.retired;
+			});
+	}
+	/** Everything a guest says goes to the Host through here: a short line takes only a part (backlog.ts). */
+	toHost(host, frame) {
+		const s = host.deserializeAttachment();
+		if (!s.line?.bytes) return send(host, frame);
+		if (this.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
+		const texts = this.backlog.pass(s.line, frame);
+		host.serializeAttachment(s);
+		for (const text of texts) host.send(text);
+	}
+	/** The socket a guest listens to now. An ordinary one is found by its tag, a page on short lines has a new one each time. */
+	guest(peer) {
+		const own = this.ctx.getWebSockets(peer).find((p) => p.readyState === 1 && !p.deserializeAttachment()?.retired);
+		if (own) return own;
+		// After a sleep of this object the list is made anew once.
+		if (!this.turned) {
+			this.turned = new Map();
+			for (const socket of this.ctx.getWebSockets("peer")) {
+				const s = socket.deserializeAttachment();
+				if (s?.turned && !s.retired) this.turned.set(s.peer, socket);
+			}
+		}
+		return this.turned.get(peer);
+	}
+	/** Everything the Host says to a guest. */
+	say(socket, body) {
+		const s = socket.deserializeAttachment();
+		if (!s.line) return send(socket, body);
+		const backlog = this.thin.get(s.peer) ?? new Backlog(262144, true);
+		this.thin.set(s.peer, backlog);
+		if (backlog.full) return socket.close(4003, "RTC_RECONNECT");
+		const texts = backlog.pass(s.line, body);
+		socket.serializeAttachment(s);
+		for (const text of texts) socket.send(text);
+	}
+	/** A page on its next line: the Host does not notice, and nothing is lost or doubled. */
+	turn(socket, s, value, host) {
+		const { id, bytes } = parse(nextLine, value);
+		const previous = this.ctx.getWebSockets("peer").find((p) => {
+			const state = p.deserializeAttachment();
+			return state?.ready && !state.retired && state.line?.id === id;
+		});
+		const prior = previous?.deserializeAttachment();
+		if (!prior || prior.generation !== lease(host)) reject("HOST_OFFLINE");
+		this.authenticated(socket, s);
+		previous.serializeAttachment({ ...prior, retired: true });
+		try {
+			send(previous, { v: 1, type: "end" });
+		} catch {}
+		Object.assign(s, { peer: prior.peer, generation: prior.generation, turned: true, line: { id, bytes, sent: 0, frames: 0 } });
+		const texts = this.thin.get(s.peer)?.flush(s.line) ?? [];
+		socket.serializeAttachment(s);
+		this.turned?.set(s.peer, socket);
+		for (const text of texts) socket.send(text);
 	}
 	async refresh(socket, update = "check") {
 		const s = socket.deserializeAttachment();
@@ -149,7 +214,7 @@ export class PilotRoom {
 			this.env,
 			s.room,
 			s.fingerprint,
-			s.peer,
+			lease(s),
 			update,
 			s.game || null,
 		);
@@ -194,7 +259,7 @@ export class PilotRoom {
 				const route = host.deserializeAttachment();
 				if (!route?.ready || route.fingerprint !== fingerprint) continue;
 				for (const peer of this.ctx.getWebSockets("peer")) {
-					if (peer.deserializeAttachment()?.generation === route.peer)
+					if (peer.deserializeAttachment()?.generation === lease(route))
 						peer.close(4003, "DEVICE_REVOKED");
 				}
 				host.close(4003, "DEVICE_REVOKED");
@@ -242,12 +307,10 @@ export class PilotRoom {
 	}
 	/** One frame of the Host to one guest. A guest who has just left must not hold up the rest. */
 	hand(hostState, msg) {
-		const peer = this.ctx
-			.getWebSockets(msg.peer)
-			.find((p) => p.deserializeAttachment()?.generation === hostState.peer);
-		if (peer?.readyState !== 1) return;
+		const peer = this.guest(msg.peer);
+		if (peer?.readyState !== 1 || peer.deserializeAttachment()?.generation !== lease(hostState)) return;
 		try {
-			if (msg.type === "deliver") send(peer, msg.body);
+			if (msg.type === "deliver") this.say(peer, msg.body);
 			else {
 				send(peer, { v: 1, type: "reject", code: msg.code });
 				peer.close(4003, msg.code);
@@ -282,6 +345,7 @@ export class PilotRoom {
 				if (!s.ready) {
 					const reg = parse(hello, value);
 					s.fingerprint = await digest(reg.device);
+					if (reg.room === s.room && this.replace(socket, s, reg)) return;
 					if (
 						reg.room !== s.room ||
 						!(await gateway(this.env, s.room, s.fingerprint))
@@ -302,7 +366,7 @@ export class PilotRoom {
 								this.env,
 								prior.room,
 								prior.fingerprint,
-								prior.peer,
+								lease(prior),
 								"close",
 								null,
 							);
@@ -311,6 +375,7 @@ export class PilotRoom {
 					s.mode = reg.transport || "protected";
 					// Hosts before 0.7 check this answer strictly and play only directly.
 					s.batch = s.mode === "prefer-direct";
+					if (reg.line) s.line = { ...reg.line, sent: 0, frames: 0 };
 					s.game = reg.listing?.gameId;
 					s.checkedAt = Date.now();
 					s.validUntil = Date.now() + checkEvery + 20000;
@@ -351,9 +416,12 @@ export class PilotRoom {
 				const p = this.pending.get(s.peer);
 				if (!p) reject("UNAUTHENTICATED");
 				if (!p.request) {
-					p.request = parse(join, value);
+					if (value?.type === "line") return this.turn(socket, s, value, hs);
+					const { line, ...request } = parse(join, value);
+					if (line) s.line = { ...line, sent: 0, frames: 0 };
+					p.request = request;
 					if (p.request.room !== s.room) reject("ROOM_NOT_FOUND");
-					s.generation = hs.peer;
+					s.generation = lease(hs);
 					socket.serializeAttachment(s);
 					p.token = Array.from(
 						crypto.getRandomValues(new Uint8Array(32)),
@@ -366,19 +434,19 @@ export class PilotRoom {
 				if (
 					parse(grant, value).token !== p.token ||
 					Date.now() >= p.until ||
-					s.generation !== hs.peer
+					s.generation !== lease(hs)
 				)
 					reject("UNAUTHENTICATED");
 				this.authenticated(socket, s);
 				// Hosts before 0.8 validate join keys strictly.
 				if (!hs.batch) delete p.request.quiet;
-				send(host, { v: 1, type: "attach", peer: s.peer, join: p.request });
+				this.toHost(host, { v: 1, type: "attach", peer: s.peer, join: p.request });
 				return;
 			}
-			if (s.generation !== hs.peer) reject("HOST_OFFLINE");
+			if (s.generation !== lease(hs)) reject("HOST_OFFLINE");
 			if (value.type === "signal") {
 				if (hs.mode === "protected") reject("FORBIDDEN");
-				send(host, {
+				this.toHost(host, {
 					v: 1,
 					type: "signal",
 					peer: s.peer,
@@ -389,11 +457,11 @@ export class PilotRoom {
 			if (hs.mode === "direct-only") reject("FORBIDDEN");
 			const msg = parse(browserAction, value);
 			if (msg.type === "ping") {
-				send(host, { v: 1, type: "ping", peer: s.peer, id: msg.id });
+				this.toHost(host, { v: 1, type: "ping", peer: s.peer, id: msg.id });
 				return;
 			}
 			if (msg.room !== s.room) reject("ROOM_NOT_FOUND");
-			send(host, { v: 1, type: "dispatch", peer: s.peer, command: msg });
+			this.toHost(host, { v: 1, type: "dispatch", peer: s.peer, command: msg });
 		} catch (err) {
 			const code = errorCode(err);
 			try {
@@ -403,6 +471,30 @@ export class PilotRoom {
 			}
 		}
 	}
+	/** The same Host on its next line: its guests stay and go on where they were. */
+	replace(socket, s, reg) {
+		const previous = this.currentHost();
+		const prior = previous?.deserializeAttachment();
+		if (!prior?.line || prior.line.id !== reg.line?.id || prior.fingerprint !== s.fingerprint) return false;
+		if (prior.opening || Date.now() > prior.validUntil) return false;
+		// What is still on its way there is read to the end; the Host closes that line itself.
+		previous.serializeAttachment({ ...prior, retired: true });
+		Object.assign(s, {
+			route: lease(prior),
+			mode: prior.mode,
+			batch: prior.batch,
+			game: prior.game,
+			checkedAt: prior.checkedAt,
+			validUntil: prior.validUntil,
+			connectedAt: Date.now(),
+			line: { ...reg.line, sent: 0, frames: 0 },
+		});
+		this.authenticated(socket, s);
+		send(socket, { v: 1, type: "registered", room: s.room, ...(s.batch ? { batch: batchBytes } : {}) });
+		for (const text of this.backlog.flush(s.line)) socket.send(text);
+		socket.serializeAttachment(s);
+		return true;
+	}
 	webSocketClose(socket) {
 		const s = socket.deserializeAttachment(),
 			p = this.pending.get(s.peer);
@@ -411,19 +503,24 @@ export class PilotRoom {
 			this.pending.delete(s.peer);
 		}
 		if (s.ready && s.isHost) {
-			if (s.game)
-				this.ctx.waitUntil(
-					gateway(this.env, s.room, s.fingerprint, s.peer, "close", null).catch(
-						() => false,
-					),
-				);
-			for (const other of this.ctx.getWebSockets("peer"))
-				if (other.deserializeAttachment()?.generation === s.peer)
+			if (!s.retired) {
+				this.backlog.clear();
+				if (s.game)
+					this.ctx.waitUntil(
+						gateway(this.env, s.room, s.fingerprint, lease(s), "close", null).catch(
+							() => false,
+						),
+					);
+			}
+			for (const other of s.retired ? [] : this.ctx.getWebSockets("peer"))
+				if (other.deserializeAttachment()?.generation === lease(s))
 					other.close(4010, "HOST_OFFLINE");
-		} else if (s.ready) {
+		} else if (s.ready && !s.retired) {
+			this.thin.delete(s.peer);
+			this.turned?.delete(s.peer);
 			const host = this.currentHost();
-			if (host?.deserializeAttachment().peer === s.generation)
-				send(host, { v: 1, type: "detach", peer: s.peer });
+			if (host && lease(host.deserializeAttachment()) === s.generation)
+				this.toHost(host, { v: 1, type: "detach", peer: s.peer });
 		}
 		try {
 			socket.close(1000);

@@ -7,23 +7,38 @@ export class FreezeWatch {
 	private lines = 0;
 	private frames = 0;
 	private bytes = 0;
+	private out = 0;
+	private fullAt = 0;
+	private proven = false;
 	private lostAt = 0;
-	/** Two such lines in a row. */
+	/** One such line is enough: short lines do no harm in an ordinary network, they only cost more requests. */
 	get frozen() {
-		return this.lines >= 2;
+		return this.lines > 0;
 	}
 	opened(now = Date.now()) {
 		if (now - this.lostAt > 8000) this.lines = 0;
-		this.frames = this.bytes = 0;
+		this.frames = this.bytes = this.out = this.fullAt = 0;
+		this.proven = false;
 	}
-	heard(size: number) {
-		this.frames++;
+	/** A lot has gone out; whether it has arrived, only a later answer tells. */
+	sent(size: number, now = Date.now()) {
+		this.out += size;
+		if (this.out > 65536) this.fullAt ||= now;
+	}
+	/** The server's own «alive» comes twelve times a minute and is tiny: half an hour of it says as much as 120 frames. */
+	heard(size: number, alive = false, now = Date.now()) {
+		this.frames += alive ? 1 / 3 : 1;
 		this.bytes += size;
-		if (this.frames > 120 || this.bytes > 65536) this.lines = 0;
+		this.proven ||= this.frames > 120 || this.bytes > 65536 || (this.fullAt > 0 && now - this.fullAt > 5000);
+		if (this.proven) this.lines = 0;
+	}
+	/** A line of this program has carried more than such a provider lets through. */
+	healthy() {
+		this.lines = 0;
 	}
 	lost(silently: boolean, now = Date.now()) {
 		this.lostAt = now;
 		if (!silently) this.lines = 0;
-		else if (this.frames <= 120 && this.bytes <= 65536) this.lines++;
+		else if (!this.proven) this.lines++;
 	}
 }

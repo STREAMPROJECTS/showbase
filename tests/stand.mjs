@@ -43,6 +43,9 @@ export function processFor(entry, env, args = [], within = []) {
 		errors = (errors + s).slice(-2000);
 	});
 	const done = once(child, "exit").then(([code]) => code);
+	// A program may be over before its last words are read.
+	let silent = false;
+	child.once("close", () => { silent = true; });
 	return {
 		child,
 		done,
@@ -51,11 +54,7 @@ export function processFor(entry, env, args = [], within = []) {
 			// A rented computer with a dozen browsers on it starts a program slowly; that says nothing about the product.
 			const deadline = Date.now() + 30000;
 			while (!events.some((e) => e.event === event)) {
-				if (
-					child.exitCode !== null ||
-					child.signalCode ||
-					Date.now() > deadline
-				)
+				if (silent || Date.now() > deadline)
 					throw Error(`${entry} failed to reach ${event}: ${errors}`);
 				await sleep(20);
 			}

@@ -82,6 +82,7 @@ export const assets = new Map<string, readonly [string, string]>([
 	["/", ["apps/web/index.html", "text/html; charset=utf-8"]],
 	["/frames.js", ["dist/apps/web/frames.js", "text/javascript"]],
 	["/rtc.js", ["dist/apps/web/rtc.js", "text/javascript"]],
+	["/thin-line.js", ["dist/packages/protocol/thin-line.js", "text/javascript"]],
 	["/app.js", ["dist/apps/web/app.js", "text/javascript"]],
 	["/strings.js", ["dist/apps/web/strings.js", "text/javascript"]],
 	["/registry.js", ["dist/apps/web/registry.js", "text/javascript"]],

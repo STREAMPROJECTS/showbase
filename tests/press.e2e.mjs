@@ -12,7 +12,10 @@ before(async () => {
 });
 after(() => browser.close());
 
-/** Presses the button, lets `news` arrive while it is down, and lets go. */
+/**
+ * Presses the button, lets `news` arrive while it is down, and lets go. The page waits for a finger a second and a half,
+ * so the news is one quick action of somebody who is in already.
+ */
 async function holding(page, button, news) {
 	await button.waitFor();
 	// A page that has just opened still draws itself and replaces the button between two questions: ask until it stands still.
@@ -53,11 +56,15 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		const owner = await open(host.links.local_owner, "Ведущий");
 		const anna = await open(host.links.player, "Аня");
 		const seat = owner.getByRole("button", { name: "Посадить", exact: true });
-		await holding(owner, seat, () => open(host.links.player, "Борис"));
+		await seat.first().waitFor();
+		const boris = await open(host.links.player, "Борис");
+		await seat.nth(1).waitFor();
+		// Who raises a hand moves to the top of the list, right under the finger.
+		await holding(owner, seat.first(), () => boris.getByRole("button", { name: "Хочу за барабан" }).click());
 		await anna.getByText("Вы играете в следующем раунде.").waitFor();
 		const vera = await open(host.links.player, "Вера");
 		await holding(vera, vera.getByRole("button", { name: "Хочу за барабан" }), () => seat.first().click());
-		await owner.getByText("просится за барабан").waitFor();
+		await owner.locator("li").filter({ hasText: "Вера" }).getByText("просится за барабан").first().waitFor();
 	});
 	test("«Поле чудес»: two quick presses on the desk both count, a double click is one", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "wheel-show");
@@ -75,11 +82,24 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		for (const name of ["Суперигра", "Настоящий", "Чёрный"]) await owner.locator(".segment button.on").getByText(name, { exact: true }).waitFor();
 		await owner.locator(".pick option:checked").filter({ hasText: "Аня" }).waitFor({ state: "attached" });
 	});
+	test("«Поле чудес»: two people seated one right after the other get two seats", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "wheel-show");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		for (const name of ["Аня", "Борис"]) await open(host.links.player, name);
+		const seat = owner.getByRole("button", { name: "Посадить", exact: true });
+		await seat.nth(1).waitFor();
+		await owner.evaluate(() => { for (const button of [...document.querySelectorAll("button")].filter((b) => b.textContent === "Посадить")) button.click(); });
+		await owner.locator(".pick option:checked").filter({ hasText: "Борис" }).waitFor({ state: "attached" });
+		const seats = await owner.locator(".pick option:checked").allTextContents();
+		assert.deepEqual(seats.map((text) => text.split(" ")[0]).sort(), ["Аня", "Борис", "Свободно"]);
+	});
 	test("«Своя игра»: the organizer's lobby", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "quiz-board");
 		const owner = await open(host.links.local_owner, "Ведущий");
 		const tab = owner.getByRole("tab", { name: "Создать пак" });
-		await holding(owner, tab, () => open(host.links.player, "Аня"));
+		const anna = await open(host.links.player, "Аня");
+		await anna.getByText("Ведущий ещё выбирает пак").waitFor();
+		await holding(owner, tab, () => anna.close());
 		await owner.locator("[role=tab][aria-selected=true]").filter({ hasText: "Создать пак" }).waitFor();
 	});
 	test("the client: the Host reports while «Остановить» is being pressed", { timeout: 60000 }, async (t) => {

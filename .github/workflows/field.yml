@@ -104,7 +104,7 @@ jobs:
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -30 emulator.log; exit 1; }
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys package com.android.chrome | grep -m1 versionName
       - name: Counter, Lotomal and «Своя игра»
-        run: node --test tests/engines.mjs
+        run: node --test --test-force-exit tests/engines.mjs
   obs:
     name: OBS Studio ${{ matrix.version }}
     strategy:

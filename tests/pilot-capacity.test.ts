@@ -8,6 +8,6 @@ describe("room admission on the server", () => {
 		expect(canAdmitSocket(false, guestSeats + 3, 3)).toBe(false);
 		expect(canAdmitSocket(true, guestSeats, 0)).toBe(true);
 		expect(canAdmitSocket(true, guestSeats + 2, 2)).toBe(true);
-		expect(canAdmitSocket(true, 12, 3)).toBe(false);
+		expect(canAdmitSocket(true, 12, 8)).toBe(false);
 	});
 });
