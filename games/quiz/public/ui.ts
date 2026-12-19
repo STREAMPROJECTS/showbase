@@ -64,9 +64,45 @@ export function count(n: number, one: string, few: string, many: string) {
 	const form = tens > 10 && tens < 20 ? many : last === 1 ? one : last >= 2 && last <= 4 ? few : many;
 	return `${n.toLocaleString("ru-RU")} ${form}`;
 }
+// A button replaced under the finger is never clicked: the press is lost. Frames of the game come at any moment, so a
+// page draws at once, but waits while something is being pressed. The client has the same in apps/client/calm.ts.
+let pressed = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+const waiting = new Set<() => void>();
+function release() {
+	pressed = false;
+	clearTimeout(timer);
+	for (const draw of [...waiting]) {
+		waiting.delete(draw);
+		draw();
+	}
+}
+addEventListener("pointerdown", (event) => {
+	if (!(event.target instanceof Element && event.target.closest("button, a, label, select, summary"))) return;
+	pressed = true;
+	clearTimeout(timer);
+	// The finger may go up outside the window; the page does not stand still because of it.
+	timer = setTimeout(release, 1500);
+}, true);
+// A touch is followed by its click a moment later.
+for (const name of ["pointerup", "pointercancel"]) addEventListener(name, () => setTimeout(release, 60), true);
+addEventListener("click", () => {
+	// What the click itself changes is drawn at once.
+	pressed = false;
+	setTimeout(release);
+}, true);
+
+export const calm = (draw: () => void) => () => {
+	if (pressed) waiting.add(draw);
+	else draw();
+};
+
 /** Keeps typed text and focus when a control panel is rebuilt. */
 export function rebuild(root: HTMLElement, build: () => Child[]) {
 	const kept = new Map<string, string>();
+	const same = (text: string | null) => [...root.querySelectorAll("button")].filter((b) => b.textContent === text);
+	const button = document.activeElement instanceof HTMLButtonElement && root.contains(document.activeElement) ? document.activeElement : undefined;
+	const place = button && same(button.textContent).indexOf(button);
 	let focused: string | undefined;
 	for (const input of root.querySelectorAll<HTMLInputElement>("[data-keep]")) {
 		kept.set(input.dataset.keep as string, input.value);
@@ -83,6 +119,8 @@ export function rebuild(root: HTMLElement, build: () => Child[]) {
 		if (value !== undefined && !input.value) input.value = value;
 		if (focused === input.dataset.keep) input.focus();
 	}
+	// The keyboard stays on the button it was on.
+	if (button && place !== undefined) same(button.textContent)[place]?.focus({ preventScroll: true });
 }
 
 // ---------- notices, toasts, dialogs ----------

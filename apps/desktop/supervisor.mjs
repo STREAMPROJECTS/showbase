@@ -65,7 +65,7 @@ if (!fieldPilot) {
 }
 const catalog = json(join(bundle, "packages", "manifest.json"));
 // Games with one player link for everyone: the room itself decides who plays.
-const gamesWithOneLink = new Set(["lotomal", "quiz-board"]);
+const gamesWithOneLink = new Set(["lotomal", "quiz-board", "wheel-show"]);
 const diagnostic = !fieldPilot && process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1";
 // The diagnostic counter is for automated checks only; an old saved counter room no longer brings it into the library.
 const library = catalog.filter(row => row.id !== diagnosticModule.id || diagnostic);

@@ -104,8 +104,10 @@ try {
 	const operator = await page(await linkFor("admin"));
 	await operator.getByText("Панель ведущего").waitFor();
 	const winner = frame.locator("#winnerName");
-	for (let n = 1; n <= 90 && !(await winner.isVisible()); n++) {
-		await operator.getByRole("button", { name: String(n), exact: true }).click({ timeout: 2000 }).catch(() => {});
+	// A barrel pressed before the round has reached this page is refused: it is still there and is drawn later.
+	const barrel = operator.locator(".grid-number:not(:disabled)").first();
+	for (const end = Date.now() + 90000; Date.now() < end && !(await winner.isVisible()); ) {
+		await barrel.click({ timeout: 1000 }).catch(() => {});
 		// The page takes ten commands a second at most.
 		await operator.waitForTimeout(120);
 	}
@@ -162,6 +164,34 @@ try {
 	await until(() => state.running && state.localReady && state.online && state.code !== firstCode, "the second lobby");
 	await frame.getByText(state.code.slice(0, 4)).first().waitFor({ timeout: 20000 });
 	console.log("PASS one OBS address shows the rehearsal, the next lobby and the one after it, and is empty between them");
+
+	// ---- «Поле чудес» from the same installer: the test players sit down, spin and name the word ----
+	await command("stop");
+	await command("select", "wheel-show");
+	await command("install");
+	await command("start", "local", { rehearsal: true });
+	await until(() => state.running && state.localReady, "the rehearsal of the wheel");
+	const desk = await page(await linkFor("local_owner"));
+	await desk.getByRole("button", { name: "Посадить случайных" }).click();
+	await desk.getByRole("button", { name: "Взять готовое" }).click();
+	await desk.waitForFunction(() => document.querySelector(".field input")?.value.length > 1 && document.querySelectorAll(".pick option[value='']:not(:checked)").length === 3);
+	const secret = await desk.locator(".field input").inputValue();
+	const aide = await page(await linkFor("admin"));
+	await aide.getByRole("heading", { name: "Тур 1" }).waitFor();
+	assert.equal(await aide.locator(".field input").count(), 0);
+	await desk.getByRole("button", { name: "Начать раунд" }).click();
+	await frame.locator(".board .tile.closed").first().waitFor({ timeout: 20000 });
+	assert.ok(!(await aide.content()).toUpperCase().includes(secret.toUpperCase()), "An operator must not see the word");
+	await frame.locator(".board .tile.opened, .seat.out").first().waitFor({ timeout: 90000 });
+	await desk.getByRole("button", { name: "Открыть слово и закончить" }).click();
+	await desk.getByRole("dialog").getByRole("button", { name: "Открыть слово" }).click();
+	await frame.locator(".board .tile.closed").first().waitFor({ state: "detached" });
+	await command("stop");
+	assert.equal((await folders()).length, 2, "The rehearsal left its folder");
+	await command("select", "lotomal");
+	await command("start", "local");
+	await until(() => state.running && state.localReady && state.online, "Lotomal again");
+	console.log("PASS «Поле чудес» from the installer: test players play, the operator does not see the word, the same OBS address shows it");
 
 	// ---- closed lobbies ----
 	await command("clear-rooms");

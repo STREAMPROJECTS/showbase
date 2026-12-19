@@ -30,8 +30,8 @@ function closedNetwork() {
 	});
 }
 
-describe("a closed network and the server", { concurrency: 2 }, () => {
-	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
+describe("a closed network and the server", { concurrency: 3 }, () => {
+	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 60000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 			t.after(() => lab.close());
@@ -64,8 +64,8 @@ describe("a closed network and the server", { concurrency: 2 }, () => {
 
 // The network is gone, and nothing tells the browser: bytes just stop, as in a lift. A browser without WebRTC plays
 // only through the server, so the page has to notice this by itself.
-describe("the server's path goes silent", { concurrency: 3 }, () => {
-	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
+describe("the server's path goes silent", { concurrency: 4 }, () => {
+	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 70000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 			t.after(() => lab.close());
@@ -122,8 +122,8 @@ describe("the server's path goes silent", { concurrency: 3 }, () => {
 		});
 });
 
-describe("a refused direct connection", { concurrency: 2 }, () => {
-	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
+describe("a refused direct connection", { concurrency: 3 }, () => {
+	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 120000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "direct-only", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 			t.after(() => lab.close());
@@ -159,8 +159,8 @@ describe("a refused direct connection", { concurrency: 2 }, () => {
 
 // One address that never answers (a dead IPv6 route, closed UDP) must not eat the time given to the connection:
 // both sides go on with the addresses they already know.
-describe("a STUN server that keeps silent", { concurrency: 3 }, () => {
-	const games = [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]];
+describe("a STUN server that keeps silent", { concurrency: 4 }, () => {
+	const games = [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]];
 	for (const [id, inside] of games)
 		test(id, { timeout: 60000 }, async (t) => {
 			const silent = createSocket("udp4").bind(0, "127.0.0.1");
@@ -188,8 +188,8 @@ describe("a STUN server that keeps silent", { concurrency: 3 }, () => {
 
 // Every new link of the organizer stops the previous one. The window that already stands there gets the new link as
 // a #fragment: it enters with it when its own was spent, and plays on undisturbed when it is in the room.
-describe("the organizer's screen with a spent link", { concurrency: 2 }, () => {
-	for (const [id, inside] of [["lotomal", "Начать игру"], ["quiz-board", "Библиотека паков"]])
+describe("the organizer's screen with a spent link", { concurrency: 3 }, () => {
+	for (const [id, inside] of [["lotomal", "Начать игру"], ["quiz-board", "Библиотека паков"], ["wheel-show", "Начать раунд"]])
 		test(id, { timeout: 60000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id });
 			t.after(() => lab.close());

@@ -222,7 +222,12 @@ function primaryAction(m: Model) {
 // A new lobby is open to players from the internet when the organizer is signed in; otherwise it stays on this computer.
 const internetReady = (m: Model) => Boolean(m.account.id) && !m.host.lab;
 // Games with test players of their own: the organizer tries the whole show alone.
-const rehearsable = new Set(["lotomal", "quiz-board"]);
+const rehearsable = new Set(["lotomal", "quiz-board", "wheel-show"]);
+// Games an operator can run for the organizer, and what the operator does there.
+const operated: Record<string, string> = {
+	lotomal: "Тянет бочонки за вас",
+	"wheel-show": "Ведёт раунд за вас, загаданного слова не видит",
+};
 function rehearsalButton(m: Model, where: "local" | "public") {
 	if (!rehearsable.has(m.runtime.gameId ?? "") || m.runtime.closedFieldPilot) return "";
 	return `<button class="pill" type="button" data-act="start" data-where="${where}" data-rehearsal="true"${dis(!idle(m))} title="С тестовыми игроками. Ничего не публикуется и не сохраняется">${icon("game-controller")}Репетиция</button>`;
@@ -256,6 +261,8 @@ function hostSteps(id: string) {
 	if (id === "lotomal") return `${first}${obs}${invite}<li><b>Тяните бочонки</b> на экране ведущего. Кто первым закроет карточку, тот и молодец.</li>`;
 	if (id === "quiz-board")
 		return `${first}<li><b>Выберите пак</b>: из библиотеки паков, свой файл .siq или собранный в редакторе. Вы ведёте игру сами, игроки отвечают голосом.</li>${invite}<li><b>Ведите игру</b> за столом «Своей игры»: открывайте вопросы и засчитывайте ответы.</li>`;
+	if (id === "wheel-show")
+		return `${first}${obs}${invite}<li><b>Посадите троих за барабан</b> — сами или случайно, загадайте слово и начинайте. Игроки ходят с телефонов, а кто без телефона, за того отвечаете вы.</li>`;
 	return `${first}${invite}`;
 }
 
@@ -378,7 +385,8 @@ function sceneRow(m: Model) {
 }
 function operatorsCard(m: Model) {
 	const r = m.runtime;
-	if (r.gameId !== "lotomal") return "";
+	const work = operated[r.gameId ?? ""];
+	if (!work) return "";
 	const people = r.operators ?? [];
 	return `<section class="page-card operators-card"><header class="card-head"><h2>Операторы <span class="count">${people.length}</span></h2></header>
 		${
@@ -391,7 +399,7 @@ function operatorsCard(m: Model) {
 						.join("")}</ul>`
 				: ""
 		}
-		${invite(m, "Позвать оператора", "Тянет бочонки за вас. Ссылка на одного человека, действует час", "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]])}
+		${invite(m, "Позвать оператора", `${work}. Ссылка на одного человека, действует час`, "sliders-horizontal", [["Скопировать", "admin", false], ["Открыть", "admin", true]])}
 	</section>`;
 }
 
@@ -452,7 +460,7 @@ function myLobby(m: Model) {
 	<div class="lobby-grid">
 		<div class="stack">
 			<section class="page-card host-card"><header class="card-head"><h2>Экран ведущего</h2></header>
-				<p>${id === "quiz-board" ? "Здесь вы выбираете пак и ведёте игру." : "Здесь вы ведёте раунд."} Окно открывается само при запуске лобби; закрыли — откройте снова.</p>
+				<p>${id === "quiz-board" ? "Здесь вы выбираете пак и ведёте игру." : id === "wheel-show" ? "Здесь вы сажаете игроков, загадываете слово и ведёте раунд." : "Здесь вы ведёте раунд."} Окно открывается само при запуске лобби; закрыли — откройте снова.</p>
 				<button class="play-button" type="button" data-act="link" data-role="local_owner" data-open="true"${dis(!r.localReady || !idle(m))}>${icon("desktop")}Открыть экран ведущего</button>
 			</section>
 			${readyCard(m)}

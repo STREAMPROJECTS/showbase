@@ -166,7 +166,7 @@ try {
 
 	// Signed out, a lobby either waits for Twitch sign-in (internet players) or stays on this computer.
 	await page.locator(".playbar [data-act=start-signin]").filter({ hasText: "Войти и создать лобби" }).waitFor({ timeout: 30000 });
-	const play = page.locator(".playbar [data-act=start][data-where=local]");
+	const play = page.locator(".playbar [data-act=start][data-where=local]:not([data-rehearsal])");
 	assert.match(await page.locator(".playbar").innerText(), /Установлено · v/);
 
 	// The page is sandboxed: no network of its own, and the bridge refuses commands outside its allowlist.
@@ -245,7 +245,7 @@ try {
 	await page.locator("#view .tile").first().waitFor({ timeout: 10000 });
 	await page.locator("#top-actions [data-tab=settings]").click();
 	// One way to connect players, without a switch.
-	await page.locator("#view [data-part=connection]").getByText("Игроки подключаются напрямую к этому компьютеру").waitFor({ timeout: 10000 });
+	await page.locator("#view [data-part=connection]").getByText("Игроки входят сразу и из любой сети").waitFor({ timeout: 10000 });
 	// The deliberate fetch above is the only expected CSP report.
 	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
 	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, original Lotomal organizer window, stop without resume, store, settings");

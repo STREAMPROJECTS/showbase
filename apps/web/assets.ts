@@ -69,7 +69,14 @@ const sigameFiles = existsSync(sigameClient)
 	: [];
 // Room app pages reach the Host through these scripts; the server fills in the transport endpoint.
 export const quizSession = "/quiz/session.js";
-export const sessionShims = new Set([lotomalSession, quizSession]);
+// «Поле чудес»: the same list is games/wheel/files.ts. Its connection and small helpers are those of «Своя игра».
+export const wheelSession = "/wheel/session.js";
+const wheelScript = (name: string) => {
+	const packaged = `dist/apps/web/wheel/${name}.js`;
+	return [`/wheel/${name}.js`, [existsSync(packaged) ? packaged : `dist/games/wheel/public/${name}.js`, "text/javascript"]] as const;
+};
+const wheelSource = (name: string, mime: string) => [`/wheel/${name}`, [`games/wheel/public/${name}`, mime]] as const;
+export const sessionShims = new Set([lotomalSession, quizSession, wheelSession]);
 // Only these public files are accessible over HTTP.
 export const assets = new Map<string, readonly [string, string]>([
 	["/", ["apps/web/index.html", "text/html; charset=utf-8"]],
@@ -100,4 +107,11 @@ export const assets = new Map<string, readonly [string, string]>([
 	quizSource("/quiz/table.css", "table.css", "text/css"),
 	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),
 	...["session", "ui", "host", "rules", "sigame-session"].map(quizScript),
+	["/wheel/", ["games/wheel/public/index.html", "text/html; charset=utf-8"]],
+	wheelSource("host.html", "text/html; charset=utf-8"),
+	wheelSource("overlay.html", "text/html; charset=utf-8"),
+	wheelSource("wheel.css", "text/css"),
+	wheelSource("mark.svg", "image/svg+xml"),
+	...["session", "ui"].map((name) => [`/wheel/${name}.js`, quizScript(name)[1]] as const),
+	...["board", "scene", "player", "host", "overlay"].map(wheelScript),
 ]);

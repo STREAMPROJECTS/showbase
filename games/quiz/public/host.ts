@@ -5,7 +5,7 @@ import type { AppFrame, LobbyView, PackSummary, StorageView } from "../model.js"
 import type { Draft, DraftQuestion, DraftRound } from "../write.js";
 import { openSession } from "./session.js";
 import { defaultRules, defaultTimes, gameTypes, type RuleItem, type Rules, ruleGroups, timeItems } from "./rules.js";
-import { act, byId, confirmDialog, count, h, present, rebuild, statusBanner, toast } from "./ui.js";
+import { act, byId, calm, confirmDialog, count, h, present, rebuild, statusBanner, toast } from "./ui.js";
 
 const session = openSession();
 const params = new URLSearchParams(location.search);
@@ -42,12 +42,12 @@ session.onStatus((status) => {
 session.onFrame((frame: AppFrame) => {
 	if (frame.lobby) {
 		lobby = frame.lobby;
-		paint();
+		update();
 	}
 	if (frame.storage) {
 		library = frame.storage;
 		libraryLoading = false;
-		if (tab === "storage") paintPacks();
+		if (tab === "storage") updatePacks();
 	}
 	if (frame.draft) {
 		if (frame.draft.draft) {
@@ -59,6 +59,7 @@ session.onFrame((frame: AppFrame) => {
 	}
 });
 
+const update = calm(paint), updatePacks = calm(() => paintPacks());
 function paint() {
 	paintGame();
 	paintPeople();

@@ -97,6 +97,16 @@ export async function loadGame(id = "showbase.test-game"): Promise<LoadedGame> {
 			store: "quiz.sqlite",
 		};
 	}
+	if (id === "wheel-show") {
+		const app = (await import(new URL("../../games/wheel/showbase.js", import.meta.url).href)) as {
+			manifest: GameModule<unknown, unknown>["manifest"];
+			openWheel: (options: RoomAppOptions) => RoomApp;
+		};
+		const { wheelPages } = (await import(new URL("../../games/wheel/files.js", import.meta.url).href)) as {
+			wheelPages: Readonly<Record<string, string>>;
+		};
+		return { module: shell(app.manifest), openApp: app.openWheel, pages: wheelPages, store: "wheel.sqlite" };
+	}
 	const load = loaders.get(id);
 	if (!load) throw Error("Unsupported first-party module");
 	return { module: await load() };

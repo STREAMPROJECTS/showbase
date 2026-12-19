@@ -12,6 +12,10 @@
     "skipLibCheck": true,
     "outDir": "dist",
     "rootDir": ".",
+    "rootDirs": [
+      "games/wheel/public",
+      "games/quiz/public"
+    ],
     "lib": [
       "ES2023",
       "DOM",

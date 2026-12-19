@@ -1,4 +1,5 @@
 import { call, embedded, failure, onPush } from "./bridge.js";
+import { calm } from "./calm.js";
 import { esc, icon, type Model } from "./kit.js";
 import { act as socialAct, addFriend, panel, refresh, shareLobby, social, start } from "./social.js";
 import { loadPerson } from "./profile.js";
@@ -95,7 +96,8 @@ function ask(options: { title: string; label: string; action: string; value?: st
 
 // ---------- Rendering ----------
 
-function render() {
+const render = calm(draw);
+function draw() {
 	if (!model) return;
 	const key = routeKey(route);
 	const active = document.activeElement as HTMLElement | null;

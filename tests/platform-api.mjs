@@ -212,7 +212,7 @@ test("directory only displays fresh explicit desktop publication and excludes pr
 	for (const change of [
 		{ expiresAt: Date.now() - 1 },
 		{ expiresAt: Date.now() + 3600000 },
-		{ gameId: "wheel-show" },
+		{ gameId: "future-game" },
 		{ code: "not-valid" },
 		{ port: 0 },
 	]) {

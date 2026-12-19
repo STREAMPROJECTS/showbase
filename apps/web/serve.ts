@@ -40,7 +40,9 @@ export function policy(url: string, relay: string, images = "", scene = "") {
 		? `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; ${pictures}; media-src 'self'; ${connect}; base-uri 'none'; frame-ancestors ${frames}; form-action 'none'`
 		: url.startsWith("/quiz/")
 			? `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; ${pictures} blob:; media-src 'self' blob:; ${connect}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
-			: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; ${connect}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
+			: url.startsWith("/wheel/")
+				? `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; ${pictures}; ${connect}; base-uri 'none'; frame-ancestors ${frames}; form-action 'none'`
+				: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; ${connect}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
 }
 export function site(host: string, relay: string, local = false, images = "") {
 	const scene = local && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(process.env.SHOWBASE_SCENE_ORIGIN ?? "") ? process.env.SHOWBASE_SCENE_ORIGIN : "";

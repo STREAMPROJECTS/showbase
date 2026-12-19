@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Ведущий · Поле чудес</title>
+<link rel="icon" href="/wheel/mark.svg">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/wheel/wheel.css">
+</head>
+<body data-page="host">
+<header class="top">
+	<img src="/wheel/mark.svg" alt="" width="36" height="36">
+	<div class="title"><b>Поле чудес</b><span id="title"></span></div>
+	<div id="tools" class="tools"></div>
+</header>
+<main class="desk" id="game" hidden>
+	<div class="main">
+		<section id="setup" class="panel" aria-label="Подготовка раунда" hidden></section>
+		<section id="round" class="panel" aria-label="Раунд" hidden>
+			<div id="board"></div>
+			<p id="hint" class="hint"></p>
+			<p id="line" class="line" role="status" aria-live="polite"></p>
+			<div class="play">
+				<div id="wheel"></div>
+				<div id="moves" class="moves" aria-label="Управление ходом"></div>
+			</div>
+			<ul id="seats" class="seats" aria-label="Игроки"></ul>
+			<div id="round-tools" class="row-buttons"></div>
+		</section>
+	</div>
+	<aside class="side">
+		<section id="hall" class="panel" aria-label="Зал"></section>
+		<section id="words" class="panel" aria-label="Мои слова"></section>
+		<section id="log" class="panel" aria-label="Ход игры"></section>
+	</aside>
+</main>
+<p id="wait" class="wait">Подключаемся к игре…</p>
+<noscript><p class="notice">Для игры нужен JavaScript.</p></noscript>
+<script type="module" src="/wheel/host.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Поле чудес</title>
+<link rel="icon" href="/wheel/mark.svg">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/wheel/wheel.css">
+</head>
+<body data-page="player">
+<header class="top">
+	<img src="/wheel/mark.svg" alt="" width="36" height="36">
+	<div class="title"><b>Поле чудес</b><span id="title"></span></div>
+	<div id="tools" class="tools"></div>
+</header>
+<main class="table" id="game" hidden>
+	<section class="stage" aria-label="Табло">
+		<div id="board"></div>
+		<p id="hint" class="hint"></p>
+	</section>
+	<p id="line" class="line" role="status" aria-live="polite"></p>
+	<ul id="seats" class="seats" aria-label="Игроки"></ul>
+	<section id="moves" class="moves" aria-label="Ход"></section>
+	<div id="wheel"></div>
+</main>
+<p id="wait" class="wait">Подключаемся к игре…</p>
+<noscript><p class="notice">Для игры нужен JavaScript.</p></noscript>
+<script type="module" src="/wheel/player.js"></script>
+</body>
+</html>

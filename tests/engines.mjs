@@ -71,7 +71,7 @@ const atOnce = engine === "safari" || engine === "ios" ? 1 : 3;
 describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 	before(async () => {
 		// One after another takes longer than the five minutes an organizer's link lives: those rooms open in their turn.
-		if (atOnce > 1) await Promise.all(["showbase.test-game", "lotomal", "quiz-board"].map(async (id) => (rooms[id] = await room(id))));
+		if (atOnce > 1) await Promise.all(["showbase.test-game", "lotomal", "quiz-board", "wheel-show"].map(async (id) => (rooms[id] = await room(id))));
 		use = await browsers(engine, Object.values(rooms).map(({ host }) => Number(new URL(host.links.player).port)));
 	}, { timeout: 600000 });
 	after(async () => {
@@ -121,6 +121,50 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await player.reload();
 		await player.see({ css: `.cell[data-number="${numbers[2]}"].marked, .cell[data-number="${numbers[2]}"][aria-pressed="true"]` });
 		await direct(host, 2);
+	});
+
+	test("Поле чудес: барабан, буквы, слово, обновление страницы", { timeout: 300000 }, async (t) => {
+		const { host, owner, player } = await pages(t, "wheel-show");
+		const phase = (page) => page.read(() => document.body.dataset.phase);
+		const until = async (page, ...phases) => {
+			for (const end = Date.now() + 60000; !phases.includes(await phase(page)); await new Promise((done) => setTimeout(done, 200)))
+				assert.ok(Date.now() < end, `the table reaches ${phases}`);
+		};
+		async function round(word, hint) {
+			const place = owner.page.locator(".pick select").first();
+			await place.locator("option[value^='id:']").waitFor({ state: "attached" });
+			await place.selectOption(await place.locator("option[value^='id:']").getAttribute("value"));
+			await owner.type({ css: ".field input" }, word);
+			await owner.type({ css: ".field textarea" }, hint);
+			await owner.click(button("Начать раунд"));
+		}
+		await owner.goto(host.links.local_owner);
+		await owner.see(button("Начать раунд"));
+		await player.goto(host.links.player);
+		await player.click(button("Хочу за барабан"));
+		await round("Самовар", "В нём кипятят воду для чая");
+		// The wheel goes round on the phone; where it stops is chance, so this round ends by the organizer's word.
+		await player.click(button("Крутить барабан"));
+		await until(player, "turn", "letter", "open", "done");
+		await owner.click(button("Открыть слово и закончить"));
+		await owner.click(button("Открыть слово"));
+		await until(player, "done");
+		assert.equal((await player.read(() => [...document.querySelectorAll(".board .tile")].map((tile) => tile.textContent))).join(""), "САМОВАР");
+		await owner.click(button("Следующий раунд"));
+		await owner.click(button("Суперигра"));
+		await round("Молоко", "Его пьют с печеньем");
+		await until(player, "letters");
+		for (const letter of ["О", "К", "Ы"]) await player.click(button(letter));
+		await player.click(button("Открыть буквы"));
+		await until(player, "think");
+		await player.reload();
+		await player.see({ css: ".naming input" });
+		assert.equal((await player.read(() => [...document.querySelectorAll(".board .tile")].map((tile) => tile.textContent || "_"))).join(""), "_О_ОКО");
+		await player.type({ css: ".naming input" }, "молоко");
+		await player.click(button("Ответить"));
+		await player.see({ css: "#line", part: "побеждает в суперигре" });
+		await owner.see({ css: "#line", part: "побеждает в суперигре" });
+		await direct(host);
 	});
 
 	test("Своя игра: картинка, кнопка, ответ", { timeout: 300000, skip: findHelper() ? false : "needs the SIGame engine" }, async (t) => {

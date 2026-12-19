@@ -1,10 +1,19 @@
-// «Своя игра» pages ↔ the organizer's Host, inside one Showbase room connection: a direct channel
-// to the organizer's computer (or the local screen there), with the site only introducing them.
+// The pages of «Своя игра» and «Поле чудес» ↔ the organizer's Host, inside one Showbase room connection: through
+// the server at once, then a direct channel to the organizer's computer (or the local screen there).
 import type { AppFrame } from "../model.js";
 
 // The installation fills these in; request parameters never do.
 const relay = "__SHOWBASE_RELAY__" as string;
 const local = "__SHOWBASE_LOCAL__" as unknown as boolean;
+
+// Both games serve this file from their own folder, and the folder says whose page it is.
+const games: Record<string, { folder: string; title: string }> = {
+	lotomal: { folder: "/lotomal/", title: "Lotomal" },
+	"quiz-board": { folder: "/quiz/", title: "Своя игра" },
+	"wheel-show": { folder: "/wheel/", title: "Поле чудес" },
+};
+const gameId = location.pathname.startsWith("/wheel/") ? "wheel-show" : "quiz-board";
+const here = games[gameId] as { folder: string; title: string };
 
 export type Role = "player" | "spectator" | "owner" | "admin" | "overlay";
 export interface Ack {
@@ -238,10 +247,15 @@ function receive(text: string) {
 			if (probe && m.id === probe.id) probe = undefined;
 			return;
 		case "snapshot":
-			// A code typed on the site may belong to another game of this organizer.
-			if (typeof m.game === "string" && m.game !== "quiz-board") {
+			// A code typed on the site may belong to another game of this organizer: its pages take over the seat
+			// this tab has just got, so the person does not come in twice.
+			if (typeof m.game === "string" && m.game !== gameId && Object.hasOwn(games, m.game)) {
 				stopped = true;
-				const target = new URL("/lotomal/", location.origin);
+				saved.joined = true;
+				saved.invite = undefined;
+				sessionStorage.removeItem(inviteKey);
+				save();
+				const target = new URL(games[m.game]?.folder ?? "/", location.origin);
 				target.searchParams.set("room", room);
 				if (role !== "player") target.searchParams.set("role", role);
 				location.replace(target.href);
@@ -817,10 +831,10 @@ function gate() {
 	card.setAttribute("role", "dialog");
 	card.setAttribute("aria-modal", "true");
 	const mark = document.createElement("img");
-	mark.src = "/quiz/mark.svg";
+	mark.src = `${here.folder}mark.svg`;
 	mark.alt = "";
 	const title = document.createElement("h2");
-	title.textContent = "Своя игра";
+	title.textContent = here.title;
 	const text = document.createElement("p");
 	text.textContent =
 		"Играем по Twitch: войдите, и ведущий увидит ваш ник и аватар, а победы попадут в профиль Showbase.";

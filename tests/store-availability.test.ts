@@ -41,7 +41,8 @@ test("the public shelf retires the diagnostic and preserves the advertised wheel
 	if (!wheel) throw Error("Missing upcoming game");
 	const rows = storefrontGames([diagnosticModule, lotomal, {...wheel,title:"Wheel Show"}]);
 	expect(rows.map(row => [row.id,row.title,row.status])).toEqual([
-		["lotomal","Lotomal","available"], ["wheel-show","Поле чудес","soon"]
+		["lotomal","Lotomal","available"], ["wheel-show","Поле чудес","available"]
 	]);
-	expect(gamePage(wheel, loggedOut())).not.toContain('class="purchase"');
+	expect(gamePage(wheel, loggedOut())).toContain("Скачать Showbase Host");
+	expect(gamePage({ ...wheel, status: "soon" }, loggedOut())).not.toContain('class="purchase"');
 });

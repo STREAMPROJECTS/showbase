@@ -257,7 +257,7 @@ try {
 		const routes = [
 			["store", ""], ["store", "game:lotomal"], ["store", "game:quiz-board"], ["store", "game:wheel-show"],
 			// Lotomal goes last: the lobby below belongs to the chosen game, and Lotomal has every card of it.
-			["library", "showbase.test-game"], ["library", "quiz-board"], ["library", "lotomal"],
+			["library", "showbase.test-game"], ["library", "quiz-board"], ["library", "wheel-show"], ["library", "lotomal"],
 			["lobby", "mine"], ["lobby", "find"], ["community", "friends"], ["community", "squad"], ["community", "streams"],
 			["profile", ""], ["profile", "edit"], ["profile", "edit:avatar"], ["profile", "edit:background"], ["profile", "edit:frame"],
 			["profile", "public"], ["profile", "user:f1"], ["settings", ""], ["downloads", ""],

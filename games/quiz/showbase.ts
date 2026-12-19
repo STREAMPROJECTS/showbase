@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { findHelper, Helper, type HelperCommand, type HelperEvent } from "./helper.js";
 import type { PackSummary, StoredPack } from "./model.js";
 import { PackError, packLimits, storeContent, unpackPack } from "./siq.js";
+import { parts } from "../../packages/sdk/room-app.js";
 import { Storage, StorageError } from "./storage.js";
 import { cleanRules, cleanTimes, defaultRules, defaultTimes } from "./public/rules.js";
 import { Library, type Lobby, LobbyStore } from "./store.js";
@@ -77,45 +78,10 @@ export interface QuizApp {
 	media(id: string): { file: string; mime: string; bytes: number } | undefined;
 }
 
-// The relay accepts host frames up to 16 KiB; larger bodies travel in parts.
-const frameBytes = 15000;
 // One file request returns 64 KiB (about six frames); the page asks for at most 12 a second.
 const chunkBytes = 64 * 1024;
 const record = (x: unknown): x is Record<string, unknown> =>
 	typeof x === "object" && x !== null && !Array.isArray(x);
-
-export function parts(body: Record<string, unknown>): Record<string, unknown>[] {
-	const whole = JSON.stringify(body);
-	if (Buffer.byteLength(whole) <= frameBytes) return [body];
-	const id = randomBytes(12).toString("hex");
-	const pieces: string[] = [];
-	for (let at = 0; at < whole.length; ) {
-		let size = Math.min(6000, whole.length - at);
-		for (;;) {
-			// Never split a surrogate pair between two parts.
-			if (size > 1 && /[\uD800-\uDBFF]/.test(whole[at + size - 1] as string)) size--;
-			if (Buffer.byteLength(JSON.stringify(whole.slice(at, at + size))) <= frameBytes - 200) break;
-			size = Math.max(1, Math.floor(size / 2));
-		}
-		pieces.push(whole.slice(at, at + size));
-		at += size;
-	}
-	return pieces.map((s, i) => ({ v: 1, type: "app-part", id, i, n: pieces.length, s }));
-}
-
-/** A profile picture: the Twitch avatar, a preset emoji, or the site's own avatar address. */
-export function profilePicture(value: unknown, site: string): string | undefined {
-	if (typeof value !== "string" || !value || value.length > 300) return undefined;
-	if (/^https:\/\/static-cdn\.jtvnw\.net\/[\w./-]+$/.test(value)) return value;
-	if (value.length <= 8 && [...value].every((ch) => ch.charCodeAt(0) > 127)) return value;
-	if (
-		site &&
-		value.startsWith(`${site}/api/avatar/`) &&
-		/^\/api\/avatar\/[0-9a-f-]{36}\?v=\d{1,12}$/.test(value.slice(site.length))
-	)
-		return value;
-	return undefined;
-}
 
 const ticketPattern = /^[0-9a-f-]{36}$/;
 const mediaPattern = /^[0-9a-f]{64}$/;

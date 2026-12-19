@@ -160,6 +160,8 @@ copy("dist/games/test-game/ui.js", join(runtime, "dist/apps/web/views/test-game.
 // «Своя игра» page scripts stay with the Host, like the test game's view: the module folder holds only its rules.
 for (const name of readdirSync("dist/games/quiz/public").filter((file) => file.endsWith(".js")))
 	copy(join("dist/games/quiz/public", name), join(runtime, "dist/apps/web/quiz", name));
+for (const name of readdirSync("dist/games/wheel/public").filter((file) => file.endsWith(".js")))
+	copy(join("dist/games/wheel/public", name), join(runtime, "dist/apps/web/wheel", name));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
@@ -252,6 +254,11 @@ const quizFiles = [
 	"sigame/NOTICE.md",
 ].sort();
 modules.push({id:"quiz-board", directory:"quiz", art:"quiz.jpg", files:quizFiles});
+// «Поле чудес» (wheel-show): rules, words and the room; the board's letters and sectors are shared with its pages.
+modules.push({id:"wheel-show", directory:"wheel", art:"wheel.jpg", files:[
+	...readdirSync("games/wheel").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")),
+	"public/board.js",
+].sort()});
 for (const m of modules) {
 	const listing = [...catalog, diagnosticModule].find(
 		(row) => row.id === m.id && (row.status === "available" || m.id === "lotomal"),
@@ -287,9 +294,6 @@ writeFileSync(
 	join(runtime, "packages", "manifest.json"),
 	JSON.stringify(modules),
 );
-for (const name of ["lotomal.jpg", "wheel.jpg"]) {
-	copy(join("apps/desktop/assets", name), join(payload, "art", name));
-}
 const zip = join(stage, "payload.zip");
 const compress =
 	"Add-Type -AssemblyName System.IO.Compression.FileSystem\n[IO.Compression.ZipFile]::CreateFromDirectory($env:SHOWBASE_BUILD_INPUT,$env:SHOWBASE_BUILD_OUTPUT)";

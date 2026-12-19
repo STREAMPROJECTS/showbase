@@ -7,7 +7,7 @@
 | Задание | Что проверяет | Запуск вручную |
 | --- | --- | --- |
 | `networks` | Комнаты между раздельными сетями с разными роутерами, обрывы, смена сети | Linux, root: `sudo env "PATH=$PATH" node --test tests/field-net.mjs` |
-| `firefox`, `msedge`, `webkit`, `safari`, `ios`, `android` | Один вечер в трёх играх | `SHOWBASE_ENGINE=msedge node --test tests/engines.mjs` |
+| `firefox`, `msedge`, `webkit`, `safari`, `ios`, `android` | Один вечер в четырёх играх: «Счётчик», Lotomal, «Поле чудес», «Своя игра» | `SHOWBASE_ENGINE=msedge node --test tests/engines.mjs` |
 | `OBS Studio 33.0.3`, `OBS Studio 32.2.1` | Сцена Lotomal в источнике «Браузер» официальной portable-сборки: числа 17 и 42, прозрачный фон, 1920×1080, без кнопок | `node tests/lotomal-obs.mjs`, см. «Локальный OBS Studio на Windows» |
 | `One lobby for a whole evening` | 12 минут на push, час ночью: раунды с падениями Host, пропажей сайта, обновлением страниц | `node tests/long-lobby.mjs <минуты>` |
 

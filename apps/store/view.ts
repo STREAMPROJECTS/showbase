@@ -40,9 +40,9 @@ export function navigationLinks(path: string) {
   return `<a href="#${id}" ${current ? 'aria-current="page"' : ""}><i class="nav-fill" aria-hidden="true"></i>${icon(symbol ?? "", current)}<span>${label}</span></a>`;
  }).join("");
 }
-// Lotomal and «Своя игра» ship inside Showbase Host: older catalogs list Lotomal as "development",
+// These games ship inside Showbase Host: older catalogs list Lotomal as "development",
 // newer as "available". Public availability stays server-owned.
-const bundledGames = new Set(["lotomal", "quiz-board"]);
+const bundledGames = new Set(["lotomal", "quiz-board", "wheel-show"]);
 const bundled = (g: Game) => bundledGames.has(g.id) && g.status !== "soon";
 const localLotomal = (g: Game) => g.id === "lotomal" && bundled(g) && g.status === "development";
 const hostDownload = (className: string) =>
@@ -155,8 +155,13 @@ const guides: Record<string, {intro: string; steps: string[]}> = {
 		steps: ["Откройте приглашение ведущего и получите свою карточку.", "Ведущий достаёт бочонок из мешка и называет число. Если оно есть на карточке, отметьте его.", "Отметьте все 15 чисел на одной карточке, чтобы выиграть раунд."],
 	},
 	"wheel-show": {
-		intro: "Словесное шоу для трёх игроков. За буквами на табло спрятано слово, а подсказку даёт ведущий.",
-		steps: ["В свой ход игрок крутит барабан и называет букву.", "Угаданные буквы открываются на табло. По ним можно разгадать слово целиком."],
+		intro: "Три игрока, барабан и слово на табло. Задание читает ведущий, а буквы открываете вы.",
+		steps: [
+			"Откройте приглашение ведущего и войдите через Twitch. Нажмите «Хочу за барабан»: ведущий сажает троих, остальные смотрят.",
+			"В свой ход крутите барабан и называйте букву. За каждую открытую букву идут очки, банкрот их сжигает, ноль передаёт ход.",
+			"Слово можно назвать целиком в любой свой ход. Угадали — победа в туре, ошиблись — выбываете до следующего раунда.",
+			"Победители трёх туров встречаются в финале, а победитель финала играет в суперигру: буквы сразу и минута на слово.",
+		],
 	},
 };
 export function gamePage(g: Game, session: Session, back = "#catalog") {
