@@ -17,7 +17,7 @@
 		host: { version: "0.5.0", build: "fixture · design review", preview: false, lab: false, site: "https://showbase-swart.vercel.app" },
 		runtime: {
 			installed: scene !== "fresh", running, online: running, localReady: running, publicPilot: running, platformReady: true,
-			guestOpen: true, listed: false, hasRoomPassword: false, mode: "direct-only", modeChosen: true, code: running ? "7F3A91C2" : null,
+			guestOpen: true, listed: false, hasRoomPassword: false, mode: "prefer-direct", modeChosen: true, code: running ? "7F3A91C2" : null,
 			data: "C:\\Users\\Organizer\\AppData\\Local\\Showbase\\Alpha\\ShowbaseData", catalog,
 			games: [{ id: "lotomal", title: "Lotomal" }, { id: "quiz-board", title: "Своя игра" }, { id: "showbase.test-game", title: "Счётчик" }],
 			gameId: "lotomal", gameTitle: "Lotomal", summary: "Настольное лото с живым ведущим.", category: "Лото", version: "0.3.0",

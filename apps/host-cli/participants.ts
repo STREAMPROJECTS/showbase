@@ -66,6 +66,11 @@ export class Participants<S, P> {
 			this.broadcast();
 		return true;
 	}
+	/** The guest's line changed, e.g. from the server to a direct channel: the same seat, and nothing is sent again. */
+	move(peer: string, client: Client) {
+		const entry = this.peers.get(peer);
+		if (entry) entry.client = client;
+	}
 	detach(peer: string) {
 		this.app?.disconnect(peer);
 		const entry = this.peers.get(peer);
@@ -132,7 +137,7 @@ export class Participants<S, P> {
 			this.app?.connect(
 				peer,
 				actor as Actor<unknown>,
-				(body) => client.deliver(body),
+				(body) => this.peers.get(peer)?.client.deliver(body),
 				!peer.startsWith("local/"),
 			);
 			if (

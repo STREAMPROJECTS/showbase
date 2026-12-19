@@ -6,6 +6,7 @@ import {
 	signal,
 	visibility,
 	delivery,
+	batch,
 	parse,
 	reject,
 	errorCode,
@@ -20,6 +21,11 @@ const digest = async (key) =>
 		new Uint8Array(await crypto.subtle.digest("SHA-256", textSize.encode(key))),
 		(b) => b.toString(16).padStart(2, "0"),
 	).join("");
+// A Host may put the frames of many guests into one message: the platform counts messages, not bytes.
+const batchBytes = 131072;
+// Slow mobile networks on the other side of the world need time for two round trips.
+const authTime = 15000,
+	grantTime = 10000;
 const roomPattern = /^[A-F0-9]{8}$/;
 async function gateway(
 	env,
@@ -106,7 +112,9 @@ export default {
 				status: 429,
 				headers: { "Retry-After": "60" },
 			});
-		if (!(await gateway(env, code))) return new Response(null, { status: 404 });
+		// For guests the room itself knows whether its Host is here, without a question to the database.
+		if (url.pathname === "/host" && !(await gateway(env, code)))
+			return new Response(null, { status: 404 });
 		return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
 	},
 };
@@ -175,6 +183,14 @@ export class PilotRoom {
 			return new Response(null, { status: 204 });
 		}
 		const isHost = url.pathname === "/host";
+		if (!isHost) {
+			const live = this.currentHost()?.deserializeAttachment();
+			if (
+				!(live && Date.now() <= live.validUntil) &&
+				!(await gateway(this.env, url.searchParams.get("room")))
+			)
+				return new Response(null, { status: 404 });
+		}
 		if (
 			!canAdmitSocket(
 				isHost,
@@ -202,9 +218,23 @@ export class PilotRoom {
 			if (!socket.deserializeAttachment()?.ready)
 				socket.close(1008, "AUTH_TIMEOUT");
 			this.pending.delete(peer);
-		}, 5000);
+		}, authTime);
 		this.pending.set(peer, { timer });
 		return new Response(null, { status: 101, webSocket: pair[0] });
+	}
+	/** One frame of the Host to one guest. A guest who has just left must not hold up the rest. */
+	hand(hostState, msg) {
+		const peer = this.ctx
+			.getWebSockets(msg.peer)
+			.find((p) => p.deserializeAttachment()?.generation === hostState.peer);
+		if (peer?.readyState !== 1) return;
+		try {
+			if (msg.type === "deliver") send(peer, msg.body);
+			else {
+				send(peer, { v: 1, type: "reject", code: msg.code });
+				peer.close(4003, msg.code);
+			}
+		} catch {}
 	}
 	authenticated(socket, s) {
 		const p = this.pending.get(s.peer);
@@ -216,10 +246,11 @@ export class PilotRoom {
 	async webSocketMessage(socket, raw) {
 		const s = socket.deserializeAttachment();
 		try {
+			const largest = s.batch ? batchBytes : 16384;
 			if (
 				typeof raw !== "string" ||
-				raw.length > 16384 ||
-				textSize.encode(raw).length > 16384
+				raw.length > largest ||
+				textSize.encode(raw).length > largest
 			)
 				reject("INVALID_PAYLOAD");
 			if (Date.now() - s.since >= 1000) {
@@ -260,11 +291,18 @@ export class PilotRoom {
 					}
 					s.connectedAt = Date.now();
 					s.mode = reg.transport || "protected";
+					// Hosts before 0.7 check this answer strictly and play only directly.
+					s.batch = s.mode === "prefer-direct";
 					s.game = reg.listing?.gameId;
 					s.validUntil = Date.now() + 20000;
 					this.authenticated(socket, s);
 					await this.refresh(socket, s.game ? "publish" : "check");
-					send(socket, { v: 1, type: "registered", room: s.room });
+					send(socket, {
+						v: 1,
+						type: "registered",
+						room: s.room,
+						...(s.batch ? { batch: batchBytes } : {}),
+					});
 					return;
 				}
 				if (Date.now() > s.validUntil) reject("UNAUTHENTICATED");
@@ -274,16 +312,11 @@ export class PilotRoom {
 					await this.refresh(socket, s.game ? "publish" : "close");
 					return;
 				}
-				const msg = parse(delivery, value);
-				const peer = this.ctx
-					.getWebSockets(msg.peer)
-					.find((p) => p.deserializeAttachment()?.generation === s.peer);
-				if (peer?.readyState !== 1) return;
-				if (msg.type === "deliver") send(peer, msg.body);
-				else {
-					send(peer, { v: 1, type: "reject", code: msg.code });
-					peer.close(4003, msg.code);
-				}
+				const items =
+					value.type === "batch" && s.batch
+						? parse(batch, value).items
+						: [parse(delivery, value)];
+				for (const msg of items) this.hand(s, msg);
 				return;
 			}
 			const host = this.currentHost(),
@@ -301,7 +334,7 @@ export class PilotRoom {
 						crypto.getRandomValues(new Uint8Array(32)),
 						(b) => b.toString(16).padStart(2, "0"),
 					).join("");
-					p.until = Date.now() + 3000;
+					p.until = Date.now() + grantTime;
 					send(socket, { v: 1, type: "grant", token: p.token });
 					return;
 				}

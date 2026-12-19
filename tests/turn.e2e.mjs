@@ -142,6 +142,7 @@ test("browser and Host play and resume through their own TURN when direct ICE is
 	await confirmRoute();
 	const personal = await p.locator("#personal").innerText(),
 		before = await relay.stats();
+	wsFrames.length = 0;
 	await p.getByRole("button", { name: "Добавить очко" }).click();
 	await p.waitForFunction(
 		() => document.querySelector("#score")?.textContent === "1",
@@ -149,15 +150,16 @@ test("browser and Host play and resume through their own TURN when direct ICE is
 	const after = await relay.stats();
 	assert.equal(after.inFrames, before.inFrames);
 	assert.equal(after.outFrames, before.outFrames);
+	// The player enters through the server; once the TURN route is open, the game leaves it.
+	assert.equal(
+		wsFrames.some((f) => ["snapshot", "delta", "ack", "command"].includes(f)),
+		false,
+	);
 	await p.reload();
 	await confirmRoute();
 	assert.equal(await p.locator("#personal").innerText(), personal);
 	await p.getByRole("button", { name: "Добавить очко" }).click();
 	await owner.waitForFunction(
 		() => document.querySelector("#score")?.textContent === "2",
-	);
-	assert.equal(
-		wsFrames.some((f) => ["snapshot", "delta", "ack", "command"].includes(f)),
-		false,
 	);
 });

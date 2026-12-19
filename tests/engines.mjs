@@ -15,7 +15,7 @@ const rooms = {};
 let use;
 
 async function room(id) {
-	const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "direct-only", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+	const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
 	const device = await lab.setup("engine");
 	await lab.relay();
 	const host = await lab.host(device);
@@ -53,8 +53,11 @@ async function pages(t, id) {
 	});
 	return { host, owner, player };
 }
-/** Every frame of the round goes between the browser and the organizer's computer. */
-const direct = async (host, least = 1) => assert.ok((await host.stats()).rtc.ready >= least, "The game goes over direct channels");
+/** Pages enter through the server; moments later the round goes between the browser and the organizer's computer. */
+async function direct(host, least = 1) {
+	for (const until = Date.now() + 15000; (await host.stats()).rtc.ready < least; await new Promise((done) => setTimeout(done, 200)))
+		assert.ok(Date.now() < until, "The game goes over direct channels");
+}
 
 const pack = zip([
 	{

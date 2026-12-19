@@ -83,7 +83,13 @@ export const browserAction = z.discriminatedUnion("type", [
 	page,
 ]);
 export const inbound = z.discriminatedUnion("type", [
-	z.strictObject({ v, type: z.literal("registered"), room: roomCode }),
+	z.strictObject({
+		v,
+		type: z.literal("registered"),
+		room: roomCode,
+		// The largest message with several deliveries inside, in bytes. Only Hosts that can use it are told.
+		batch: z.number().int().min(16384).max(1048576).optional(),
+	}),
 	z.strictObject({ v, type: z.literal("signal"), peer: peerId, signal }),
 	z.strictObject({ v, type: z.literal("attach"), peer: peerId, join }),
 	z.strictObject({
@@ -121,6 +127,11 @@ export const delivery = z.discriminatedUnion("type", [
 		]),
 	}),
 ]);
+export const batch = z.strictObject({
+	v,
+	type: z.literal("batch"),
+	items: z.array(delivery).min(1).max(1024),
+});
 export class Fault extends Error {}
 export function reject(code: string): never {
 	throw new Fault(code);

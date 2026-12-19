@@ -6,6 +6,7 @@ import {
 	browserAction,
 	signal,
 	delivery,
+	batch,
 	hello,
 	visibility,
 	grant,
@@ -54,9 +55,11 @@ server.on("connection", (sock) => {
 		connections.delete(sock);
 	});
 });
+// A Host may put the frames of many guests into one message (deploy/cloudflare/worker.mjs does the same).
+const batchBytes = 131072;
 const wss = new WebSocketServer({
 	noServer: true,
-	maxPayload: 16384,
+	maxPayload: batchBytes,
 	perMessageDeflate: false,
 });
 let upgrades = 0;
@@ -166,6 +169,40 @@ const revocations = setInterval(() => {
 		}
 }, 250);
 
+/** One frame of the Host to one guest. */
+function hand(route: Route, frame: ReturnType<typeof delivery.parse>) {
+	const target = route.peers.get(frame.peer);
+	if (!target) return;
+	if (frame.type === "drop") {
+		send(target, { v: 1, type: "reject", code: frame.code });
+		target.close(4003, frame.code);
+		return;
+	}
+	if (frame.body.type !== "rtc-offer" || !rendezvous) {
+		send(target, frame.body);
+		return;
+	}
+	const live = () =>
+		rooms.get(route.room) === route &&
+		route.socket.readyState === WebSocket.OPEN &&
+		target.readyState === WebSocket.OPEN &&
+		route.peers.get(frame.peer) === target &&
+		devices.active(route.device);
+	void rendezvous
+		.issue(live, (answer) =>
+			send(route.socket, {
+				v: 1,
+				type: "signal",
+				peer: frame.peer,
+				signal: { v: 1, type: "signal", answer },
+			}),
+		)
+		.then((ticket) => {
+			if (live())
+				send(target, ticket ? { ...frame.body, rendezvous: ticket } : frame.body);
+		});
+}
+
 const alive = new WeakSet<WebSocket>();
 const lease = setInterval(() => {
 	for (const ws of wss.clients) {
@@ -187,15 +224,20 @@ function connect(ws: WebSocket, isHost: boolean) {
 		| undefined;
 	let frames = 0;
 	let since = Date.now();
-	const timeout = setTimeout(() => ws.close(1008, "AUTH_TIMEOUT"), 5000);
+	const timeout = setTimeout(() => ws.close(1008, "AUTH_TIMEOUT"), 15000);
 	ws.on("error", () => ws.terminate());
 	ws.on("message", (raw, binary) => {
 		if (ws.readyState !== WebSocket.OPEN) return;
+		const size = Array.isArray(raw)
+			? raw.reduce((sum, chunk) => sum + chunk.byteLength, 0)
+			: raw.byteLength;
+		if (size > 16384 && !(isHost && host?.transport === "prefer-direct")) {
+			ws.close(1009);
+			return;
+		}
 		let id: string | undefined;
 		try {
-			traffic.inBytes += Array.isArray(raw)
-				? raw.reduce((sum, chunk) => sum + chunk.byteLength, 0)
-				: raw.byteLength;
+			traffic.inBytes += size;
 			traffic.inFrames++;
 			if (binary) reject("INVALID_PAYLOAD");
 			if (Date.now() - since >= 1000) {
@@ -225,7 +267,12 @@ function connect(ws: WebSocket, isHost: boolean) {
 					setListing(host, req.listing?.gameId);
 					ready = true;
 					clearTimeout(timeout);
-					send(ws, { v: 1, type: "registered", room: req.room });
+					send(ws, {
+						v: 1,
+						type: "registered",
+						room: req.room,
+						...(req.transport === "prefer-direct" ? { batch: batchBytes } : {}),
+					});
 					return;
 				}
 				if (
@@ -238,43 +285,13 @@ function connect(ws: WebSocket, isHost: boolean) {
 					setListing(host, parse(visibility, value).listing?.gameId);
 					return;
 				}
-				const frame = parse(delivery, value);
 				if (!host || rooms.get(host.room) !== host) reject("HOST_OFFLINE");
-				const target = host.peers.get(frame.peer);
-				if (!target) return;
-				if (
-					frame.type === "deliver" &&
-					frame.body.type === "rtc-offer" &&
-					rendezvous
-				) {
-					const route = host;
-					const live = () =>
-						rooms.get(route.room) === route &&
-						route.socket.readyState === WebSocket.OPEN &&
-						target.readyState === WebSocket.OPEN &&
-						route.peers.get(frame.peer) === target &&
-						devices.active(route.device);
-					void rendezvous
-						.issue(live, (answer) =>
-							send(route.socket, {
-								v: 1,
-								type: "signal",
-								peer: frame.peer,
-								signal: { v: 1, type: "signal", answer },
-							}),
-						)
-						.then((ticket) => {
-							if (live())
-								send(
-									target,
-									ticket ? { ...frame.body, rendezvous: ticket } : frame.body,
-								);
-						});
-				} else if (frame.type === "deliver") send(target, frame.body);
-				else {
-					send(target, { v: 1, type: "reject", code: frame.code });
-					target.close(4003, frame.code);
-				}
+				const route = host;
+				const frames =
+					(value as { type?: unknown } | null)?.type === "batch"
+						? parse(batch, value).items
+						: [parse(delivery, value)];
+				for (const frame of frames) hand(route, frame);
 				return;
 			}
 			if (!ready && !pending) {
@@ -287,7 +304,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 				pending = {
 					req,
 					token: randomBytes(32).toString("hex"),
-					expires: Date.now() + 3000,
+					expires: Date.now() + 10000,
 					hostSocket: host.socket,
 				};
 				send(ws, { v: 1, type: "grant", token: pending.token });

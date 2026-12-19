@@ -22,11 +22,11 @@ export function readiness(facts) {
 	else if (facts.link === "missing") add("site", "warn", "Вход из интернета", "Сайт ещё не видит лобби. Проверьте ещё раз через минуту.");
 	else if (facts.site === "ok" && facts.link === "ok") add("site", "ok", "Вход из интернета", "Ссылка игрока открывается и ведёт в ваше лобби.");
 	if (facts.publicRoom && facts.network)
-		add("network", { open: "ok", strict: "warn", blocked: "fail" }[facts.network] ?? "info", "Ваш интернет", {
-			open: "Подходит для прямых подключений. Из некоторых мобильных сетей игрок может не войти: причина появится в списке участников.",
-			strict: "Строгая сеть: часть игроков не войдёт. Выключите VPN и подключитесь к домашнему интернету вместо раздачи с телефона.",
-			blocked: "Прямые подключения не проходят, игроки не войдут. Выключите VPN или смените сеть.",
-		}[facts.network] ?? "Не удалось определить, какая у вас сеть. Попросите одного игрока зайти заранее.");
+		add("network", facts.network === "open" ? "ok" : "info", "Ваш интернет", {
+			open: "Подходит для прямых подключений. Кого не пустит своя сеть, тот играет через сервер Showbase.",
+			strict: "Строгая сеть. Игроки войдут, часть из них будет играть через сервер Showbase: ответ чуть медленнее.",
+			blocked: "Прямые подключения не проходят. Игроки войдут через сервер Showbase: ответ чуть медленнее.",
+		}[facts.network] ?? "Не удалось определить, какая у вас сеть. Игроки войдут: напрямую или через сервер Showbase.");
 	const players = facts.participants.filter((guest) => guest.role === "player");
 	const weak = players.filter(weakLine).length;
 	const failed = facts.waiting.filter((guest) => guest.state === "failed").length;

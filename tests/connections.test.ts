@@ -117,8 +117,9 @@ test("readiness names what stops players or spoils the game", () => {
 	expect(states({ online: false }).site).toBe("fail");
 	expect(states({ site: "down" }).site).toBe("fail");
 	expect(states({ link: "missing" }).site).toBe("warn");
-	expect(states({ network: "strict" }).network).toBe("warn");
-	expect(states({ network: "blocked" }).network).toBe("fail");
+	// Such networks no longer keep anybody out: the server carries the game.
+	expect(states({ network: "strict" }).network).toBe("info");
+	expect(states({ network: "blocked" }).network).toBe("info");
 	expect(states({ ready: { ok: false, text: "Пак не выбран." } }).game).toBe("fail");
 	expect(states({ screens: { owner: 0, overlay: 0 } })).toMatchObject({ screen: "warn", scene: "info" });
 	expect(states({ waiting: [{ state: "failed" }] }).players).toBe("warn");

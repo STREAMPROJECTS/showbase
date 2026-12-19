@@ -100,8 +100,8 @@ try {
 	await command("install");
 	assert.equal(state.installed, true);
 	assert.equal(state.version, game.version);
-	// One connection mode: players reach this computer directly, with nothing to choose or agree to.
-	assert.equal(state.mode, "direct-only");
+	// One connection mode, with nothing to choose or agree to.
+	assert.equal(state.mode, "prefer-direct");
 	assert.equal(state.modeChosen, true);
 	await assert.rejects(() => command("mode", "protected"), /напрямую/);
 	await command("start", "local");

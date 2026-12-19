@@ -1,5 +1,7 @@
-// The pilot limit includes accepted and pending sockets. Reserve seats for Host reconnection.
+// Accepted and pending sockets of one room. Everybody enters through the server and most leave it for a direct
+// channel within seconds; the rest play here. Seats are reserved for the Host and its reconnection.
+export const guestSeats = 1000;
+const hostSeats = 3;
 export function canAdmitSocket(isHost: boolean, total: number, hostSockets: number) {
-	if (total >= 48) return false;
-	return isHost ? hostSockets < 3 : total - hostSockets < 45;
+	return isHost ? hostSockets < hostSeats : total - hostSockets < guestSeats;
 }

@@ -118,7 +118,8 @@ const accountReady = (async () => {
 // ---- sending: the Host and the relay close a browser that sends more than 20 frames in a second ----
 let ws: WebSocket | undefined;
 let rtc: DirectChannel | undefined;
-let fallback = false;
+// A direct channel that keeps breaking is worse than the server: after two short lives this tab stays on the server.
+let shaky = 0;
 let online = false;
 let stopped = false;
 let attempt = 0;
@@ -274,11 +275,7 @@ function receive(text: string) {
 			return;
 		}
 		case "reject":
-			if (m.id || m.code === "RTC_RECONNECT") return;
-			if (m.code === "RTC_FALLBACK") {
-				fallback = true;
-				return;
-			}
+			if (m.id || m.code === "RTC_RECONNECT" || m.code === "RTC_FALLBACK") return;
 			return fail(String(m.code));
 	}
 }
@@ -337,7 +334,10 @@ function fail(code: string) {
 class DirectChannel {
 	ended = false;
 	released = false;
-	path: "relay" | "connecting" | "direct" | "turn" = "relay";
+	/** The Host was told that this page listens to the direct channel from now on. */
+	asked = false;
+	since = 0;
+	path: "relay" | "connecting" | "moving" | "direct" | "turn" = "relay";
 	pc: RTCPeerConnection | undefined;
 	dc: RTCDataChannel | undefined;
 	constructor(
@@ -469,9 +469,15 @@ class DirectChannel {
 	fail() {
 		if (this.ended) return;
 		this.close();
-		if (this.released) this.lost();
-		else if (this.socket.readyState === WebSocket.OPEN)
-			this.socket.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+		if (this.path === "connecting") {
+			// A Host before 0.7 gives the game only over the direct channel and waits for this word.
+			if (this.socket.readyState === WebSocket.OPEN)
+				this.socket.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+		} else if (this.path === "relay" || (this.path === "moving" && !this.asked)) {
+			// The game goes on through the server.
+			this.path = "relay";
+			flush();
+		} else this.lost();
 	}
 	close() {
 		this.ended = true;
@@ -498,7 +504,11 @@ function connect() {
 	ws = socket;
 	let finished = false;
 	let releaseOffered = false;
-	let fallbackAllowed = false;
+	const move: { to: "direct" | "turn"; after: string; held: string[] } = { to: "direct", after: "", held: [] };
+	// The public server answers this word by itself: a page that only watches costs it nothing.
+	const routed = target.hostname.endsWith(".workers.dev");
+	let heard = performance.now();
+	let beats = 0;
 	const channel =
 		isLocal || typeof RTCPeerConnection !== "function"
 			? undefined
@@ -506,8 +516,9 @@ function connect() {
 					socket,
 					(text) => frame(text, true),
 					() => {
-						if (!stopped && fallbackAllowed) fallback = true;
+						shaky = performance.now() - (channel?.since ?? 0) < 60000 ? shaky + 1 : 0;
 						end();
+						socket.close();
 					},
 				);
 	rtc = channel;
@@ -518,6 +529,11 @@ function connect() {
 	const pinger = setInterval(() => {
 		if (!online) return;
 		if (probe && performance.now() - probe.at > 12000) return disconnect();
+		if (routed && (!channel || channel.path === "relay") && socket.readyState === WebSocket.OPEN) {
+			if (performance.now() - heard > 17000) return disconnect();
+			socket.send("showbase:keepalive");
+			if (beats++ % 6) return;
+		}
 		if (probe) return;
 		probe = { id: crypto.randomUUID(), at: performance.now() };
 		post(JSON.stringify({ v: 1, type: "ping", id: probe.id }));
@@ -536,12 +552,15 @@ function connect() {
 				resume: saved.joined,
 				delta: true,
 				...(channel ? { rtc: true } : {}),
-				...(channel && fallback ? { fallback: true } : {}),
+				...(channel && shaky >= 2 ? { fallback: true } : {}),
 				...(saved.invite ? { invite: saved.invite } : {}),
 			}),
 		);
 	};
-	socket.onmessage = (event) => frame(String(event.data), false);
+	socket.onmessage = (event) => {
+		heard = performance.now();
+		if (event.data !== "showbase:alive") frame(String(event.data), false);
+	};
 	socket.onclose = () => {
 		if (!channel?.released) end();
 	};
@@ -560,7 +579,8 @@ function connect() {
 			wire.type === "rtc-offer" &&
 			typeof wire.sdp === "string"
 		) {
-			channel.path = "connecting";
+			// Whoever already plays through the server goes on playing while the direct channel is looked for.
+			if (!online) channel.path = "connecting";
 			void channel.answer(wire.sdp, wire.stun, wire.rendezvous, wire.turn);
 			return;
 		}
@@ -570,30 +590,57 @@ function connect() {
 			wire.type === "path" &&
 			(wire.path === "direct" || wire.path === "turn")
 		) {
+			channel.since = performance.now();
+			if (online) {
+				// Our own frames wait. Once the Host answers this ping, it has read everything sent through the server.
+				channel.path = "moving";
+				move.to = wire.path;
+				move.after = crypto.randomUUID();
+				socket.send(JSON.stringify({ v: 1, type: "ping", id: move.after }));
+				return;
+			}
 			channel.path = wire.path;
 			releaseOffered = wire.path === "direct" && wire.releaseSignaling === true;
-			fallbackAllowed = wire.fallbackAllowed === true;
 			flush();
 			return;
+		}
+		if (channel?.path === "moving") {
+			if (!direct && wire.type === "pong" && wire.id === move.after) {
+				channel.asked = channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
+				return;
+			}
+			if (!direct && wire.type === "moved") {
+				// Nothing more comes through the server: read what the direct channel has brought meanwhile.
+				channel.path = move.to;
+				if (move.to === "direct") {
+					channel.released = true;
+					socket.close(1000);
+				}
+				for (const held of move.held.splice(0)) frame(held, true);
+				flush();
+				return;
+			}
+			if (direct) {
+				move.held.push(text);
+				return;
+			}
 		}
 		if (
 			channel &&
 			direct &&
-			releaseOffered &&
-			online &&
 			wire.type === "signaling-released"
 		) {
-			channel.released = true;
-			socket.close(1000);
+			// After a move this answer may come later than the last word of the server; only an older Host waits for it.
+			if (releaseOffered && online) {
+				channel.released = true;
+				socket.close(1000);
+			}
 			return;
 		}
 		const first = !online;
 		receive(text);
-		if (first && online) {
-			fallback = false;
-			if (direct && releaseOffered)
-				channel?.send(JSON.stringify({ v: 1, type: "release-signaling" }));
-		}
+		if (first && online && direct && releaseOffered)
+			channel?.send(JSON.stringify({ v: 1, type: "release-signaling" }));
 	}
 	function end() {
 		if (finished) return;

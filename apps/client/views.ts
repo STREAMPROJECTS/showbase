@@ -229,8 +229,8 @@ function startButton(m: Model) {
 		<button class="pill" type="button" data-act="start" data-where="local"${dis(!ready)}>Только на этом компьютере</button>`;
 }
 
-// The game always runs here; players connect straight to this computer.
-const onlineNote = "Игроки подключаются напрямую к этому компьютеру. Сайт Showbase только помогает им найти лобби.";
+// The game always runs here; only the way to this computer differs from player to player.
+const onlineNote = "Игра идёт на этом компьютере. Игроки входят сразу и из любой сети: напрямую, а где сеть не пускает — через сервер Showbase.";
 
 function labPanel(m: Model) {
 	if (!m.host.lab || m.runtime.gameId !== "lotomal") return "";
@@ -380,7 +380,7 @@ function myLobby(m: Model) {
 			<p>${internetReady(m) ? "Комната запускается на этом компьютере. Игроки входят по ссылке из браузера, с любого интернета, без установки." : "Войдите через Twitch, чтобы игроки могли зайти по ссылке из любого интернета. Без входа комната работает только на этом компьютере."}</p>${actions}</div>
 		</section>
 		<section class="page-card"><header class="card-head"><h2>Параметры новых комнат</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Изменить</button></header>
-			<dl class="facts inline"><div><dt>Подключение</dt><dd>${r.closedFieldPilot ? "Через сервер Showbase" : "Напрямую к этому компьютеру"}</dd></div>
+			<dl class="facts inline"><div><dt>Подключение</dt><dd>${r.closedFieldPilot ? "Через сервер Showbase" : "Само: напрямую или через сервер"}</dd></div>
 			<div><dt>Вход по коду</dt><dd>${r.guestOpen ? "Открыт" : "Только по приглашениям"}</dd></div>
 			<div><dt>Статистика игроков</dt><dd>${internetReady(m) ? "В профилях Showbase" : "Нужен вход"}</dd></div></dl>
 		</section>`;
@@ -554,7 +554,7 @@ function settings(m: Model) {
 	const ready = idle(m) && !r.running;
 	const connection = r.closedFieldPilot
 		? `<p class="quiet">Закрытый пилот: игроки подключаются через сервер Showbase.</p>`
-		: `<p class="quiet">Игроки подключаются напрямую к этому компьютеру, сайт Showbase только знакомит их с лобби.</p>`;
+		: `<p class="quiet">${onlineNote}</p>`;
 	return `<div class="page-head"><div><span class="eyebrow">Showbase Host ${esc(m.host.version)}</span><h1>Настройки</h1></div></div>
 	${r.running ? `<p class="notice">${icon("warning")}Пока лобби запущено, параметры комнат менять нельзя.</p>` : ""}
 	<div class="settings-grid">

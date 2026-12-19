@@ -12,9 +12,11 @@ import {
 	parse,
 	proof,
 	reject,
+	type Join,
 } from "../../packages/protocol/index.js";
 import { data, relayOrigin, origin } from "../config.js";
-import { Participants } from "./participants.js";
+import { Participants, type Client } from "./participants.js";
+import { Uplink } from "./uplink.js";
 import { Connections, type Guest, type Reason } from "./connections.js";
 import { policy, peerLimit } from "./rtc-config.js";
 import { localScreen } from "./local.js";
@@ -162,6 +164,99 @@ function closeRemote(everybody: boolean) {
 		leave(key);
 	}
 }
+/** Nobody plays before a direct channel opens, and the server never carries the game. */
+function onlyDirect(key: string, peer: string, req: Join, client: Client) {
+	if (channels.size >= peerLimit) {
+		connections.failed({ id: key, name: req.name, role: req.role }, "full");
+		client.drop("ROOM_FULL");
+		return;
+	}
+	let guest: Guest;
+	try {
+		guest = participants.admit(req);
+	} catch (e) {
+		client.drop(errorCode(e));
+		return;
+	}
+	guests.set(key, guest);
+	connections.trying(guest);
+	let direct: Client | undefined;
+	const failed = (code: string | undefined, reason: Reason) => {
+		channels.delete(key);
+		remote.delete(key);
+		leave(key);
+		if (!direct) connections.failed(guest, reason);
+		if (releasedSignals.delete(key)) return;
+		client.drop(code ?? (direct ? "RTC_RECONNECT" : "DIRECT_UNAVAILABLE"));
+	};
+	if (!rtc) {
+		failed(undefined, "host");
+		return;
+	}
+	try {
+		const connection = rtc.offer(peer, client, {
+			opened(channel, path) {
+				direct = channel;
+				participants.attach(key, req, channel);
+				if (participants.connected(guest.id)) connections.online(guest, path, () => connection.rtt());
+			},
+			dispatch(action) {
+				if (direct) participants.dispatch(key, action, direct);
+			},
+			failed,
+		});
+		channels.set(key, connection);
+	} catch {
+		failed(undefined, "host");
+	}
+}
+/**
+ * The guest already plays through the server. A direct channel is looked for at the same time and takes the game
+ * over once it is open; where the networks do not allow one, nothing changes for the guest.
+ */
+function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
+	if (!rtc || channels.size >= peerLimit) return;
+	let direct: Client | undefined;
+	let way: "direct" | "turn" | "relay" = "relay";
+	let moved = false;
+	const move = () => {
+		if (moved || !direct) return;
+		moved = true;
+		// The last frame through the server: the page reads the direct channel from here on, so nothing is lost,
+		// doubled or out of order.
+		client.deliver({ v: 1, type: "moved" });
+		participants.move(key, direct);
+		connections.online(guest, way, () => channels.get(key)?.rtt());
+	};
+	try {
+		channels.set(
+			key,
+			rtc.offer(peer, client, {
+				opened(channel, path) {
+					direct = channel;
+					way = path;
+				},
+				released: move,
+				dispatch(action) {
+					move();
+					if (direct) participants.dispatch(key, action, direct);
+				},
+				failed(code) {
+					channels.delete(key);
+					if (!moved) {
+						client.deliver({ v: 1, type: "reject", code: "RTC_FALLBACK" });
+						return;
+					}
+					remote.delete(key);
+					leave(key);
+					if (!releasedSignals.delete(key)) client.drop(code ?? "RTC_RECONNECT");
+				},
+			}),
+		);
+	} catch {
+		// No adapter for this computer: the server's path stays.
+	}
+}
 function connect() {
 	const routed = new URL(relayOrigin).hostname.endsWith(".workers.dev");
 	const ws = new WebSocket(
@@ -188,6 +283,13 @@ function connect() {
 		}
 		ws.send(JSON.stringify(frame));
 	}
+	const uplink = new Uplink({
+		write(frame) {
+			if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+		},
+		buffered: () => ws.bufferedAmount,
+		overflow: (peer) => uplink.push(peer, { v: 1, type: "drop", peer, code: "RTC_RECONNECT" }),
+	});
 	let advertised = listed;
 	ws.on("open", () => {
 		advertised = listed;
@@ -230,6 +332,7 @@ function connect() {
 			if (msg.type === "registered") {
 				if (msg.room !== room.code) reject("ROOM_NOT_FOUND");
 				registered = true;
+				uplink.batch = msg.batch ?? 0;
 				syncListing = () => {
 					if (listed !== advertised) {
 						send({ v: 1, type: "visibility", listing: listing() });
@@ -247,9 +350,9 @@ function connect() {
 			const key = `relay/${msg.peer}`;
 			const client = {
 				deliver: (body: unknown) =>
-					send({ v: 1, type: "deliver", peer: msg.peer, body }),
+					uplink.push(msg.peer, { v: 1, type: "deliver", peer: msg.peer, body }),
 				drop: (code: string) =>
-					send({ v: 1, type: "drop", peer: msg.peer, code }),
+					uplink.push(msg.peer, { v: 1, type: "drop", peer: msg.peer, code }),
 			};
 			if (msg.type === "attach") {
 				const req = msg.join;
@@ -258,70 +361,19 @@ function connect() {
 					return;
 				}
 				remote.add(key);
-				if (policy !== "protected" && req.rtc && !req.fallback) {
-					if (channels.size >= peerLimit) {
-						connections.failed({ id: key, name: req.name, role: req.role }, "full");
-						client.drop("ROOM_FULL");
-						return;
-					}
-					let guest: Guest;
-					try {
-						guest = participants.admit(req);
-					} catch (e) {
-						client.drop(errorCode(e));
-						return;
-					}
-					guests.set(key, guest);
-					connections.trying(guest);
-					let direct: typeof client | undefined;
-					const unavailable = (code: string | undefined, reason: Reason) => {
-						channels.delete(key);
-						remote.delete(key);
-						leave(key);
-						if (!direct) connections.failed(guest, reason);
-						if (releasedSignals.delete(key)) return;
-						client.drop(
-							code ??
-								(policy === "prefer-direct"
-									? "RTC_FALLBACK"
-									: direct
-										? "RTC_RECONNECT"
-										: "DIRECT_UNAVAILABLE"),
-						);
-					};
-					if (!rtc) {
-						unavailable(undefined, "host");
-						return;
-					}
-					try {
-						const connection = rtc.offer(
-							msg.peer,
-							client,
-							(c, path) => {
-								direct = c;
-								participants.attach(key, req, c);
-								if (participants.connected(guest.id)) connections.online(guest, path, () => connection.rtt());
-							},
-							(action) => {
-								if (direct) participants.dispatch(key, action, direct);
-							},
-							unavailable,
-						);
-						channels.set(key, connection);
-					} catch {
-						unavailable(undefined, "host");
-					}
-				} else if (policy === "direct-only") {
-					client.drop("DIRECT_UNAVAILABLE");
-				} else {
-					participants.attach(key, req, client);
-					const guest = participants.actorOf(key);
-					if (guest) {
-						guests.set(key, guest);
-						connections.online(guest, "relay");
-					}
+				if (policy === "direct-only") {
+					if (req.rtc && !req.fallback) onlyDirect(key, msg.peer, req, client);
+					else client.drop("DIRECT_UNAVAILABLE");
+					return;
 				}
+				participants.attach(key, req, client);
+				const guest = participants.actorOf(key);
+				if (!guest) return;
+				guests.set(key, guest);
+				connections.online(guest, "relay");
+				if (policy === "prefer-direct" && req.rtc && !req.fallback) seekDirect(key, msg.peer, guest, client);
 			} else if (msg.type === "detach") {
+				uplink.forget(msg.peer);
 				if (channels.get(key)?.retainsDirectChannel()) {
 					releasedSignals.add(key);
 					return;
@@ -332,7 +384,7 @@ function connect() {
 				leave(key);
 			} else if (msg.type === "signal")
 				channels.get(key)?.respond(msg.signal.answer);
-			else if (!channels.has(key) && policy !== "direct-only")
+			else if (policy !== "direct-only")
 				participants.dispatch(
 					key,
 					msg.type === "ping" ? msg : msg.command,
@@ -345,6 +397,7 @@ function connect() {
 	ws.on("error", () => ws.terminate());
 	ws.on("close", (_code, reason) => {
 		syncListing = undefined;
+		uplink.stop();
 		clearInterval(watch);
 		closeRemote(reason.toString() === "DEVICE_REVOKED");
 		const delay =

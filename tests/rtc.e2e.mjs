@@ -29,6 +29,16 @@ async function session(t, policy) {
 					}
 				};
 			});
+		if (block === "slow")
+			await ctx.addInitScript(() => {
+				const { setRemoteDescription } = RTCPeerConnection.prototype;
+				RTCPeerConnection.prototype.setRemoteDescription = async function (description) {
+					window.closeDirect = () => window.channel.close();
+					this.addEventListener("datachannel", ({ channel }) => { window.channel = channel; });
+					await new Promise((go) => { window.openDirect = go; });
+					return setRemoteDescription.call(this, description);
+				};
+			});
 		if (block === "lose-ack")
 			await ctx.addInitScript(() => {
 				const Native = window.RTCPeerConnection;
@@ -187,14 +197,8 @@ for (const mode of ["direct-only", "prefer-direct"])
 		await p.waitForFunction(
 			(mode) =>
 				sessionStorage.getItem("lost-ack") &&
-				(mode === "direct-only"
-					? sessionStorage.getItem("replayed-ack") &&
-						document
-							.querySelector("#transport")
-							.textContent.includes("Прямой WebRTC")
-					: document
-							.querySelector("#transport")
-							.textContent.includes("WebSocket")) &&
+				(mode !== "direct-only" || sessionStorage.getItem("replayed-ack")) &&
+				document.querySelector("#transport").textContent.includes("Прямой WebRTC") &&
 				document.querySelector("#status").textContent === "На связи" &&
 				document.querySelector("#score").textContent === "1",
 			mode,
@@ -231,6 +235,44 @@ for (const mode of ["direct-only", "prefer-direct"])
 			() => document.querySelector("#score").textContent === "2",
 		);
 	});
+test("a player plays through the server at once and moves to a direct channel in the middle of the presses", { timeout: 40000 }, async (t) => {
+	const { page, h, relay, s } = await session(t, "prefer-direct");
+	const owner = await page("local_owner");
+	await owner.p.getByRole("button", { name: "Начать раунд" }).click();
+	const { p, frames } = await page("player", "slow");
+	const add = p.getByRole("button", { name: "Добавить очко" });
+	await add.waitFor();
+	assert.match(await p.locator("#transport").textContent(), /WebSocket/);
+	const seat = await p.locator("#personal").innerText();
+	let points = 0;
+	const press = async () => {
+		await add.click();
+		points++;
+		await p.waitForFunction((n) => document.querySelector("#score").textContent === String(n), points);
+	};
+	await press();
+	assert.ok(frames.some((f) => f.direction === "framesent" && f.type === "command"), "The first press goes through the server");
+	await p.evaluate(() => window.openDirect());
+	while (!(await p.locator("#transport").textContent()).includes("Прямой WebRTC")) await press();
+	await press();
+	await owner.p.waitForFunction((n) => document.querySelector("#score").textContent === String(n), points);
+	for (const end = Date.now() + 4000; (await relay.stats()).sockets !== 1; await new Promise((r) => setTimeout(r, 25)))
+		assert.ok(Date.now() < end, "The server's line must be free after the move");
+	assert.equal((await h.stats()).rtc.ready, 1);
+	assert.match(await p.locator("#transport").textContent(), /Переподключения 0/);
+	// The direct channel dies: the server carries the game again, and the seat is the same.
+	await p.evaluate(() => window.closeDirect());
+	await p.locator("#transport").filter({ hasText: "Переподключения 1" }).waitFor({ state: "attached" });
+	await press();
+	assert.equal(await p.locator("#personal").innerText(), seat);
+	// The server goes away in the middle of a move: the page comes back with it and counts every press once.
+	await p.evaluate(() => window.openDirect());
+	await relay.stop();
+	await s.relay();
+	await p.locator("body.online").waitFor({ timeout: 15000 });
+	await press();
+	await owner.p.waitForFunction((n) => document.querySelector("#score").textContent === String(n), points);
+});
 test("negotiation failure falls back only in prefer-direct", {
 	timeout: 30000,
 }, async (t) => {

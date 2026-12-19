@@ -42,7 +42,8 @@
 	// ---- connection state ----
 	let ws;
 	let rtc;
-	let fallback = false;
+	// A direct channel that keeps breaking is worse than the server: after two short lives this tab stays on the server.
+	let shaky = 0;
 	let online = false;
 	let ready = false;
 	let stopped = false;
@@ -225,10 +226,7 @@
 			case "reject":
 				if (m.id || m.code === "RTC_RECONNECT") return;
 				// The organizer allows a reserve: the next attempt goes through the Showbase server.
-				if (m.code === "RTC_FALLBACK") {
-					fallback = true;
-					return;
-				}
+				if (m.code === "RTC_FALLBACK") return;
 				return fail(m.code);
 		}
 	}
@@ -289,6 +287,10 @@
 			this.lost = lost;
 			this.ended = false;
 			this.released = false;
+			// The Host was told that this page listens to the direct channel from now on.
+			this.asked = false;
+			this.since = 0;
+			// relay, connecting, moving, direct, turn
 			this.path = "relay";
 		}
 		open() {
@@ -382,8 +384,14 @@
 		fail() {
 			if (this.ended) return;
 			this.close();
-			if (this.released) this.lost();
-			else if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+			if (this.path === "connecting") {
+				// A Host before 0.7 gives the game only over the direct channel and waits for this word.
+				if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+			} else if (this.path === "relay" || (this.path === "moving" && !this.asked)) {
+				// The game goes on through the server.
+				this.path = "relay";
+				flush();
+			} else this.lost();
 		}
 		close() {
 			this.ended = true;
@@ -401,7 +409,11 @@
 		ws = socket;
 		let finished = false;
 		let releaseOffered = false;
-		let fallbackAllowed = false;
+		const move = { to: "direct", after: "", held: [] };
+		// The public server answers this word by itself: a page that only watches costs it nothing.
+		const routed = target.hostname.endsWith(".workers.dev");
+		let heard = performance.now();
+		let beats = 0;
 		// Pages on the organizer's computer use the local screen; everyone else is offered a direct channel.
 		const channel =
 			local || typeof RTCPeerConnection !== "function"
@@ -410,8 +422,9 @@
 						socket,
 						(text) => frame(text, true),
 						() => {
-							if (!stopped && fallbackAllowed) fallback = true;
+							shaky = performance.now() - channel.since < 60000 ? shaky + 1 : 0;
 							end();
+							socket.close();
 						},
 					);
 		rtc = channel;
@@ -422,6 +435,11 @@
 		const pinger = setInterval(() => {
 			if (!online) return;
 			if (probe && performance.now() - probe.at > 12000) return disconnect();
+			if (routed && (!channel || channel.path === "relay") && socket.readyState === WebSocket.OPEN) {
+				if (performance.now() - heard > 17000) return disconnect();
+				socket.send("showbase:keepalive");
+				if (beats++ % 6) return;
+			}
 			if (probe) return;
 			probe = { id: crypto.randomUUID(), at: performance.now() };
 			post(JSON.stringify({ v: 1, type: "ping", id: probe.id }));
@@ -439,12 +457,15 @@
 					resume: saved.joined,
 					delta: true,
 					...(channel ? { rtc: true } : {}),
-					...(channel && fallback ? { fallback: true } : {}),
+					...(channel && shaky >= 2 ? { fallback: true } : {}),
 					...(saved.invite ? { invite: saved.invite } : {}),
 				}),
 			);
 		};
-		socket.onmessage = (event) => frame(event.data, false);
+		socket.onmessage = (event) => {
+			heard = performance.now();
+			if (event.data !== "showbase:alive") frame(event.data, false);
+		};
 		socket.onclose = () => {
 			if (!channel?.released) end();
 		};
@@ -458,28 +479,58 @@
 			}
 			if (!wire || wire.v !== 1) return;
 			if (channel && !direct && wire.type === "rtc-offer" && typeof wire.sdp === "string") {
-				channel.path = "connecting";
+				// Whoever already plays through the server goes on playing while the direct channel is looked for.
+				if (!online) channel.path = "connecting";
 				channel.answer(wire.sdp, wire.stun, wire.rendezvous, wire.turn);
 				return;
 			}
 			if (channel && direct && wire.type === "path" && (wire.path === "direct" || wire.path === "turn")) {
+				channel.since = performance.now();
+				if (online) {
+					// Our own frames wait. Once the Host answers this ping, it has read everything sent through the server.
+					channel.path = "moving";
+					move.to = wire.path;
+					move.after = crypto.randomUUID();
+					socket.send(JSON.stringify({ v: 1, type: "ping", id: move.after }));
+					return;
+				}
 				channel.path = wire.path;
 				releaseOffered = wire.path === "direct" && wire.releaseSignaling === true;
-				fallbackAllowed = wire.fallbackAllowed === true;
 				flush();
 				return;
 			}
-			if (channel && direct && releaseOffered && online && wire.type === "signaling-released") {
-				channel.released = true;
-				socket.close(1000);
+			if (channel?.path === "moving") {
+				if (!direct && wire.type === "pong" && wire.id === move.after) {
+					channel.asked = channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
+					return;
+				}
+				if (!direct && wire.type === "moved") {
+					// Nothing more comes through the server: read what the direct channel has brought meanwhile.
+					channel.path = move.to;
+					if (move.to === "direct") {
+						channel.released = true;
+						socket.close(1000);
+					}
+					for (const held of move.held.splice(0)) frame(held, true);
+					flush();
+					return;
+				}
+				if (direct) {
+					move.held.push(text);
+					return;
+				}
+			}
+			if (channel && direct && wire.type === "signaling-released") {
+				// After a move this answer may come later than the last word of the server; only an older Host waits for it.
+				if (releaseOffered && online) {
+					channel.released = true;
+					socket.close(1000);
+				}
 				return;
 			}
 			const first = !online;
 			receive(text);
-			if (first && online) {
-				fallback = false;
-				if (direct && releaseOffered) channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
-			}
+			if (first && online && direct && releaseOffered) channel.send(JSON.stringify({ v: 1, type: "release-signaling" }));
 		}
 		function end() {
 			if (finished) return;

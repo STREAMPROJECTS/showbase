@@ -9,11 +9,15 @@ import { reachable, type Path, type Reason } from "./connections.js";
 export function offer(
 	peer: string,
 	signal: Client,
-	opened: (channel: Client, path: Path) => void,
-	dispatch: (
-		action: Command | PageRequest | { type: "ping"; id: string },
-	) => void,
-	failed: (code: string | undefined, reason: Reason) => void,
+	on: {
+		opened: (channel: Client, path: Path) => void;
+		/** The page has read everything that came through the server and now listens here. */
+		released?: () => void;
+		dispatch: (
+			action: Command | PageRequest | { type: "ping"; id: string },
+		) => void;
+		failed: (code: string | undefined, reason: Reason) => void;
+	},
 ) {
 	const { iceServers, turn } = negotiationServers();
 	const pc = new PeerConnection(peer, {
@@ -25,6 +29,7 @@ export function offer(
 	let closed = false,
 		answered = false,
 		ready = false,
+		asked = false,
 		released = false,
 		directPath = false,
 		hostVisible = true,
@@ -46,7 +51,7 @@ export function offer(
 		if (closed) return;
 		const reason = why();
 		close();
-		failed(code, reason);
+		on.failed(code, reason);
 	}
 	const dc = (() => {
 		try {
@@ -94,17 +99,19 @@ export function offer(
 				throw Error();
 			const frame = JSON.parse(raw);
 			if (
-				directPath &&
-				!released &&
+				!asked &&
 				frame?.v === 1 &&
 				frame.type === "release-signaling" &&
 				Object.keys(frame).length === 2
 			) {
-				released = true;
+				asked = true;
+				// A page behind a TURN server keeps its line to the Showbase server.
+				released = directPath;
+				on.released?.();
 				channel.deliver({ v: 1, type: "signaling-released" });
 				return;
 			}
-			dispatch(parse(browserAction, frame));
+			on.dispatch(parse(browserAction, frame));
 		} catch {
 			channel.drop("FORBIDDEN");
 		}
@@ -130,7 +137,7 @@ export function offer(
 				: {}),
 		});
 		if (closed) return;
-		opened(channel, relayed ? "turn" : "direct");
+		on.opened(channel, relayed ? "turn" : "direct");
 	});
 	pc.onStateChange((state) => {
 		if (state === "failed" || state === "disconnected" || state === "closed")

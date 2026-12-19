@@ -2,6 +2,7 @@
 // router (tests/field/topology.mjs). Linux only, as root; CI runs it in .github/workflows/field.yml:
 //   sudo env "PATH=$PATH" node --test tests/field-net.mjs
 // It proves how the product behaves behind a given kind of router, not which kind a certain provider has.
+// Everybody must get in: at once through the server, then over a direct channel where the two networks allow it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
@@ -53,7 +54,7 @@ async function field(t, tag, network, game = "showbase.test-game") {
 		SHOWBASE_PUBLIC_LISTING: "no",
 		SHOWBASE_SIGNALING: "wss",
 		// What the desktop Host sets for an internet lobby (apps/desktop/supervisor.mjs).
-		SHOWBASE_TRANSPORT: "direct-only",
+		SHOWBASE_TRANSPORT: network.transport ?? "prefer-direct",
 		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
 		SHOWBASE_STUN: `stun:${site.name}:3478`,
 		NODE_EXTRA_CA_CERTS: certificate,
@@ -106,6 +107,11 @@ async function field(t, tag, network, game = "showbase.test-game") {
 	await enter(owner, links.local_owner, "Ведущий");
 	await owner.getByRole("button", { name: "Начать раунд" }).click();
 	let points = 0;
+	const ask = async () => {
+		const reply = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+		host.child.send("roster");
+		return (await reply)[0];
+	};
 	return {
 		net,
 		host,
@@ -119,17 +125,28 @@ async function field(t, tag, network, game = "showbase.test-game") {
 			await add.or(refusal).first().waitFor();
 			const ms = Math.round(performance.now() - started);
 			const joined = await add.isVisible();
-			const ask = async () => {
-				const reply = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
-				host.child.send("roster");
-				return (await reply)[0];
-			};
 			let roster = await ask();
 			// The page may be at its own second attempt already: the organizer sees the reason when that one ends.
 			for (const until = Date.now() + 20000; !joined && !roster.waiting.some((guest) => guest.state === "failed") && Date.now() < until; roster = await ask())
 				await sleep(200);
 			t.diagnostic(JSON.stringify({ ...(await player.evaluate(() => window.ice)), guests: roster.guests, waiting: roster.waiting }));
-			return { joined, ms, reason: roster.waiting.find((guest) => guest.state === "failed")?.reason, line: roster.guests[0] };
+			return { joined, ms, reason: roster.waiting.find((guest) => guest.state === "failed")?.reason };
+		},
+		/** The line the player ends up with, and the time it took the direct channel to take the game over. */
+		async line(expected) {
+			const started = performance.now();
+			// A hopeless search for a direct channel lasts up to 12 seconds, and the player must not notice its end.
+			if (expected === "relay") await sleep(14000);
+			for (const until = started + 20000; ; await sleep(100)) {
+				const { path, drops } = (await ask()).guests[0] ?? {};
+				if (path === expected) {
+					assert.equal(drops, points ? drops : 0);
+					t.diagnostic(`${path} after ${Math.round(performance.now() - started)} ms`);
+					break;
+				}
+				assert.ok(performance.now() < until, `The player is on «${path}», expected «${expected}»`);
+			}
+			assert.equal((await host.stats()).rtc.ready, expected === "direct" ? 1 : 0);
 		},
 		/** Every press counts exactly once on the organizer's own screen. */
 		async score(times) {
@@ -140,7 +157,6 @@ async function field(t, tag, network, game = "showbase.test-game") {
 				await player.waitForFunction((n) => document.querySelector("#score")?.textContent === String(n), points);
 			}
 			await owner.waitForFunction((n) => document.querySelector("#score")?.textContent === String(n), points);
-			assert.equal((await host.stats()).rtc.ready, 1, "The game goes over one direct channel");
 		},
 		seat: () => player.locator("#personal").textContent(),
 		/** From the break until the page plays again on its own, without a reload. */
@@ -170,7 +186,7 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 		if (process.env.GITHUB_STEP_SUMMARY)
 			writeFileSync(process.env.GITHUB_STEP_SUMMARY,
 				`| Сеть ведущего → сеть игрока | Итог | Вход, мс | Возврат, мс |\n| --- | --- | --- | --- |\n${results
-					.map((r) => `| ${r.name} | ${r.joined ? "играет" : "отказ с причиной"} | ${r.ms} | ${r.back ?? "—"} |`).join("\n")}\n`, { flag: "a" });
+					.map((r) => `| ${r.name} | ${r.joined ? (r.path === "relay" ? "играет через сервер" : "играет") : "отказ с причиной"} | ${r.ms} | ${r.back ?? "—"} |`).join("\n")}\n`, { flag: "a" });
 		rmSync(base, { recursive: true, force: true });
 	});
 
@@ -182,23 +198,34 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 		["Строгие сети с IPv6 у обоих", { host: "strict", player: "strict", v6: true }],
 		["Домашние роутеры с неработающим IPv6", { host: "home", player: "home", v6: "dead" }],
 		["Плохая связь: 120±30 мс, потери 4%", { host: "home", player: "home", quality: "delay 60ms 15ms loss 2%" }],
+		["Другой конец света: 300±40 мс, потери 2%", { host: "home", player: "home", quality: "delay 150ms 20ms loss 1%" }],
+		// No direct channel is possible between these networks.
+		["Домашний роутер → мобильная сеть", { host: "home", player: "strict" }, "relay"],
+		["Мобильная сеть → домашний роутер", { host: "strict", player: "home" }, "relay"],
+		["Мобильная сеть → мобильная сеть", { host: "strict", player: "strict" }, "relay"],
+		["Домашний роутер → сеть без UDP", { host: "home", player: "blocked" }, "relay"],
+		["Сеть без UDP у ведущего → домашний роутер", { host: "blocked", player: "home" }, "relay"],
+		["Другой конец света, мобильная сеть: 300±40 мс, потери 2%", { host: "home", player: "strict", quality: "delay 150ms 20ms loss 1%" }, "relay"],
 	];
-	for (const [i, [name, network]] of plays.entries())
+	for (const [i, [name, network, path = "direct"]] of plays.entries())
 		test(`plays: ${name}`, { timeout: 120000 }, async (t) => {
 			const room = await field(t, `p${i}`, network);
 			const { joined, ms } = await room.join();
 			assert.ok(joined, "The player must get in");
-			await room.score(5);
-			record(t, { name, joined, ms });
+			assert.ok(ms < 10000, `The way in took ${ms} ms`);
+			// The presses go on while the game moves to the direct channel.
+			await room.score(3);
+			await room.line(path);
+			await room.score(3);
+			record(t, { name, joined, path, ms });
 		});
 
-	// A direct connection is impossible here. The player must learn that soon and in words, not wait at a spinner.
+	// A room that keeps the server out of the game on purpose: the refusal comes soon and in words, not as a spinner.
+	const transport = "direct-only";
 	const refusals = [
-		["Домашний роутер → мобильная сеть", { host: "home", player: "strict" }, "network"],
-		["Мобильная сеть → домашний роутер", { host: "strict", player: "home" }, "network"],
-		["Мобильная сеть → мобильная сеть", { host: "strict", player: "strict" }, "network"],
-		["Домашний роутер → сеть без UDP", { host: "home", player: "blocked" }, "player"],
-		["Сеть без UDP у ведущего → домашний роутер", { host: "blocked", player: "home" }, "host"],
+		["Без сервера: домашний роутер → мобильная сеть", { transport, host: "home", player: "strict" }, "network"],
+		["Без сервера: домашний роутер → сеть без UDP", { transport, host: "home", player: "blocked" }, "player"],
+		["Без сервера: сеть без UDP у ведущего → домашний роутер", { transport, host: "blocked", player: "home" }, "host"],
 	];
 	for (const [i, [name, network, cause]] of refusals.entries())
 		test(`explains: ${name}`, { timeout: 120000 }, async (t) => {
@@ -222,15 +249,29 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 			await sleep(20000);
 			room.net.uplink("home", true);
 		}],
+		["Игрок ушёл с Wi-Fi на мобильную сеть посреди раунда", { second: "strict" }, (room) => () => room.net.roam(), "relay"],
+		["Через сервер: у ведущего на 20 с пропал интернет", { player: "strict" }, (room) => async () => {
+			room.net.uplink("host", false);
+			await sleep(20000);
+			room.net.uplink("host", true);
+		}, "relay"],
+		["Через сервер: у игрока на 20 с пропал интернет", { player: "strict" }, (room) => async () => {
+			room.net.uplink("home", false);
+			await sleep(20000);
+			room.net.uplink("home", true);
+		}, "relay"],
 	];
-	for (const [i, [name, network, act]] of breaks.entries())
+	for (const [i, [name, network, act, path = "direct"]] of breaks.entries())
 		test(`comes back: ${name}`, { timeout: 180000 }, async (t) => {
 			const room = await field(t, `b${i}`, network);
 			const { joined, ms } = await room.join();
 			assert.ok(joined, "The player must get in");
 			await room.score(2);
+			await room.line(network.player === "strict" ? "relay" : "direct");
 			const seat = await room.seat();
 			const { noticed, ms: back } = await room.back(act(room));
+			await room.score(2);
+			await room.line(path);
 			await room.score(2);
 			assert.equal(await room.seat(), seat, "The same seat");
 			record(t, { name, joined, ms, noticed, back });
@@ -245,45 +286,47 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 		await room.player.getByText("Связь с ведущим прервалась").first().waitFor({ state: "hidden", timeout: 60000 });
 		return Math.round(performance.now() - started);
 	};
-	test("comes back: Lotomal, у игрока и у ведущего пропадал интернет", { timeout: 180000 }, async (t) => {
-		const room = await field(t, "lo", {}, "lotomal");
-		const { owner, player, links } = room;
-		await owner.goto(links.local_owner);
-		await owner.getByRole("button", { name: "Начать игру" }).waitFor();
-		const started = performance.now();
-		await player.goto(links.player);
-		await player.getByText("Ждём начала игры").waitFor();
-		const ms = Math.round(performance.now() - started);
-		const operator = await owner.context().newPage();
-		await operator.goto(links.admin);
-		await operator.getByText("Панель ведущего").waitFor();
-		await owner.getByRole("button", { name: "Начать игру" }).click();
-		await player.getByText("0 / 90").waitFor();
-		const numbers = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => Number(cell.dataset.number)));
-		const barrel = async (i) => {
-			await operator.getByRole("button", { name: String(numbers[i]), exact: true }).click();
-			await player.locator("#gameDrawnList").getByText(String(numbers[i]), { exact: true }).first().waitFor();
-			await player.locator(`.cell[data-number="${numbers[i]}"]`).click();
-			await player.getByText(`${i + 1} / 90`).waitFor();
-		};
-		await barrel(0);
-		await barrel(1);
-		const back = [await outage(room, "home")];
-		await barrel(2);
-		back.push(await outage(room, "host"));
-		await operator.getByText("Панель ведущего").waitFor();
-		await barrel(3);
-		assert.equal(await player.locator(".cell.marked[data-number], .cell[data-number][aria-pressed='true']").count(), 4);
-		record(t, { name: "Lotomal: у игрока и у ведущего пропадал интернет", joined: true, ms, back: Math.max(...back) });
-	});
-	test("comes back: «Своя игра», у игрока и у ведущего пропадал интернет", { timeout: 180000 }, async (t) => {
-		const room = await field(t, "qu", {}, "quiz-board");
-		const started = performance.now();
-		await room.player.goto(room.links.player);
-		await room.player.getByText("Ведущий ещё выбирает пак").waitFor();
-		const ms = Math.round(performance.now() - started);
-		const back = [await outage(room, "home"), await outage(room, "host")];
-		await room.player.getByText("Ведущий ещё выбирает пак").waitFor();
-		record(t, { name: "«Своя игра»: у игрока и у ведущего пропадал интернет", joined: true, ms, back: Math.max(...back) });
-	});
+	for (const [tag, network, way] of [["", {}, ""], ["r", { player: "strict" }, " через сервер"]]) {
+		test(`comes back: Lotomal${way}, у игрока и у ведущего пропадал интернет`, { timeout: 180000 }, async (t) => {
+			const room = await field(t, `lo${tag}`, network, "lotomal");
+			const { owner, player, links } = room;
+			await owner.goto(links.local_owner);
+			await owner.getByRole("button", { name: "Начать игру" }).waitFor();
+			const started = performance.now();
+			await player.goto(links.player);
+			await player.getByText("Ждём начала игры").waitFor();
+			const ms = Math.round(performance.now() - started);
+			const operator = await owner.context().newPage();
+			await operator.goto(links.admin);
+			await operator.getByText("Панель ведущего").waitFor();
+			await owner.getByRole("button", { name: "Начать игру" }).click();
+			await player.getByText("0 / 90").waitFor();
+			const numbers = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => Number(cell.dataset.number)));
+			const barrel = async (i) => {
+				await operator.getByRole("button", { name: String(numbers[i]), exact: true }).click();
+				await player.locator("#gameDrawnList").getByText(String(numbers[i]), { exact: true }).first().waitFor();
+				await player.locator(`.cell[data-number="${numbers[i]}"]`).click();
+				await player.getByText(`${i + 1} / 90`).waitFor();
+			};
+			await barrel(0);
+			await barrel(1);
+			const back = [await outage(room, "home")];
+			await barrel(2);
+			back.push(await outage(room, "host"));
+			await operator.getByText("Панель ведущего").waitFor();
+			await barrel(3);
+			assert.equal(await player.locator(".cell.marked[data-number], .cell[data-number][aria-pressed='true']").count(), 4);
+			record(t, { name: `Lotomal${way}: у игрока и у ведущего пропадал интернет`, joined: true, ms, back: Math.max(...back) });
+		});
+		test(`comes back: «Своя игра»${way}, у игрока и у ведущего пропадал интернет`, { timeout: 180000 }, async (t) => {
+			const room = await field(t, `qu${tag}`, network, "quiz-board");
+			const started = performance.now();
+			await room.player.goto(room.links.player);
+			await room.player.getByText("Ведущий ещё выбирает пак").waitFor();
+			const ms = Math.round(performance.now() - started);
+			const back = [await outage(room, "home"), await outage(room, "host")];
+			await room.player.getByText("Ведущий ещё выбирает пак").waitFor();
+			record(t, { name: `«Своя игра»${way}: у игрока и у ведущего пропадал интернет`, joined: true, ms, back: Math.max(...back) });
+		});
+	}
 });

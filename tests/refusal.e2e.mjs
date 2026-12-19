@@ -1,5 +1,5 @@
-// A network that lets nobody through: a newcomer gets advice and one more try, somebody who already plays
-// is connected again by itself as soon as the network allows it.
+// A network that lets nobody through directly: the server carries the game and the player notices nothing. In a room
+// without the server a newcomer gets advice and one more try, somebody who already plays is connected again by itself.
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
@@ -13,6 +13,55 @@ before(async () => {
 });
 after(() => browser.close());
 
+// The closed network: the answer reaches the organizer, but holds no address to connect to.
+function closedNetwork() {
+	const { setLocalDescription } = RTCPeerConnection.prototype;
+	const local = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, "localDescription");
+	RTCPeerConnection.prototype.setLocalDescription = function (...args) {
+		return setLocalDescription.apply(this, args);
+	};
+	Object.defineProperty(RTCPeerConnection.prototype, "localDescription", {
+		get() {
+			const description = local.get.call(this);
+			if (!description || localStorage.getItem("open") === "yes") return description;
+			const sdp = description.sdp.replace(/^a=candidate.*\r\n/gm, "").replace(/^a=ice-pwd:.*/m, `a=ice-pwd:${"x".repeat(24)}`);
+			return { type: description.type, sdp };
+		},
+	});
+}
+
+describe("a closed network and the server", { concurrency: 2 }, () => {
+	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
+		test(id, { timeout: 60000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
+			t.after(() => lab.close());
+			const device = await lab.setup("closed");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+			t.after(() => context.close());
+			await context.addInitScript(closedNetwork);
+			const page = await context.newPage();
+			const started = performance.now();
+			await page.goto(host.links.player);
+			await page.getByText(inside).first().waitFor({ timeout: 5000 });
+			t.diagnostic(`in after ${Math.round(performance.now() - started)} ms`);
+			// The search for a direct channel gives up after twelve seconds; nothing on the page may change then.
+			await page.evaluate(() => {
+				window.said = [];
+				new MutationObserver(() => window.said.push(document.body.innerText)).observe(document.body, { childList: true, subtree: true, characterData: true });
+			});
+			await sleep(14000);
+			const said = (await page.evaluate(() => window.said)).join("\n");
+			assert.ok(!/прервалась|Не получилось|Пробуем/.test(said), said.slice(0, 300));
+			const answer = once(host.child, "message", { signal: AbortSignal.timeout(3000) });
+			host.child.send("roster");
+			const [{ guests, waiting }] = await answer;
+			assert.deepEqual([guests.length, guests[0].path, guests[0].drops, waiting], [1, "relay", 0, []]);
+		});
+});
+
 describe("a refused direct connection", { concurrency: 2 }, () => {
 	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"]])
 		test(id, { timeout: 120000 }, async (t) => {
@@ -24,22 +73,7 @@ describe("a refused direct connection", { concurrency: 2 }, () => {
 			await host.ready("room_online");
 			const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
 			t.after(() => context.close());
-			// The closed network: the answer reaches the organizer, but holds no address to connect to.
-			await context.addInitScript(() => {
-				const { setLocalDescription } = RTCPeerConnection.prototype;
-				const local = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, "localDescription");
-				RTCPeerConnection.prototype.setLocalDescription = function (...args) {
-					return setLocalDescription.apply(this, args);
-				};
-				Object.defineProperty(RTCPeerConnection.prototype, "localDescription", {
-					get() {
-						const description = local.get.call(this);
-						if (!description || localStorage.getItem("open") === "yes") return description;
-						const sdp = description.sdp.replace(/^a=candidate.*\r\n/gm, "").replace(/^a=ice-pwd:.*/m, `a=ice-pwd:${"x".repeat(24)}`);
-						return { type: description.type, sdp };
-					},
-				});
-			});
+			await context.addInitScript(closedNetwork);
 			const page = await context.newPage();
 			page.setDefaultTimeout(30000);
 			await page.goto(host.links.player);

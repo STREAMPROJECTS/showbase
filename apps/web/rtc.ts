@@ -4,11 +4,15 @@ export class BrowserChannel {
 	private dc?: RTCDataChannel;
 	private ended = false;
 	released = false;
-	path = "relay";
+	/** The Host was told that this page listens to the direct channel from now on. */
+	asked = false;
+	since = 0;
+	path: "relay" | "connecting" | "moving" | "direct" | "turn" = "relay";
 	constructor(
 		private ws: WebSocket,
 		private receive: (text: string) => void,
 		private disconnected: () => void,
+		private stays: () => void,
 	) {}
 	async answer(
 		sdp: string,
@@ -141,9 +145,15 @@ export class BrowserChannel {
 	private fail() {
 		if (this.ended) return;
 		this.close();
-		if (this.released) this.disconnected();
-		else if (this.ws.readyState === WebSocket.OPEN)
-			this.ws.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+		if (this.path === "connecting") {
+			// A Host before 0.7 gives the game only over the direct channel and waits for this word.
+			if (this.ws.readyState === WebSocket.OPEN)
+				this.ws.send(JSON.stringify({ v: 1, type: "signal", failed: true }));
+		} else if (this.path === "relay" || (this.path === "moving" && !this.asked)) {
+			// The game goes on through the server.
+			this.path = "relay";
+			this.stays();
+		} else this.disconnected();
 	}
 	close() {
 		this.ended = true;

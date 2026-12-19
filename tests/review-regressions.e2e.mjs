@@ -121,7 +121,7 @@ async function room(t, game) {
 	const lab = await stand({
 		SHOWBASE_GAME_ID: game,
 		SHOWBASE_ALLOW_GUEST_CODES: "yes",
-		SHOWBASE_TRANSPORT: "direct-only",
+		SHOWBASE_TRANSPORT: "prefer-direct",
 		SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
 	});
 	let browser;

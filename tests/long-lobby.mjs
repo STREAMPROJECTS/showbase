@@ -9,7 +9,7 @@ const minutes = Number(process.argv[2] ?? 1);
 assert.ok(minutes > 0 && minutes <= 120, "Expected 1–120 minutes");
 const lab = await stand({
 	SHOWBASE_GAME_ID: "lotomal",
-	SHOWBASE_TRANSPORT: "direct-only",
+	SHOWBASE_TRANSPORT: "prefer-direct",
 	SHOWBASE_ACCEPT_IP_EXPOSURE: "yes",
 	// The installed Host keeps its local address over a restart, and so do the organizer's pages and OBS.
 	SHOWBASE_LOCAL_PORT: String(await freePort()),

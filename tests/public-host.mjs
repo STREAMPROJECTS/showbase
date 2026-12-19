@@ -101,7 +101,7 @@ try {
 	await command("install");
 	await command("public-pilot", true);
 	await command("guests", false);
-	await command("mode", "direct-only");
+	await command("mode", "prefer-direct");
 	await command("start");
 	assert.ok(state.code && state.pairingId && !state.online);
 	registration = { code: state.code, device: state.pairingId, revoke: false };
@@ -159,7 +159,7 @@ try {
 	);
 	registration = null;
 	console.log(
-		"PASS two real accounts, isolated libraries, public device enrollment, cross-account refusal, hidden room, installed Host and browser direct-only +1, reload, owner revocation and client disconnect.",
+		"PASS two real accounts, isolated libraries, public device enrollment, cross-account refusal, hidden room, installed Host and browser +1, reload, owner revocation and client disconnect.",
 	);
 } finally {
 	if (registration && owner)

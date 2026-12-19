@@ -55,10 +55,11 @@ const config = existsSync(prefs)
 if (fieldPilot) Object.assign(config, {
 	data: join(profile, "data"), selected: "lotomal", guests: false, listed: false, mode: "protected", publicPilot: true,
 });
-// Players connect straight to the organizer's computer (ADR 0030): the one way to play, chosen by the owner,
-// with nothing to agree to. The other transports stay for the closed field pilot and the network checks.
+// Players enter through the Showbase server at once and move to a direct channel to this computer where their
+// network allows one (ADR 0036): the one way to play, with nothing to choose. The other transports stay for the
+// closed field pilot and the network checks.
 if (!fieldPilot) {
-	config.mode = "direct-only";
+	config.mode = "prefer-direct";
 	config.modeChosen = true;
 }
 const catalog = json(join(bundle, "packages", "manifest.json"));
@@ -697,8 +698,8 @@ async function action(m) {
 			break;
 		case "mode":
 			mayChange();
-			if (m.value !== (fieldPilot ? "protected" : "direct-only"))
-				throw Error("Игроки подключаются напрямую к этому компьютеру");
+			if (m.value !== (fieldPilot ? "protected" : "prefer-direct"))
+				throw Error("Игроки подключаются сами: напрямую, а если сеть не пускает — через сервер Showbase");
 			config.mode = m.value;
 			config.modeChosen = true;
 			atomic(prefs, config);
