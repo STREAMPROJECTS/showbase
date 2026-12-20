@@ -65,7 +65,8 @@ export function originalState(file) {
 	}
 	db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
         CREATE TABLE IF NOT EXISTS game(id INTEGER PRIMARY KEY CHECK(id=1), state BLOB NOT NULL);
-        CREATE TABLE IF NOT EXISTS receipts(role TEXT, id TEXT, result BLOB NOT NULL, PRIMARY KEY(role,id));`);
+        CREATE TABLE IF NOT EXISTS receipts(role TEXT, id TEXT, result BLOB NOT NULL, PRIMARY KEY(role,id));
+        CREATE TABLE IF NOT EXISTS accounts(role TEXT PRIMARY KEY, ticket TEXT NOT NULL, person TEXT);`);
 	const get = db.prepare("SELECT state FROM game WHERE id=1");
 	const put = db.prepare("INSERT OR REPLACE INTO game VALUES(1,?)");
 	const receipt = db.prepare(
@@ -229,6 +230,12 @@ export function originalState(file) {
 	return {
 		hub,
 		store,
+		/** Whose account sits where. It outlives a crash of the program like the cards do, and never leaves this file. */
+		accounts: new Map(db.prepare("SELECT role,ticket,person FROM accounts").all().map((row) => [row.role, { ticket: row.ticket, person: row.person ?? undefined }])),
+		account(role, { ticket, person }) {
+			db.prepare("INSERT OR REPLACE INTO accounts VALUES(?,?,?)").run(role, ticket, person ?? null);
+			this.accounts.set(role, { ticket, person });
+		},
 		get ids() {
 			return ids;
 		},

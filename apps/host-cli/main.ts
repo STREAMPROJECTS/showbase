@@ -23,6 +23,8 @@ import { FreezeWatch } from "./freeze.js";
 import { Connections, type Guest, type Reason } from "./connections.js";
 import { policy, peerLimit } from "./rtc-config.js";
 import { localScreen } from "./local.js";
+import { RoundLog } from "./results.js";
+import { catalog, diagnosticModule } from "../platform/catalog.js";
 
 const device = proof.parse(
 	readFileSync(join(data, "device.key"), "utf8").trim(),
@@ -80,6 +82,8 @@ const practice = Number(process.env.SHOWBASE_PRACTICE ?? 0);
 if (!Number.isInteger(practice) || practice < 0 || practice > 6) throw Error("Invalid number of test players");
 // An operator gets the link in a messenger and opens it when they are ready, not within five minutes.
 const operatorInvite = fieldPilot ? 300000 : 60 * 60 * 1000;
+const { id: gameId } = loaded.module.manifest;
+const rounds = new RoundLog(join(data, "results.jsonl"), { gameId, title: [...catalog, diagnosticModule].find((game) => game.id === gameId)?.title ?? gameId });
 const roomApp: RoomApp | undefined = loaded.openApp?.({
 	file: join(data, loaded.store ?? "app.sqlite"),
 	data: join(data, "app"),
@@ -94,9 +98,12 @@ const roomApp: RoomApp | undefined = loaded.openApp?.({
 	...(process.env.SHOWBASE_HOST_NAME
 		? { host: { name: process.env.SHOWBASE_HOST_NAME, avatar: process.env.SHOWBASE_HOST_AVATAR ?? "" } }
 		: {}),
-	// Results leave the Host only through the signed-in organizer's client.
-	round: (event) =>
-		console.log(JSON.stringify({ event: "round_finished", room: room.code, ...event })),
+	// A result is in the room's folder first. It leaves the Host only through the signed-in organizer's client.
+	round: (event) => {
+		// Where the round was played: the service of this computer reports it to that site, also after a restart.
+		rounds.add({ ...event, code: room.code, site: origin });
+		console.log(JSON.stringify({ event: "round_finished", room: room.code, ...event }));
+	},
 });
 const participants: Participants<unknown, unknown> = new Participants(room, roomApp);
 const connections = new Connections();

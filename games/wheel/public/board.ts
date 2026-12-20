@@ -75,6 +75,8 @@ export interface GameView {
 	used: string[];
 	seats: SeatView[];
 	turn: number;
+	/** The move this frame shows; a press sends it back. */
+	mark?: string;
 	/** The sector of the current move. */
 	sector: number | null;
 	spin: { n: number; index: number; until: number } | null;

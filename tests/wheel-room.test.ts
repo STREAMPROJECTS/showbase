@@ -2,6 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test } from "vitest";
 import { boxPoints } from "../games/wheel/rules.js";
 import { type DeskView, type GameView, wheel, type YouView } from "../games/wheel/public/board.js";
@@ -159,7 +160,9 @@ test("only the player on the move moves; an operator runs the round without the 
 	expect(operator.send("score", { seat: 1, score: 300 })).toMatchObject({ ok: true });
 	expect(operator.send("pause", { on: false })).toMatchObject({ ok: true });
 	expect(owner.send("judge", {})).toMatchObject({ ok: false, code: "FORBIDDEN" });
-	expect(owner.send("judge", { right: true })).toMatchObject({ ok: true });
+	// «Верно» is said about the player on the screen: without the move it was pressed for it counts for nobody.
+	expect(owner.send("judge", { right: true })).toMatchObject({ ok: false, code: "STALE" });
+	expect(owner.send("judge", { right: true, mark: owner.game().mark })).toMatchObject({ ok: true });
 	expect(watcher.game()).toMatchObject({ phase: "done", winner: 0 });
 });
 
@@ -258,6 +261,95 @@ test("another account in the same tab does not take over a seat; a lost player i
 	expect(back.you()).toMatchObject({ seat: 0, name: "Аня" });
 	expect(boris.game().seats[0]?.online).toBe(true);
 	expect(back.send("spin")).toMatchObject({ ok: true });
+});
+
+test("«Верно» pressed for one player never counts for the next one", async () => {
+	const { app, owner, people: [anya] } = await show();
+	const operator = screen(app, "op", "admin");
+	const seen = owner.game().mark;
+	expect(operator.send("turn", { seat: 1 })).toMatchObject({ ok: true });
+	expect(owner.send("judge", { right: true, mark: seen })).toMatchObject({ ok: false, code: "STALE", message: expect.stringContaining("Борис") });
+	expect(owner.game()).toMatchObject({ phase: "turn", turn: 1, winner: null });
+	// The move may come back to the same player: it is another move all the same.
+	expect(operator.send("turn", { seat: 0 })).toMatchObject({ ok: true });
+	expect(owner.send("judge", { right: false, mark: seen })).toMatchObject({ ok: false, code: "STALE" });
+	expect(anya.send("spin", { mark: seen })).toMatchObject({ ok: false, code: "STALE" });
+	expect(anya.send("spin", { mark: anya.game().mark })).toMatchObject({ ok: true });
+	// Two people correct the same points: the second one is told what they are now.
+	expect(operator.send("score", { seat: 2, was: 0, score: 500 })).toMatchObject({ ok: true });
+	expect(owner.send("score", { seat: 2, was: 0, score: 700 })).toMatchObject({ ok: false, code: "STALE", message: expect.stringContaining("500") });
+	expect(owner.game().seats[2]?.score).toBe(500);
+});
+
+test("a result the disk has not taken is told again, also after a restart, and keeps its accounts", async () => {
+	let full = true;
+	const told: Record<string, unknown>[] = [];
+	const round = (event: Record<string, unknown>) => {
+		if (full) throw Error("no space");
+		told.push(event);
+	};
+	const { dir, app, owner } = await show({ round });
+	app.close();
+	// The program starts again in the middle of the round, and only the organizer's page is there.
+	const second = lobby(dir, { round });
+	const desk = screen(second.app, "owner", "owner");
+	expect(desk.send("judge", { right: true, mark: owner.game().mark })).toMatchObject({ ok: true });
+	expect(desk.game()).toMatchObject({ phase: "done", winner: 0 });
+	second.app.close();
+	full = false;
+	const third = lobby(dir, { round });
+	expect(told).toMatchObject([{ round: "1000000/1", players: [{ name: "Аня", ticket: ticket(1), won: true }, { ticket: ticket(2) }, { ticket: ticket(3) }, { organizer: true }] }]);
+	third.app.close();
+	lobby(dir, { round });
+	expect(told).toHaveLength(1);
+});
+
+test("after a restart a seat still belongs to its account, whose ticket the site may have renewed", async () => {
+	const dir = await temp();
+	const person = "a".repeat(64);
+	const first = lobby(dir);
+	const page = screen(first.app, "seat-0", "player");
+	first.app.receive(page.key, { op: "identify", ticket: ticket(1), person, name: "Аня" });
+	first.app.close();
+	const { app } = lobby(dir);
+	const other = screen(app, "seat-0", "player");
+	app.receive(other.key, { op: "identify", ticket: ticket(2), person: "b".repeat(64), name: "Чужой" });
+	expect(other.last("seatTaken")).toBe(true);
+	app.receive(other.key, { op: "identify", ticket: ticket(2), name: "Чужой" });
+	expect(other.you().name).toBe("Аня");
+	const back = screen(app, "seat-0", "player");
+	app.receive(back.key, { op: "identify", ticket: ticket(3), person, name: "Анна" });
+	expect(back.last("seatTaken")).toBeUndefined();
+	expect(back.you().name).toBe("Анна");
+	// None of it is in a frame.
+	for (const secret of [person, ticket(1), ticket(3)]) expect(JSON.stringify([...other.frames, ...back.frames])).not.toContain(secret);
+});
+
+test("a game this version cannot read is put aside, not lost and not a lobby that never opens", async () => {
+	const { dir, app } = await show();
+	app.close();
+	const db = new DatabaseSync(join(dir, "wheel.sqlite"));
+	db.exec("UPDATE game SET json=replace(json,'\"v\":1','\"v\":2')");
+	const { app: again } = lobby(dir);
+	const owner = screen(again, "owner", "owner");
+	expect(owner.game().phase).toBe("setup");
+	expect(owner.desk().log?.at(-1)?.text).toContain("не удалось прочитать");
+	expect(String(db.prepare("SELECT json FROM unread").get()?.json)).toContain("КАРУСЕЛЬ");
+	db.close();
+});
+
+test("words added by a press that failed halfway are in the list once", async () => {
+	const dir = await temp();
+	const { app } = lobby(dir);
+	const owner = screen(app, "owner", "owner");
+	const db = new DatabaseSync(join(dir, "wheel.sqlite"));
+	db.exec("CREATE TRIGGER stop_write BEFORE INSERT ON answers BEGIN SELECT RAISE(ABORT,'full'); END;");
+	expect(owner.send("tasks-add", { text: "Корона — На голове" }, "press")).toMatchObject({ ok: false, code: "INTERNAL" });
+	db.exec("DROP TRIGGER stop_write");
+	db.close();
+	expect(owner.send("tasks-add", { text: "Корона — На голове" }, "press")).toMatchObject({ ok: true });
+	app.receive(owner.key, { op: "hello" });
+	expect(owner.desk().tasks).toHaveLength(1);
 });
 
 test("broken requests change nothing", async () => {

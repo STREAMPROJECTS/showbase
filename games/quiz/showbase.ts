@@ -83,7 +83,6 @@ const chunkBytes = 64 * 1024;
 const record = (x: unknown): x is Record<string, unknown> =>
 	typeof x === "object" && x !== null && !Array.isArray(x);
 
-const ticketPattern = /^[0-9a-f-]{36}$/;
 const mediaPattern = /^[0-9a-f]{64}$/;
 const packPattern = /^[0-9a-f]{64}$/;
 /** The engine names pack media by this address (games/sigame/host/Room.cs). */
@@ -171,7 +170,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	const packsDir = join(libraryDir, "packs");
 	mkdirSync(mediaDir, { recursive: true });
 	mkdirSync(packsDir, { recursive: true });
-	const lobbyStore = new LobbyStore(join(options.data, "quiz.sqlite"));
+	const lobbyStore = new LobbyStore(join(options.data, "quiz.sqlite"), (event) => options.round?.(event));
+	lobbyStore.reports.tell();
 	const library = new Library(join(libraryDir, "library.sqlite"));
 	const storage = options.storage ?? sharedStorage;
 	const peers = new Map<string, Peer>();
@@ -183,8 +183,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	let memberCount = 0;
 	let flushing = false;
 	let lobbyTimer: ReturnType<typeof setTimeout> | undefined;
-	/** Showbase tickets of the people on the site, for the stats after a game. */
-	const tickets = new Map<string, string>();
+	/** Showbase accounts of the people on the site, for the stats after a game. */
+	const { accounts } = lobbyStore;
 	const player = new URL(options.link("player"));
 	const join_ = { url: player.href, site: player.host, code: player.searchParams.get("room") ?? "" };
 	// The engine refuses a name that starts with «_», «@» or «*» (its own addresses): such a name used to start a
@@ -383,7 +383,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			member.state = "joined";
 			member.result = undefined;
 			if (member.seat === "Player") {
-				const ticket = [...member.peers].map((p) => tickets.get(p.actor.id)).find(Boolean);
+				const ticket = [...member.peers].map((p) => accounts.get(p.actor.id)?.ticket).find(Boolean);
 				if (ticket) game.tickets.set(member.name, ticket);
 			}
 		} else if (member.attempts < 4 && member.seat === "Player" && (result === "FreePlaceNotFound" || result === "PlaceIsOccupied")) {
@@ -566,9 +566,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			players.push({ name, ...(ticket ? { ticket } : {}), score, won: rank === 1 && score > 0, rank, seconds });
 		}
 		players.push({ organizer: true, showman: true, won: false, rank: null, seconds });
-		try {
-			options.round?.({ round: `${running.started}/${running.pack.id}`, seconds, drawn: 0, players });
-		} catch {}
+		lobbyStore.reports.add({ round: `${running.started}/${running.pack.id}`, seconds, drawn: 0, players });
+		lobbyStore.reports.tell();
 	}
 
 	// ---- packs ----
@@ -794,16 +793,12 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			try {
 				if (payload.op === "media") return sendMedia(peer, payload.id, payload.offset);
 				if (payload.op === "identify") {
-					if (typeof payload.ticket === "string" && ticketPattern.test(payload.ticket)) {
-						// A seat belongs to the account that first named it (one account has one ticket in a room):
-						// another account in the same tab gets a seat of its own, not this player's score.
-						const prior = tickets.get(peer.actor.id);
-						if (prior && prior !== payload.ticket && peer.actor.role === "player")
-							return send(peer, { type: "app", seatTaken: true });
-						tickets.set(peer.actor.id, payload.ticket);
-						const member = peer.member;
-						if (game && member?.state === "joined" && member.seat === "Player") game.tickets.set(member.name, payload.ticket);
-					}
+					// A seat belongs to the account that first named it: another account in the same tab gets a seat
+					// of its own, not this player's score.
+					if (!accounts.claim(peer.actor.id, payload, peer.actor.role !== "player"))
+						return send(peer, { type: "app", seatTaken: true });
+					const ticket = accounts.get(peer.actor.id)?.ticket, member = peer.member;
+					if (ticket && game && member?.state === "joined" && member.seat === "Player") game.tickets.set(member.name, ticket);
 					const name = typeof payload.name === "string" ? payload.name.replace(/\s+/g, " ").trim().slice(0, 40) : "";
 					if (name && !peer.member && peer.actor.role === "player") peer.actor.name = name;
 					return;

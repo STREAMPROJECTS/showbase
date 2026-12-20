@@ -35,10 +35,11 @@ byId("tools").append(onAir, soundButton(sounds));
 async function send(op: string, data?: Record<string, unknown>) {
 	// A double click is one press. Another press waits for its turn: a quick hand seats a player right after it has
 	// chosen the round.
-	const key = JSON.stringify([op, data]);
+	const mark = game?.mark;
+	const key = JSON.stringify([op, data, mark]);
 	if (underway.has(key)) return { ok: false };
 	underway.add(key);
-	const done = queue.then(() => act(session, op, data));
+	const done = queue.then(() => act(session, op, { ...data, ...(mark ? { mark } : {}) }));
 	queue = done.catch(() => undefined);
 	try {
 		return await done;
@@ -128,6 +129,20 @@ function sectorGrid(g: GameView) {
 	return h("div", { class: "sectors", role: "group", "aria-label": "Выпавший сектор" },
 		...unique.map(({ sector, index }) => h("button", { type: "button", class: sector.label === now ? "on" : "", "aria-pressed": String(sector.label === now), text: sector.kind === "points" ? sector.label : sectorNames[sector.kind], onclick: () => void send("sector", { index }) })));
 }
+/** The move has just gone to somebody else: the hand on its way to «Верно» meant the previous player. */
+let shownMark: string | undefined, fresh = false;
+function moveChanged(mark: string | undefined) {
+	if (mark === shownMark) return;
+	const first = shownMark === undefined;
+	shownMark = mark;
+	fresh = !first && mark !== undefined;
+	if (fresh)
+		setTimeout(() => {
+			if (shownMark !== mark) return;
+			fresh = false;
+			draw();
+		}, 600);
+}
 function controls(g: GameView, d: DeskView): (HTMLElement | null)[] {
 	if (g.phase === "done")
 		return d.owner
@@ -147,7 +162,7 @@ function controls(g: GameView, d: DeskView): (HTMLElement | null)[] {
 			: [h("p", { class: "quiet", text: seat.online ? "Отвечает со своего экрана." : "Игрок не на связи. Подождите его или ответьте за него сами." }),
 				button("Отвечать за игрока", () => send("desk", { seat: g.turn, on: true }))]),
 		d.owner && answers ? h("div", { class: "judge" }, h("span", { class: "quiet small", text: "Игрок назвал слово вслух:" }),
-			h("div", { class: "row-buttons" }, button("Верно", () => send("judge", { right: true }), { class: "good" }), button("Неверно", () => send("judge", { right: false })))) : null,
+			h("div", { class: "row-buttons" }, button("Верно", () => send("judge", { right: true }), { class: "good", disabled: fresh }), button("Неверно", () => send("judge", { right: false }), { disabled: fresh }))) : null,
 	];
 }
 function seatTools(g: GameView, n: number) {
@@ -159,7 +174,7 @@ function seatTools(g: GameView, n: number) {
 		seat.desk && desk?.hall.some((p) => p.seat === n) ? button("Вернуть игроку", () => send("desk", { seat: n, on: false }), { title: "Игрок снова отвечает со своего экрана" }) : null,
 		button("Очки", async () => {
 			const value = await askDialog({ title: `Очки: ${seat.name}`, label: "Сколько должно быть", value: String(seat.score), type: "number", action: "Исправить" });
-			if (value !== null) await send("score", { seat: n, score: value.trim() === "" ? -1 : Number(value) });
+			if (value !== null) await send("score", { seat: n, was: seat.score, score: value.trim() === "" ? -1 : Number(value) });
 		}));
 }
 function round(g: GameView, d: DeskView) {
@@ -288,7 +303,10 @@ function draw() {
 const update = calm(draw);
 session.onFrame((frame) => {
 	const next = frame as unknown as { game?: GameView; desk?: DeskView };
-	if (next.game) game = next.game;
+	if (next.game) {
+		game = next.game;
+		moveChanged(game.mark);
+	}
 	if (next.desk) {
 		const tasks = next.desk.tasks ?? desk?.tasks;
 		desk = tasks ? { ...next.desk, tasks } : next.desk;

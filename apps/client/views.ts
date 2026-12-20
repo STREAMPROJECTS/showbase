@@ -609,6 +609,7 @@ function settings(m: Model) {
 			<div class="button-row"><button class="pill" type="button" data-act="pick-package"${dis(!ready)}>${icon("plus")}Установить игру из файла</button></div></section>
 		<section class="page-card" data-part="results"><h2>Результаты и прошедшие лобби</h2>
 			<p class="quiet">Результаты раундов хранятся на этом компьютере: кто играл, места и счёт. Таблица открывается в Excel.</p>
+			${r.unsent ? `<p class="notice">${icon("warning")}Ждут отправки в профили игроков: раундов ${r.unsent}. Showbase отправит их сам, когда сайт ответит.</p>` : ""}
 			<div class="button-row"><button class="pill" type="button" data-act="export-results"${dis(!ready)}>${icon("download-simple")}Сохранить результаты</button></div>
 			<p class="quiet">${r.past?.count ? `Прошедшие лобби: ${r.past.count}, занимают ${size(r.past.bytes) || "меньше 1 КБ"}. Открыть их снова нельзя, через ${r.past.days} дней они удаляются сами.` : "Прошедших лобби на диске нет."}</p>
 			${r.past?.count ? `<div class="button-row"><button class="pill" type="button" data-act="clear-rooms"${dis(!idle(m))}>${icon("x")}Удалить сейчас</button></div>` : ""}</section>

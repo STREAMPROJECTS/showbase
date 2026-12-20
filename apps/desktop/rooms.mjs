@@ -2,7 +2,7 @@
 // people's names and seats longer than anybody needs them. The results stay in the organizer's journal.
 import { existsSync, lstatSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { keep, readJournal, roomResults } from "./results.mjs";
+import { collect } from "./results.mjs";
 
 const day = 24 * 60 * 60 * 1000;
 /** A lobby older than this goes by itself when Showbase starts. */
@@ -42,18 +42,16 @@ export function pastRooms(root, active) {
 	});
 }
 /**
- * Removes closed lobbies last used before `before` (and every rehearsal). The results of a lobby go to the journal
- * first; a lobby whose results cannot be read or kept stays where it is.
+ * Removes closed lobbies last used before `before` (and every rehearsal). Every round of a lobby has to be in the
+ * journal first; a lobby whose results cannot be read or kept stays where it is.
  */
 export function clearRooms(root, { active, before = Date.now() - keepDays * day } = {}) {
-	const known = new Set(readJournal(root).map((row) => row.room));
 	let removed = 0, bytes = 0, left = 0;
 	for (const room of pastRooms(root, active)) {
 		if (!room.rehearsal && room.at >= before) continue;
 		const dir = join(root, "rooms", room.id);
 		try {
-			if (!room.rehearsal && !known.has(room.id))
-				for (const row of roomResults(dir, room.id)) keep(root, { at: Math.round(room.at), ...row });
+			if (!room.rehearsal) collect(root, dir, room.id, Math.round(room.at));
 			rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 			removed++;
 			bytes += room.bytes;

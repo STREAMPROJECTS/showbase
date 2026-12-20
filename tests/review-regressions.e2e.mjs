@@ -24,9 +24,9 @@ const engine = resolve("games/sigame/host/bin/Release/net10.0/win-x64/sigame-hos
 // A developer shell must not route the fixture to other services.
 for (const key of Object.keys(process.env)) if (key.startsWith("SHOWBASE_")) delete process.env[key];
 
-test("Twitch keeps the invitation of both games", () => {
+test("Twitch keeps the invitation of every game", () => {
 	const flow = new TwitchFlow("https://site.example", randomBytes(32).toString("base64url"));
-	for (const path of ["lotomal", "quiz"]) {
+	for (const path of ["lotomal", "quiz", "wheel"]) {
 		const returnTo = `/${path}/?room=ABCDEF12`;
 		const { cookie } = flow.begin(new URLSearchParams({ returnTo }));
 		assert.equal(flow.read(cookie).route, returnTo);

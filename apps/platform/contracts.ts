@@ -368,9 +368,14 @@ export const roundResults = z.strictObject({
 export type RoundResults = z.infer<typeof roundResults>;
 export interface PlayTicket {
 	ticket: string;
+	/** The same for this account in this room as long as the room exists; the ticket is renewed after twelve hours. */
+	person: string;
 	name: string;
 	avatar: string | null;
 }
+/** Names an account inside one room only: it says nothing about the account in another room. */
+export const personOf = async (room: string, user: string) =>
+	Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`showbase-person/${room}/${user}`))).toString("hex");
 export interface StatsTotals {
 	games: number;
 	wins: number;

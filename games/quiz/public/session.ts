@@ -34,7 +34,7 @@ const roleNames: Record<Role, string> = {
 	player: "Игрок",
 	spectator: "Зритель",
 	owner: "Ведущий",
-	admin: "Ведущий",
+	admin: "Оператор",
 	overlay: "Сцена OBS",
 };
 
@@ -96,6 +96,7 @@ function status(next: Status) {
 // ---- the account of a player on the site ----
 interface Account {
 	ticket: string;
+	person?: string;
 	name: string;
 	avatar?: string;
 }
@@ -334,6 +335,7 @@ async function joined() {
 		command({
 			op: "identify",
 			ticket: account.ticket,
+			...(account.person ? { person: account.person } : {}),
 			name: account.name,
 			avatar: account.avatar,
 		});

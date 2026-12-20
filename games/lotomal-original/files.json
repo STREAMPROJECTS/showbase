@@ -8,7 +8,7 @@
   "public/entry-felt.webp": "b5008d96379eae6e8aa03a82e2de4206608c05176101fe1dae2a12075b91def1",
   "public/entry-sticker.webp": "63b65a4c708f5c3bf43543c15d49c6c3f8bcf8dde9b0f31d87a64878a3197a4e",
   "public/icons.svg": "064f8231cf8ecd93cf244794203dd179142555567b7dcc9a0e614dd00e2a1758",
-  "public/index.html": "d8ee834e792b33a8f64d52a6f953e15a913cd40ebd799044796e374f1052f3e8",
+  "public/index.html": "08dc967cf28cc6c2d5c6315d3acff6ed54dd4681263658535276ec81a8e871c4",
   "public/inter-cyr.woff2": "71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075",
   "public/inter-lat.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
   "public/Inter-OFL.txt": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
@@ -36,7 +36,7 @@
   "rules/package.json": "a7f9006b16f687ab9804b8e6d3299626ee5f8709ce5456c3f3f6b6839871464c",
   "rules/rows.js": "957a300cfac8d9336aea3fe8229e52c4d5ebd57d83fdf1e5fb8e94dc21a59645",
   "rules/util.js": "cf6a900108a0e1d6faba10ff374767338a6276117ff91c466ad2fbbc5b1225e4",
-  "showbase-session.js": "2f0c74874d38fa3a3f1c41c1022dfd267cdc8d1f3f3476f5550c3aa3b3351d3c",
-  "showbase.mjs": "47929b1cf98c1b832c8c51ae5642cbba2149c847b6f29c2144fe57bae734146c",
-  "state.mjs": "1dd9bcd2b2e01a443a93e8cc6e72c134c3a671978d600df4fa01c22570de4269"
+  "showbase-session.js": "91d42da78a320ba6e5b5489379ab746ed859f2cf0d86ea65af7f25f1d213d4df",
+  "showbase.mjs": "004e4f06359b1cc761074c91c80e4c889514e443550412235bc2ad488ba231d6",
+  "state.mjs": "faf58e60bf32d9df93751ee5df954fe175ede770d197f29a0ec2bf44604de8b0"
 }

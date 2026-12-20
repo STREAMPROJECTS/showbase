@@ -565,6 +565,7 @@ namespace Showbase
             {
                 Presence(true);
                 AutoUpdate();
+                AskForRounds();
                 if (Visible && tab == "streams" && DateTime.UtcNow >= lastStreamsCheck.AddSeconds(60))
                     LoadStreams();
             };
@@ -2108,7 +2109,10 @@ namespace Showbase
             if (closing || r.RequestMessage.RequestUri.GetLeftPart(UriPartial.Authority) != sessionOrigin.GetLeftPart(UriPartial.Authority))
                 throw new OperationCanceledException();
             var user = s["user"] as Dictionary<string, object>;
+            var before = accountId;
             accountId = FieldValue(user, "id");
+            if (accountId != before)
+                nextRounds = DateTime.MinValue;
             twitchLinked = FieldValue(user, "twitchLinked") == "True";
             discovery = FieldValue(user, "discoveryEnabled") == "True";
             displayName = user == null ? "" : Convert.ToString(user["name"]);

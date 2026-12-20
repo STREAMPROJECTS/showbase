@@ -297,10 +297,13 @@ export class Room<S, P> {
 	operators() {
 		return this.db
 			.prepare(
-				"SELECT id,name FROM sessions WHERE role='admin' AND id NOT IN (SELECT session FROM removed_guests) ORDER BY rowid",
+				`SELECT id,name,n,id IN (SELECT session FROM removed_guests) AS gone FROM
+				(SELECT id,name,ROW_NUMBER() OVER (ORDER BY rowid) AS n FROM sessions WHERE role='admin') ORDER BY n`,
 			)
 			.all()
-			.map((row) => ({ id: String(row.id), name: String(row.name), role: "admin" as const }));
+			.filter((row) => !row.gone)
+			// An operator signs in nowhere: the page calls everybody the same, the number tells them apart for good.
+			.map((row) => ({ id: String(row.id), name: /^(Ведущий|Оператор)$/.test(String(row.name)) ? `Оператор ${row.n}` : String(row.name), role: "admin" as const }));
 	}
 	detach(id: string) {
 		this.db

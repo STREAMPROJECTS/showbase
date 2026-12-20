@@ -1595,7 +1595,7 @@
               markedCells = syncedMarks;
               cardNeedsRefresh = true;
               sessionStorage.setItem('markedCells', JSON.stringify([...markedCells]));
-              alreadyWon = false;
+              winShown = false;
               alreadyNotified14 = false;
             }
             updateDrawnNumbersDisplay();
@@ -1738,7 +1738,8 @@
           markedCells.clear();
           drawnNumbers.clear();
           drawnOrder = [];
-          alreadyWon = false;
+          closeWinModal();
+          winShown = false;
           alreadyNotified14 = false;
           gameScreenShown = true;
           sessionStorage.setItem('cardNumbers', JSON.stringify(cardNumbers));
@@ -1779,7 +1780,7 @@
           if (!sameNumberSet(nextMarks, markedCells)) {
             markedCells = nextMarks;
             sessionStorage.setItem('markedCells', JSON.stringify([...markedCells]));
-            alreadyWon = false;
+            winShown = false;
             alreadyNotified14 = false;
           }
           updateDrawnNumbersDisplay();
@@ -2295,7 +2296,7 @@
       currentLobbyId = null; isAdmin = false; gameScreenShown = false;
       leaderboardRows = []; leaderboardRound = 0; leaderboardLobby = '';
       cardNumbers = []; markedCells.clear(); drawnNumbers.clear(); drawnOrder = [];
-      alreadyWon = false; alreadyNotified14 = false;
+      winShown = false; alreadyNotified14 = false;
       resetChatCache(null);
       updateChatClearButtons();
       lastKnownVersion = -1;
@@ -2679,10 +2680,13 @@
       if (!currentLobbyId) return;
       const requestedLobbyId = currentLobbyId;
       const mySeq = ++markSeq;
+      const round = leaderboardRound;
       markSyncPendingCount += 1;
       try {
         const resp = await sendAPIRaw({ action: 'mark_cell', userId, lobbyId: requestedLobbyId, number, marked });
-        if (requestedLobbyId !== currentLobbyId) return;
+        // Showbase: an answer of the previous round says nothing about the new card.
+        if (requestedLobbyId !== currentLobbyId || round !== leaderboardRound) return;
+        if (Array.isArray(resp?.markedCells)) cardClosed(resp.markedCells);
         if (mySeq !== markSeq) return; // a newer click is in flight, its ack will reconcile
         if (resp && Array.isArray(resp.markedCells)) {
           const next = new Set(resp.markedCells.map(Number).filter(Number.isFinite));
@@ -2931,7 +2935,11 @@
       if (incomingLobby && currentLobbyId && incomingLobby !== currentLobbyId) return;
       if (incomingLobby !== leaderboardLobby) { leaderboardRows = []; leaderboardRound = 0; leaderboardLobby = incomingLobby; }
       if (incomingRound && incomingRound < leaderboardRound) return;
-      if (incomingRound !== leaderboardRound) { leaderboardRows = []; leaderboardRound = incomingRound; }
+      if (incomingRound !== leaderboardRound) {
+        // Showbase: a page that slept through the start of a round must not keep the window of the last one.
+        if (leaderboardRound) { closeWinModal(); winShown = false; }
+        leaderboardRows = []; leaderboardRound = incomingRound;
+      }
       if (Array.isArray(msg.leaderboard)) leaderboardRows = msg.leaderboard;
       else if (Array.isArray(msg.updates)) {
         const byId = new Map(msg.updates.map(p => [p.id,p]));
@@ -2957,7 +2965,8 @@
     }
 
     let alreadyNotified14 = false;
-    let alreadyWon = false;
+    // Showbase: the window opens once a round, and only after the Host has counted the last cell.
+    let winShown = false;
 
     function checkWinLocal() {
       const allNums = [];
@@ -2972,16 +2981,16 @@
         alreadyNotified14 = true;
         sendWS({ type: 'chat_message', text: '⚡ У меня закрыто 14/15! Почти ЛОТО!' });
       }
-
-      // Победа — только один раз, без mark_cell -1
-      if (total > 0 && marked === total && !alreadyWon) {
-        alreadyWon = true;
-        // Finish announcements are emitted only by the authoritative server.
-        showWinModal();
-      }
+    }
+    function cardClosed(counted) {
+      const own = new Set(counted.map(Number));
+      const all = cardNumbers.flat().filter(Boolean);
+      if (all.length > 0 && all.every(n => own.has(Number(n)))) showWinModal();
     }
 
     function showWinModal() {
+      if (winShown) return;
+      winShown = true;
       document.getElementById('winModal').classList.add('show');
       playSound('win');
       // Profile statistics come from the server; closing a card is not another first-place win.

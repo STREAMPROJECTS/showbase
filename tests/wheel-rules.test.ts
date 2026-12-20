@@ -186,7 +186,9 @@ test("three tours lead to the final of their winners and to the super game", () 
 	const paused = pause(pause(still, true, 3000), false, 13_000);
 	expect(now(paused).until).toBe(11_000 + thinkMs);
 	expect(now(word(still, "холод", 1000 + thinkMs))).toMatchObject({ phase: "done", winner: null });
-	expect(now(judge(still, false, 3000))).toMatchObject({ phase: "done", winner: null });
+	// Said aloud or typed, an answer is worth the same.
+	expect(now(judge(still, false, 3000))).toMatchObject({ phase: "think", until: 1000 + thinkMs });
+	expect(now(judge(still, false, 1000 + thinkMs))).toMatchObject({ phase: "done", winner: null });
 	const won = judge(still, true, 3000);
 	expect(now(won).winner).toBe(0);
 	// After the super game everybody may play again.

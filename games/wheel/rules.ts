@@ -38,6 +38,8 @@ export interface Round {
 	phase: Exclude<Phase, "setup">;
 	seats: Seat[];
 	turn: number;
+	/** Grows whenever the move goes to somebody (0.9; absent in a round begun by an older version). */
+	turns?: number;
 	open: string[];
 	used: string[];
 	sector: number | null;
@@ -90,6 +92,27 @@ export function initial(): State {
 		round: null, tours: 0, winners: [], champion: null, played: [], note: null, log: [],
 	};
 }
+
+/** A saved game this version can go on with, or nothing. */
+export function readState(json: string): State | undefined {
+	try {
+		const state = JSON.parse(json) as State;
+		const { round, setup } = state;
+		const person = (p: Person | null) => p === null || (typeof p.name === "string" && (p.id === null || typeof p.id === "string"));
+		const good =
+			state.v === 1 && Number.isSafeInteger(state.move) && Number.isSafeInteger(state.rounds) && Array.isArray(state.log) &&
+			[state.winners, state.played].every(Array.isArray) && setup.kind in roundTitles && setup.seats.every(person) &&
+			typeof setup.word === "string" && typeof setup.hint === "string" &&
+			(round === null ||
+				(typeof round.word === "string" && round.alphabet in alphabets && [round.open, round.used].every(Array.isArray) &&
+					round.seats.length > 0 && round.seats.every((s) => person(s) && Number.isFinite(s.score) && Number.isFinite(s.safe)) && round.turn in round.seats));
+		return good ? state : undefined;
+	} catch {
+		return undefined;
+	}
+}
+/** Names the move a page shows: a press made for another move is refused instead of going to the wrong player. */
+export const markOf = (round: Round) => `${round.number}.${round.turns ?? 0}`;
 
 // ---------- the word ----------
 const clean = (text: string) => text.normalize("NFC").replace(/\p{Cc}/gu, " ").replace(/[‐‑–—]/g, "-").replace(/\s+/g, " ").trim();
@@ -165,6 +188,7 @@ function pass(next: Draft, now: number) {
 	const round = next.round;
 	round.sector = null;
 	round.streak = 0;
+	round.turns = (round.turns ?? 0) + 1;
 	if (!left(round)) return finish(next, null, now);
 	for (let step = 1; step <= round.seats.length; step++) {
 		const seat = (round.turn + step) % round.seats.length;
@@ -253,7 +277,7 @@ export function start(state: State, now: number): State {
 		alphabet: alphabetOf(text) ?? "ru",
 		phase: kind === "super" ? "letters" : "turn",
 		seats: people.map((p) => ({ ...p, desk: p.id === null, score: 0, safe: 0, out: false })),
-		turn: 0,
+		turn: 0, turns: 0,
 		open: [], used: [], sector: null, spin: null, streak: 0, alone: 0, box: null,
 		limit: kind === "super" ? Math.ceil(letters(text).length / 2) : 0,
 		until: null, winner: null, started: now, finished: null, reported: false,
@@ -431,8 +455,6 @@ export function word(state: State, text: string, now: number): State {
 export function judge(state: State, right: boolean, now: number): State {
 	const next = edit(state);
 	inPhase(next, "turn", "letter", "think");
-	// «Нет» of the organizer in the super game is the end of it.
-	if (!right && next.round.kind === "super") next.round.until = Math.min(next.round.until ?? now, now);
 	answer(next, right, now);
 	return next;
 }
@@ -454,6 +476,7 @@ export function giveTurn(state: State, seat: number, now: number): State {
 	if (!["turn", "letter", "open", "box"].includes(round.phase)) refuse("BAD_PHASE", "Сейчас ход передать нельзя.");
 	if (!round.seats[seat] || round.seats[seat]?.out) refuse("BAD_SEAT", "Этот игрок уже выбыл.");
 	round.turn = seat;
+	round.turns = (round.turns ?? 0) + 1;
 	round.phase = "turn";
 	round.sector = null;
 	round.streak = 0;

@@ -95,6 +95,7 @@ run(csc, [
 	`/resource:${resolve("apps/desktop/assets/showbase-text.ttf")},showbase-text.ttf`,
 	`/resource:${resolve("apps/desktop/assets/navigation.png")},navigation.png`,
 	resolve("apps/desktop/Updates.cs"),
+	resolve("apps/desktop/RoundReports.cs"),
 	`/resource:${resolve("apps/desktop/assets/release-public.xml")},release-public.xml`,
 ]);
 const copy = (from, to) => {
@@ -165,6 +166,7 @@ for (const name of readdirSync("dist/games/wheel/public").filter((file) => file.
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
+copy("apps/desktop/outbox.mjs", join(runtime, "outbox.mjs"));
 copy("apps/desktop/rooms.mjs", join(runtime, "rooms.mjs"));
 copy("apps/desktop/readiness.mjs", join(runtime, "readiness.mjs"));
 copy("apps/desktop/way-in.mjs", join(runtime, "way-in.mjs"));

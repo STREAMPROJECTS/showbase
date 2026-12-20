@@ -260,7 +260,7 @@
 		save();
 		hideNotice();
 		await accountReady;
-		if (account?.ticket) command({ op: "identify", ticket: account.ticket, name: account.name, avatar: account.avatar });
+		if (account?.ticket) command({ op: "identify", ticket: account.ticket, ...(account.person ? { person: account.person } : {}), name: account.name, avatar: account.avatar });
 		becomeReady();
 	}
 	const messages = {

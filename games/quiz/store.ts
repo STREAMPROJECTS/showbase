@@ -2,6 +2,7 @@
 // library shared by all rooms. The game itself lives in the original SIGame engine process and is
 // not written to disk (a Host restart ends a running game; the lobby and the packs stay).
 import { DatabaseSync } from "node:sqlite";
+import { Accounts, Reports } from "../../packages/sdk/room-app.js";
 import type { StoredPack } from "./model.js";
 import type { Rules, Times } from "./public/rules.js";
 
@@ -21,10 +22,14 @@ export interface Lobby {
 
 export class LobbyStore {
 	private db: DatabaseSync;
-	constructor(file: string) {
+	readonly accounts: Accounts;
+	readonly reports: Reports;
+	constructor(file: string, round: (event: Record<string, unknown>) => void) {
 		this.db = new DatabaseSync(file);
 		this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=2000;
 		CREATE TABLE IF NOT EXISTS lobby(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL, saved INTEGER NOT NULL);`);
+		this.accounts = new Accounts(this.db);
+		this.reports = new Reports(this.db, round);
 	}
 	/** The saved lobby as written; the room checks it (older versions kept `mode` and `oral`). */
 	load(): Record<string, unknown> | undefined {
@@ -37,6 +42,7 @@ export class LobbyStore {
 			.run(JSON.stringify(lobby), now);
 	}
 	close() {
+		this.reports.close();
 		this.db.close();
 	}
 }

@@ -82,8 +82,10 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 	const decoded = new WeakMap();
 	// Accounts proved by a platform ticket, by seat. A seat keeps its ticket when a new lobby gives it a new user id.
 	// Display names stay claims of the browser.
-	const accounts = new Map();
+	const accounts = state.accounts;
 	let closed = false;
+	/** Finished rounds the Host has not written down yet. */
+	let unsaid = [];
 
 	function lobbyNotice() {
 		const lobby = state.lobby();
@@ -133,8 +135,21 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 	}
 	function finished(before) {
 		const lobby = state.lobby();
-		if (!before || !lobby || lobby.id !== before.id || before.status !== "playing" || lobby.status !== "finished")
-			return;
+		if (before && lobby && lobby.id === before.id && before.status === "playing" && lobby.status === "finished") unsaid.push(result(lobby));
+		if (unsaid.length) tell();
+	}
+	/** The round is over whatever happens to its record: a disk that is full now may have room a move later. */
+	function tell() {
+		unsaid = unsaid.filter((event) => {
+			try {
+				round(event);
+				return false;
+			} catch {
+				return true;
+			}
+		});
+	}
+	function result(lobby) {
 		const seconds = Math.max(0, Math.min(14400, Math.round((lobby.finished_at - lobby.started_at) / 1000)));
 		const ranks = new Map((lobby.finishers ?? []).map((f) => [f.userId, f.rank]));
 		const tickets = new Map();
@@ -151,7 +166,7 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 				seconds,
 			});
 		}
-		round({ round: `${lobby.id}/${lobby.started_at}`, seconds, drawn: lobby.drawn.length, players });
+		return { round: `${lobby.id}/${lobby.started_at}`, seconds, drawn: lobby.drawn.length, players };
 	}
 	// Test players take seats through the same commands as people and cover a number a little later than it is drawn.
 	const testers = testNames.slice(0, practice).map((name, i) => {
@@ -315,19 +330,25 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 		// A player's seat and card belong to the account that first named it: the site gives one account the
 		// same ticket in a room. Another account in the same tab (sign-out, sign-in) gets a seat of its own
 		// instead of the previous player's card and results; the first account coming back keeps its card.
+		// The site renews a ticket after twelve hours; `person` is the same person all the time.
+		const person = text(value.person, 64) && /^[0-9a-f]{64}$/.test(value.person) ? value.person : undefined;
 		const prior = accounts.get(peer.role);
-		if (prior && prior.ticket !== value.ticket && peer.role.startsWith("player")) {
+		const same = prior && (prior.person && person ? prior.person === person : prior.ticket === value.ticket);
+		if (prior && !same && peer.role.startsWith("player")) {
 			deliver(peer, { seatTaken: true });
 			return;
 		}
 		const name = typeof value.name === "string" ? value.name.trim().slice(0, 40) : "";
 		const avatar = profilePicture(value.avatar, site);
-		accounts.set(peer.role, { ticket: value.ticket });
+		if (!prior || prior.ticket !== value.ticket || prior.person !== person) state.account(peer.role, { ticket: value.ticket, person: person ?? (same ? prior.person : undefined) });
 		if (name) state.profile(id, name, avatar ?? state.store.getUser(id)?.avatar);
 	}
 
 	ensureLobby();
 	seatTesters();
+	// The program may have ended between the last cell and the record: the Host knows the rounds it has.
+	if (state.lobby()?.status === "finished") unsaid.push(result(state.lobby()));
+	tell();
 	return {
 		manifest,
 		connect(key, actor, out, relay = true) {

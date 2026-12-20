@@ -228,6 +228,7 @@ test("a ticket is reused for its room, renewed after twelve hours and capped per
 		ticket: expect.stringMatching(
 			/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
 		),
+		person: expect.stringMatching(/^[0-9a-f]{64}$/),
 		name: "Анна",
 		avatar: null,
 	});
@@ -242,8 +243,12 @@ test("a ticket is reused for its room, renewed after twelve hours and capped per
 		Date.now() - statsLimits.ticketReuseMs - 1000,
 		String(first.body.ticket),
 	);
-	const renewed = await anna.ticketId("ABCD1234");
+	const later = await anna.ticket("ABCD1234");
+	const renewed = later.body.ticket;
 	expect(renewed).not.toBe(first.body.ticket);
+	// The ticket is new, the person is the same: a seat in the game stays with them. In another room it is another name.
+	expect(later.body.person).toBe(first.body.person);
+	expect((await anna.ticket("FFFF0000")).body.person).not.toBe(first.body.person);
 	// Live tickets count towards the cap; expired ones are pruned first.
 	for (let i = 0; i < statsLimits.ticketsPerUser - 3; i++)
 		app.sql(
@@ -476,6 +481,7 @@ test("hosted adapter fails closed before stats.sql and maps database failures", 
 	reply = () => Response.json(ticket);
 	expect(await store.issueTicket("ABCD1234", ctx)).toEqual({
 		ticket,
+		person: expect.stringMatching(/^[0-9a-f]{64}$/),
 		name: "Аня",
 		avatar: "https://static-cdn.jtvnw.net/a.png",
 	});

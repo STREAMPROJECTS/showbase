@@ -702,7 +702,7 @@ namespace Showbase
             {
                 var row = entry as Dictionary<string, object>;
                 var device = row == null ? "" : FieldValue(row, "device");
-                if (device == keep || FieldValue(row, "active") == "True" || !Regex.IsMatch(device, @"\A[a-f0-9]{64}\z"))
+                if (device == keep || UnsentDevices().Contains(device) || FieldValue(row, "active") == "True" || !Regex.IsMatch(device, @"\A[a-f0-9]{64}\z"))
                     continue;
                 using (var response = await Post("/api/devices", new { device = device }))
                     released |= response.IsSuccessStatusCode;
@@ -715,6 +715,16 @@ namespace Showbase
             await SetDiscovery(true);
         }
 
+        List<string> UnsentDevices()
+        {
+            var list = new List<string>();
+            object rows;
+            if (state != null && state.TryGetValue("unsentDevices", out rows) && rows is System.Collections.IEnumerable)
+                foreach (var row in (System.Collections.IEnumerable)rows)
+                    list.Add(Convert.ToString(row));
+            return list;
+        }
+
         async void AutoDevice()
         {
             bool running = Flag("running") && Flag("publicPilot");
@@ -723,7 +733,8 @@ namespace Showbase
             if (onAir != presenceLive)
                 Presence(onAir);
             string code = Value("code"), pairing = Value("pairingId");
-            if (!running && deviceCode.Length != 0)
+            // The site counts a round only while the lobby's registration stands.
+            if (!running && deviceCode.Length != 0 && !UnsentDevices().Contains(devicePairing))
             {
                 string oldCode = deviceCode, oldPairing = devicePairing;
                 deviceCode = devicePairing = deviceAttempt = "";
@@ -766,108 +777,72 @@ namespace Showbase
             Render();
         }
 
-        // Results of a finished round are counted in the players' Showbase profiles. Players are identified
-        // by tickets their own signed-in pages issued; the Host never holds a player's session.
-        async void ReportRound(Dictionary<string, object> message)
-        {
-            if (accountId.Length == 0)
-                return;
-            object raw, seconds;
-            if (!message.TryGetValue("players", out raw) || !(raw is System.Collections.IEnumerable) ||
-                !message.TryGetValue("seconds", out seconds) || !(seconds is int))
-                return;
-            var players = new List<object>();
-            string ownTicket = null;
-            foreach (var entry in (System.Collections.IEnumerable)raw)
-            {
-                var player = entry as Dictionary<string, object>;
-                if (player == null || players.Count >= 1000)
-                    continue;
-                // The organizer's own seat is counted with a ticket this signed-in client asks for itself.
-                if (player.ContainsKey("organizer") && Object.Equals(player["organizer"], true))
-                {
-                    if (ownTicket == null)
-                        ownTicket = await OwnTicket(FieldValue(message, "room")) ?? "";
-                    if (ownTicket.Length == 0)
-                        continue;
-                    var counted = new Dictionary<string, object> { { "ticket", ownTicket } };
-                    foreach (var key in new[] { "won", "rank", "seconds" })
-                        if (player.ContainsKey(key))
-                            counted[key] = player[key];
-                    player = counted;
-                }
-                players.Add(player);
-            }
-            if (players.Count == 0)
-                return;
-            // A slow site (the request times out after 8 s) or a dropped connection is retried for about ten
-            // minutes, batch by batch; one failed batch no longer drops the rest of the round. The site counts a
-            // round once, so a repeat after a lost answer adds nothing. Only sign-out or closing stops it.
-            int epoch = originGeneration, unsent = 0;
-            int[] waits = { 2, 4, 8, 30, 60, 120, 300 };
-            for (int i = 0; i < players.Count; i += 80)
-            {
-                var batch = players.GetRange(i, Math.Min(80, players.Count - i));
-                bool sent = false;
-                for (int attempt = 0; !sent; attempt++)
-                {
-                    try
-                    {
-                        using (var response = await Post("/api/results", new Dictionary<string, object>
-                        {
-                            { "room", FieldValue(message, "room") }, { "device", FieldValue(message, "device") },
-                            { "gameId", FieldValue(message, "gameId") }, { "round", FieldValue(message, "round") },
-                            { "seconds", seconds }, { "players", batch }
-                        }))
-                        {
-                            // A refusal (4xx other than 429) will not change on a repeat: the batch is settled.
-                            if (response.IsSuccessStatusCode || (int)response.StatusCode < 500 && response.StatusCode != (HttpStatusCode)429)
-                                sent = true;
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        if (closing || epoch != originGeneration)
-                            return;
-                    }
-                    catch
-                    {
-                    }
-                    if (sent)
-                        break;
-                    if (attempt >= waits.Length)
-                    {
-                        unsent += batch.Count;
-                        break;
-                    }
-                    await Task.Delay(waits[attempt] * 1000);
-                    if (closing || epoch != originGeneration)
-                        return;
-                }
-            }
-            if (unsent > 0 && !closing)
-            {
-                notice = "Результаты раунда не дошли до сайта (игроков: " + unsent + "), в профилях они не засчитаны. Проверьте соединение.";
-                Render();
-            }
-        }
+        // Finished rounds go to the players' profiles one after another, with this organizer's session. The service
+        // keeps each of them on the disk until the site has answered for good (outbox.mjs, RoundReports.cs).
+        readonly Queue<Dictionary<string, object>> rounds = new Queue<Dictionary<string, object>>();
+        readonly HashSet<string> roundsToldLater = new HashSet<string>();
+        string roundUnderway = "";
+        DateTime nextRounds = DateTime.MinValue;
 
-        async Task<string> OwnTicket(string room)
+        void Tell(object command)
         {
             try
             {
-                using (var response = await Post("/api/play-ticket", new Dictionary<string, object> { { "room", room } }))
+                if (broker != null && acknowledged && !broker.HasExited)
+                    broker.StandardInput.WriteLine(json.Serialize(command));
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        // Whatever waits is offered again after a sign-in and every ten minutes.
+        void AskForRounds()
+        {
+            if (accountId.Length == 0 || roundUnderway.Length != 0 || Value("unsent").Length == 0 || Value("unsent") == "0" || DateTime.UtcNow < nextRounds)
+                return;
+            nextRounds = DateTime.UtcNow.AddMinutes(10);
+            Tell(new { cmd = "rounds" });
+        }
+
+        async void ReportRound(Dictionary<string, object> message)
+        {
+            var key = FieldValue(message, "key");
+            if (accountId.Length == 0 || key.Length == 0 || key == roundUnderway)
+                return;
+            foreach (var waiting in rounds)
+                if (FieldValue(waiting, "key") == key)
+                    return;
+            rounds.Enqueue(message);
+            if (roundUnderway.Length != 0)
+                return;
+            try
+            {
+                while (rounds.Count > 0 && !closing)
                 {
-                    if (!response.IsSuccessStatusCode)
-                        return null;
-                    var body = json.DeserializeObject(await response.Content.ReadAsStringAsync()) as Dictionary<string, object>;
-                    var ticket = body == null ? "" : FieldValue(body, "ticket");
-                    return System.Text.RegularExpressions.Regex.IsMatch(ticket ?? "", "^[0-9a-f-]{36}$") ? ticket : null;
+                    var round = rounds.Dequeue();
+                    roundUnderway = FieldValue(round, "key");
+                    int epoch = originGeneration;
+                    var outcome = await RoundReports.Send(round, Post, delegate { return closing || epoch != originGeneration; }, Task.Delay);
+                    if (closing)
+                        return;
+                    Tell(new Dictionary<string, object> { { "cmd", "round-result" }, { "key", roundUnderway }, { "final", outcome.Final } });
+                    if (outcome.Refused > 0)
+                        notice = "Сайт не засчитал результаты раунда (игроков: " + outcome.Refused + "). Они остались в журнале на этом компьютере.";
+                    else if (!outcome.Final && roundsToldLater.Add(roundUnderway))
+                        notice = outcome.SignedOut
+                            ? "Результаты раунда ждут отправки (игроков: " + outcome.Unsent + "). Войдите в аккаунт, с которого открыто лобби."
+                            : "Результаты раунда пока не дошли до сайта (игроков: " + outcome.Unsent + "). Showbase отправит их сам, когда появится связь.";
+                    if (outcome.Refused > 0 || !outcome.Final)
+                        Render();
+                    // The site does not answer: the rest waits on the disk as well.
+                    if (!outcome.Final)
+                        rounds.Clear();
                 }
             }
-            catch
+            finally
             {
-                return null;
+                roundUnderway = "";
             }
         }
 

@@ -25,6 +25,7 @@ import {
 	type PlayTicket,
 	lockedLook,
 	type ProfileEdit,
+	personOf,
 	picture,
 	type RoundResults,
 	type SocialFailure,
@@ -568,7 +569,7 @@ export class LocalPlatform implements PlatformStore {
 			);
 			return id;
 		});
-		return { ticket, name: user.name, avatar: user.picture ?? null };
+		return { ticket, person: await personOf(room, user.id), name: user.name, avatar: user.picture ?? null };
 	}
 	async recordResults(args: RoundResults, ctx: Context) {
 		const { id: owner } = await this.requireUser(ctx);

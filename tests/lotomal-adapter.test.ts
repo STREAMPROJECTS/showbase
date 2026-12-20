@@ -18,10 +18,10 @@ afterEach(() => {
 	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function lab(extra: { practice?: number; pause?: () => number } = {}) {
+async function lab(extra: { practice?: number; pause?: () => number; round?: (event: Body) => void } = {}, place?: string) {
 	const { openLotomal } = await load();
-	const dir = mkdtempSync(join(tmpdir(), "showbase-lotomal-"));
-	dirs.push(dir);
+	const dir = place ?? mkdtempSync(join(tmpdir(), "showbase-lotomal-"));
+	if (!place) dirs.push(dir);
 	const rounds: Body[] = [];
 	const app = openLotomal({
 		file: join(dir, "lotomal.sqlite"),
@@ -56,7 +56,7 @@ async function lab(extra: { practice?: number; pause?: () => number } = {}) {
 		const pushes = (ch: string, type: string) => inbox.filter((m) => m.ch === ch && (m.m as Body | undefined)?.type === type).map((m) => m.m as Body);
 		return { key, inbox, take, http, channel, pushes, send: (payload: Body) => app.receive(key, payload) };
 	}
-	return { app, rounds, peer };
+	return { app, rounds, peer, dir };
 }
 
 test("one room holds one ready lobby; seats get their own identities and screens", async () => {
@@ -188,6 +188,44 @@ test("a replaced lobby gives returning players a new seat and keeps their accoun
 		expect((rounds[0] as { players: Body[] }).players.find((p) => p.won)?.ticket).toBe(ticket);
 	} finally {
 		app.close();
+	}
+});
+
+test("a restart keeps whose seat it is and the result the disk has not taken", async () => {
+	const person = "a".repeat(64), ticket = randomUUID(), renewed = randomUUID();
+	const seat = (room: Awaited<ReturnType<typeof lab>>) => room.peer("player", 2, "Анна");
+	const first = await lab({ round: () => { throw Error("no space"); } });
+	const owner = first.peer("owner", 1, "Ведущий");
+	const lobby = (owner.take((m) => "hello" in m).hello as { lobby: { id: string; code: string } }).lobby;
+	const ownerId = owner.http("GET", "/api/session").body.userId as string;
+	const ownerApi = owner.channel("o");
+	const anna = seat(first);
+	anna.send({ op: "identify", ticket, person, name: "anna_tv" });
+	const userId = anna.http("GET", "/api/session").body.userId as string;
+	const api = anna.channel("c");
+	expect(api({ action: "join_lobby", userId, code: lobby.code }).type).toBe("lobby_joined");
+	ownerApi({ action: "start_game", userId: ownerId, lobbyId: lobby.id });
+	const card = (anna.pushes("c", "game_started")[0]?.card as (number | null)[][]).flat().filter((n): n is number => typeof n === "number");
+	for (const number of card) {
+		ownerApi({ action: "draw_number", userId: ownerId, lobbyId: lobby.id, number });
+		expect(api({ action: "mark_cell", userId, lobbyId: lobby.id, number }).type).toBe("mark_ack");
+	}
+	first.app.close();
+
+	// The round is over and nobody has written it down: the module says it again as soon as it is open.
+	const second = await lab({}, first.dir);
+	try {
+		expect(second.rounds).toMatchObject([{ round: expect.stringContaining(`${lobby.id}/`), players: expect.arrayContaining([expect.objectContaining({ ticket, won: true })]) }]);
+		const stranger = seat(second);
+		stranger.send({ op: "identify", ticket: randomUUID(), person: "b".repeat(64), name: "other_tv" });
+		expect(stranger.inbox.some((m) => m.seatTaken)).toBe(true);
+		expect(stranger.http("GET", "/api/session").body.nickname).toBe("anna_tv");
+		const back = seat(second);
+		back.send({ op: "identify", ticket: renewed, person, name: "anna_new" });
+		expect(back.inbox.some((m) => m.seatTaken)).toBe(false);
+		expect(back.http("GET", "/api/session").body.nickname).toBe("anna_new");
+	} finally {
+		second.app.close();
 	}
 });
 

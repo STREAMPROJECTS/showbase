@@ -63,6 +63,8 @@ export interface Runtime {
 	rehearsal?: boolean;
 	/** Closed lobbies still on the disk; they go by themselves after `days`. */
 	past?: { count: number; bytes: number; days: number };
+	/** Finished rounds the site has not counted in the profiles yet. */
+	unsent?: number;
 	/** The one permanent address of the OBS scene; empty when the local site is not running. */
 	scene?: string;
 	/** Guests who are not in the room now: on their way in, gone, or refused with a reason. */

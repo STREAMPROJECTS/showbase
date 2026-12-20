@@ -1,5 +1,6 @@
 // What every trusted room app needs to talk to its pages. It ships with the Host, next to the module folders.
 import { randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 
 // The relay accepts host frames up to 16 KiB; larger bodies travel in parts.
 const frameBytes = 15000;
@@ -20,6 +21,95 @@ export function parts(body: Record<string, unknown>): Record<string, unknown>[] 
 		at += size;
 	}
 	return pieces.map((s, i) => ({ v: 1, type: "app-part", id, i, n: pieces.length, s }));
+}
+
+/**
+ * Finished rounds on their way to the Host, in the game's own database: a round is put here together with the move
+ * that ends it and leaves only when the Host has written it down. A full disk or a crash in between delays it.
+ */
+export class Reports {
+	private timer: ReturnType<typeof setTimeout> | undefined;
+	private closed = false;
+	constructor(
+		private readonly db: DatabaseSync,
+		private readonly take: (event: Record<string, unknown>) => void,
+	) {
+		db.exec("CREATE TABLE IF NOT EXISTS reports(round TEXT PRIMARY KEY, json TEXT NOT NULL)");
+	}
+	add(event: Record<string, unknown>) {
+		this.db.prepare("INSERT OR IGNORE INTO reports(round,json) VALUES(?,?)").run(String(event.round), JSON.stringify(event));
+	}
+	tell() {
+		if (this.closed) return;
+		clearTimeout(this.timer);
+		for (const row of this.db.prepare("SELECT round,json FROM reports ORDER BY rowid").all()) {
+			try {
+				this.take(JSON.parse(String(row.json)) as Record<string, unknown>);
+				this.db.prepare("DELETE FROM reports WHERE round=?").run(row.round as string);
+			} catch {
+				this.timer = setTimeout(() => this.tell(), 5000);
+				this.timer.unref();
+			}
+		}
+	}
+	close() {
+		this.closed = true;
+		clearTimeout(this.timer);
+	}
+}
+
+export interface Account {
+	ticket: string;
+	person?: string | undefined;
+	name?: string | undefined;
+	avatar?: string | undefined;
+}
+/**
+ * Whose account sits where. It stays in the game's own database, so a restart of the program neither gives a seat to
+ * another account nor takes a result from its player. Tickets and accounts never go into a frame.
+ */
+export class Accounts {
+	private readonly known = new Map<string, Account>();
+	constructor(private readonly db: DatabaseSync) {
+		db.exec("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, ticket TEXT NOT NULL, person TEXT, name TEXT, avatar TEXT)");
+		for (const row of db.prepare("SELECT * FROM accounts").all()) {
+			const value = (x: unknown) => (typeof x === "string" ? x : undefined);
+			this.known.set(String(row.id), { ticket: String(row.ticket), person: value(row.person), name: value(row.name), avatar: value(row.avatar) });
+		}
+	}
+	all(): ReadonlyMap<string, Readonly<Account>> {
+		return this.known;
+	}
+	get(id: string): Readonly<Account> | undefined {
+		return this.known.get(id);
+	}
+	/**
+	 * What a page says about its account. False: the seat belongs to another one. The site renews a ticket after
+	 * twelve hours, `person` is the same person all the time.
+	 */
+	claim(id: string, payload: Record<string, unknown>, shared = false): boolean {
+		const { ticket } = payload;
+		if (typeof ticket !== "string" || !/^[0-9a-f-]{36}$/.test(ticket)) return true;
+		const person = typeof payload.person === "string" && /^[0-9a-f]{64}$/.test(payload.person) ? payload.person : undefined;
+		const prior = this.known.get(id);
+		const same = prior && (prior.person && person ? prior.person === person : prior.ticket === ticket);
+		if (prior && !same && !shared) return false;
+		this.save(id, { ...(same ? prior : {}), ticket, person: person ?? (same ? prior.person : undefined) });
+		return true;
+	}
+	/** The name and the picture a signed-in player is shown with. */
+	look(id: string, name: string, avatar: string | undefined) {
+		const prior = this.known.get(id);
+		if (prior) this.save(id, { ...prior, name, avatar });
+	}
+	private save(id: string, next: Account) {
+		const prior = this.known.get(id);
+		if (prior && prior.ticket === next.ticket && prior.person === next.person && prior.name === next.name && prior.avatar === next.avatar) return;
+		this.db
+			.prepare("INSERT OR REPLACE INTO accounts(id,ticket,person,name,avatar) VALUES(?,?,?,?,?)")
+			.run(id, next.ticket, next.person ?? null, next.name ?? null, next.avatar ?? null);
+		this.known.set(id, next);
+	}
 }
 
 /** A profile picture the pages may show: the Twitch avatar or one uploaded to the Showbase site of this room. */

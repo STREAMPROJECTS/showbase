@@ -81,6 +81,7 @@ export interface RoomApp {
 export interface RoomAppOptions {
 	file: string;
 	link(kind: "player" | "admin" | "overlay"): string;
+	/** A finished round. It is on the disk when this returns; it throws when the disk has not taken it (see Reports). */
 	round(event: Record<string, unknown>): void;
 	/** The organizer's display name and https picture from the signed-in account, when there is one. */
 	host?: { name: string; avatar?: string };

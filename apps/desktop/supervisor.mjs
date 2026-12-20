@@ -1,6 +1,7 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
 import {fetchPackage,readPackage} from "./module-package.mjs";
-import { exportResults, keep, roundRow } from "./results.mjs";
+import { Outbox } from "./outbox.mjs";
+import { collect, exportResults, roomRounds } from "./results.mjs";
 import { clearRooms, keepDays, pastRooms, rehearsalMark } from "./rooms.mjs";
 import { readiness } from "./readiness.mjs";
 import { lobbyAnswers, siteAnswers } from "./way-in.mjs";
@@ -297,8 +298,37 @@ function countPast() {
 		past = { count: 0, bytes: 0 };
 	}
 }
+// Results. The room writes a round down first (apps/host-cli/results.ts); from there it goes to the journal of this
+// computer and to the queue for the site. The same step after a restart finds whatever a crash left undone.
+let outbox = new Outbox(config.data), unsent = [];
+function countUnsent() {
+	const { rounds, lost } = outbox.pending();
+	unsent = rounds;
+	if (lost) emit({ type: "error", message: `Сайт сутки не отвечал: результаты раундов (${lost}) в профили не попали. Они остались в журнале на этом компьютере.` });
+}
+function importRounds(id) {
+	const dir = roomDir(id);
+	if (existsSync(join(dir, rehearsalMark))) return;
+	const rows = roomRounds(dir);
+	if (!rows.length) return;
+	collect(config.data, dir, id);
+	const device = createHash("sha256").update(readFileSync(join(dir, "device.key"), "utf8").trim()).digest("hex");
+	for (const row of rows) if (row.site === publicSite) outbox.add(row, device);
+}
+function reportRounds() {
+	countUnsent();
+	for (const { at: _, ...round } of unsent.slice(0, 50)) emit({ type: "round", ...round });
+}
 // Old lobbies go by themselves once a start; a rehearsal a crash left behind goes with them.
 function tidy() {
+	for (const room of pastRooms(config.data, active)) {
+		try {
+			importRounds(room.id);
+		} catch {
+			// The room stays on the disk with its results (clearRooms checks the same).
+		}
+	}
+	countUnsent();
 	if (fieldPilot) return;
 	try {
 		clearRooms(config.data, { active });
@@ -349,6 +379,9 @@ function readState() {
 		operators,
 		rehearsal: (Boolean(host) || recovering) && rehearsal,
 		past: { ...past, days: keepDays },
+		// Rounds the site has not answered for yet, and the registrations they need.
+		unsent: unsent.length,
+		unsentDevices: [...new Set(unsent.map((round) => round.device))],
 		scene: platformReady ? sceneAddress : "",
 		running: Boolean(host) || recovering,
 		recovering,
@@ -512,7 +545,8 @@ async function stop() {
 	heartbeat = undefined;
 	unpublish();
 	const h = host,
-		r = relay;
+		r = relay,
+		room = active;
 	host = relay = undefined;
 	recovering = false;
 	online = localReady = false;
@@ -527,6 +561,13 @@ async function stop() {
 	probe = {};
 	publicRoom = false;
 	await Promise.all([stopChild(h, true), stopChild(r)]);
+	// A round that ended just before the room closed.
+	if (room && !rehearsal) {
+		try {
+			importRounds(room);
+		} catch {}
+		countUnsent();
+	}
 	if (rehearsal) clearRooms(config.data, { before: 0 });
 	rehearsal = false;
 	countPast();
@@ -641,19 +682,14 @@ async function launch(id, dir) {
 				notify();
 			}
 			// Round results go to the organizer's client, which reports them with its own session.
-			if (m.event === "round_finished" && !rehearsal && Array.isArray(m.players)) {
+			if (m.event === "round_finished" && !rehearsal) {
 				try {
-					keep(config.data, roundRow({ room: id, gameId: game.id, title: game.title, event: m }));
+					importRounds(id);
 				} catch {
-					emit({ type: "error", message: "Раунд не записался в журнал результатов: проверьте место на диске." });
+					emit({ type: "error", message: "Раунд не записался в журнал результатов: проверьте место на диске. Он остался в папке лобби." });
 				}
-			}
-			if (m.event === "round_finished" && !rehearsal && publicRoom && Array.isArray(m.players)) {
-				// The site gets a ticket and a place; names stay in the journal on this computer.
-				const players = m.players.filter(p => typeof p?.ticket === "string" || p?.organizer === true)
-					.map(({ ticket, organizer, won, rank, seconds }) => ({ ...(ticket ? { ticket } : {}), ...(organizer ? { organizer } : {}), won, rank, seconds }));
-				if (players.length) emit({ type: "round", room: m.room, device: pairingId, gameId: game.id,
-					round: m.round, seconds: m.seconds, players });
+				reportRounds();
+				notify();
 			}
 			if (m.event === "registration_rejected" || m.event === "room_offline") {
 				online = false;
@@ -796,6 +832,8 @@ async function action(m) {
 			config.data = join(resolve(m.value), "ShowbaseData");
 			mkdirSync(config.data, { recursive: true });
 			atomic(prefs, config);
+			outbox = new Outbox(config.data);
+			countUnsent();
 			countPast();
 			break;
 		case "export-results":
@@ -968,6 +1006,16 @@ input.on("line", (line) => {
 		if (request?.cmd === "presence") {
 			const status = await updatePresence(request.value).catch(() => 0);
 			emit({ type: "presence", ok: status === 200, authExpired: status === 401 });
+			return;
+		}
+		// The window reports rounds with the organizer's session: it asks for those that wait and says what came of it.
+		if (request?.cmd === "rounds") return reportRounds();
+		if (request?.cmd === "round-result") {
+			try {
+				if (request.final === true) outbox.settle(request.key);
+			} catch {}
+			countUnsent();
+			notify();
 			return;
 		}
 		try {

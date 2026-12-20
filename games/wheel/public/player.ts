@@ -20,9 +20,10 @@ byId("tools").append(soundButton(sounds));
 async function send(op: string, data?: Record<string, unknown>) {
 	if (busy) return;
 	busy = true;
+	const mark = game?.mark;
 	draw();
 	try {
-		await act(session, op, data);
+		await act(session, op, { ...data, ...(mark ? { mark } : {}) });
 	} finally {
 		busy = false;
 		draw();

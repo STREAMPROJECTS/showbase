@@ -16,6 +16,7 @@ import {
 	type PlatformStore,
 	type PlayTicket,
 	type ProfileEdit,
+	personOf,
 	picture,
 	profileAvatars,
 	type RoundResults,
@@ -759,6 +760,7 @@ export class SupabasePlatform implements PlatformStore {
 		const [row] = z.tuple([z.object({ name: z.string().max(40) }).passthrough()]).parse(profile);
 		return {
 			ticket: z.uuid().parse(ticket),
+			person: await personOf(room, user.id),
 			name: row.name,
 			avatar: picture(storedStyle.parse(row), twitchProfile(user, row.name)?.avatar, this.uploaded(user.id)),
 		};

@@ -27,7 +27,7 @@ async function room(t, words = []) {
 		const folder = join(device.env.SHOWBASE_DATA, "app");
 		mkdirSync(folder, { recursive: true });
 		const list = new TaskList(join(folder, "words.sqlite"));
-		list.add(words);
+		list.add(words, "lab", 1000);
 		list.close();
 	}
 	let relay = await lab.relay();

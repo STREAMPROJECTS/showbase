@@ -8,7 +8,7 @@ import type { RoomApp, RoomAppOptions } from "../../packages/sdk/index.js";
 import { parts, pictureAddress } from "../../packages/sdk/room-app.js";
 import { alphabets, type DeskView, fold, type GameView, type RoundKind, roundTitles, wheel, type YouView } from "./public/board.js";
 import {
-	active, after, box, cells, cleanHint, cleanName, cleanWord, giveTurn, initial, judge, letter, letters, must, nameLetters, newGame,
+	active, after, box, cells, cleanHint, cleanName, cleanWord, giveTurn, initial, judge, letter, letters, markOf, must, nameLetters, newGame,
 	openAt, pause, type Person, reveal, type Round, sector, setDesk, setKind, setScore, setSeat, setTask, settle, spin, start,
 	type State, WheelError, word,
 } from "./rules.js";
@@ -40,7 +40,6 @@ interface Guest {
 	id: string;
 	name: string;
 	avatar?: string | undefined;
-	ticket?: string | undefined;
 	/** «Хочу за барабан». */
 	hand: boolean;
 	/** Open pages of this person; a test player has none and is always here. */
@@ -55,7 +54,6 @@ export interface WheelOptions extends RoomAppOptions {
 }
 
 const record = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
-const ticketPattern = /^[0-9a-f-]{36}$/;
 const testNames = ["Аня", "Борис", "Вика", "Гоша", "Даша", "Егор"].map((name) => `${name} (тест)`);
 const refuse = (code: string, message: string): never => {
 	throw new WheelError(code, message);
@@ -68,7 +66,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 	const chance = options.chance ?? ((max: number) => randomInt(max));
 	const think = options.pause ?? (() => 1400 + Math.random() * 1800);
 	mkdirSync(dirname(options.file), { recursive: true });
-	const store = new GameStore(options.file);
+	const store = new GameStore(options.file, (event) => options.round(event));
 	const folder = options.library ?? options.data ?? dirname(options.file);
 	mkdirSync(folder, { recursive: true });
 	const list = new TaskList(join(folder, "words.sqlite"));
@@ -78,12 +76,15 @@ export function openWheel(options: WheelOptions): RoomApp {
 		name: cleanName(options.host?.name ?? "") || "Ведущий",
 		avatar: pictureAddress(options.host?.avatar, player.origin),
 	};
-	let state: State = store.load() ?? initial();
+	const saved = store.load(clock());
+	let state: State = typeof saved === "object" ? saved : initial();
+	if (saved === "unread") state.log.push({ at: clock(), text: "Прошлую игру этого лобби не удалось прочитать. Её запись сохранена, игра начата заново." });
 	let closed = false;
 	/** The list of a thousand words goes to the organizer's page only when it has changed. */
 	let edition = 1;
 	const peers = new Map<string, Peer>();
 	const guests = new Map<string, Guest>();
+	for (const [id, { name, avatar }] of store.accounts.all()) guests.set(id, { id, name: name || "Игрок", avatar, hand: false, peers: new Set(), test: false });
 	for (let n = 0; n < Math.min(options.practice ?? 0, testNames.length); n++)
 		guests.set(`test/${n}`, { id: `test/${n}`, name: testNames[n] as string, hand: true, peers: new Set(), test: true });
 
@@ -113,7 +114,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 			...base, phase: round.phase, kind: round.kind, title: round.title, hint: round.hint, cells: cells(round),
 			alphabet: round.alphabet, used: round.used,
 			seats: round.seats.map((s) => seat(s, { score: s.score + s.safe, out: s.out, desk: s.desk })),
-			turn: round.turn, sector: round.sector, spin: round.spin,
+			turn: round.turn, mark: markOf(round), sector: round.sector, spin: round.spin,
 			// Which box is the full one is a secret until somebody opens a box.
 			box: round.box && { picked: round.box.picked, full: round.box.picked === null ? null : round.box.picked === round.box.full },
 			must: must(round), limit: round.limit, until: round.until, winner: round.winner,
@@ -199,27 +200,23 @@ export function openWheel(options: WheelOptions): RoomApp {
 	// ---- the life of a round ----
 	let wheelTimer: ReturnType<typeof setTimeout> | undefined;
 	let testTimer: ReturnType<typeof setTimeout> | undefined;
-	function report(round: Round) {
+	function report(round: Round): Record<string, unknown> {
 		const order = [...round.seats].map((s, n) => ({ n, score: s.score + s.safe })).sort((a, b) => Number(b.n === round.winner) - Number(a.n === round.winner) || b.score - a.score);
 		const seconds = Math.max(0, Math.round(((round.finished ?? round.started) - round.started) / 1000));
 		const players: Record<string, unknown>[] = round.seats.map((s, n) => {
-			const ticket = s.id === null ? undefined : guests.get(s.id)?.ticket;
+			const ticket = s.id === null ? undefined : store.accounts.get(s.id)?.ticket;
 			return { name: s.name, ...(ticket ? { ticket } : {}), score: s.score + s.safe, won: n === round.winner, rank: order.findIndex((x) => x.n === n) + 1, seconds };
 		});
 		players.push({ organizer: true, showman: true, won: false, rank: null, seconds });
-		options.round({ round: `${round.started}/${round.number}`, seconds, drawn: 0, players });
+		return { round: `${round.started}/${round.number}`, seconds, drawn: 0, players };
 	}
 	function set(next: State, reply?: { session: string; command: string; answer: Answer }) {
-		store.save(next, reply, clock());
-		state = next;
-		if (state.round?.phase === "done" && !state.round.reported) {
-			try {
-				report(state.round);
-			} catch {}
-			state = structuredClone(state);
-			(state.round as Round).reported = true;
-			store.save(state, undefined, clock());
-		}
+		const over = next.round?.phase === "done" && !next.round.reported ? next.round : undefined;
+		const after = over ? { ...next, round: { ...over, reported: true } } : next;
+		// The end of a round and its result are one record: there is no moment when one is kept without the other.
+		store.save(after, reply, clock(), over && report(over));
+		state = after;
+		store.reports.tell();
 		arm();
 	}
 	function arm() {
@@ -229,13 +226,19 @@ export function openWheel(options: WheelOptions): RoomApp {
 		wheelTimer = testTimer = undefined;
 		const round = state.round;
 		if (round?.phase === "spin" && round.spin)
-			wheelTimer = setTimeout(() => {
-				set(settle(state, clock()));
-				everyone();
-			}, Math.max(0, round.spin.until - clock()));
+			wheelTimer = setTimeout(stopWheel, Math.max(0, round.spin.until - clock()));
 		else if (round && !state.paused && round.phase !== "done") {
 			const seat = active(round);
 			if (!seat.desk && seat.id && guests.get(seat.id)?.test) testTimer = setTimeout(testMove, think());
+		}
+	}
+	function stopWheel() {
+		try {
+			set(settle(state, clock()));
+			everyone();
+		} catch {
+			// The disk has not taken the move: the wheel goes on turning until it does.
+			if (!closed) wheelTimer = setTimeout(stopWheel, 1000);
 		}
 	}
 	/** A test player plays like a person: mostly right, sometimes wrong, and names the word near the end. */
@@ -323,12 +326,26 @@ export function openWheel(options: WheelOptions): RoomApp {
 	function begin(from: State) {
 		const { word, task } = from.setup;
 		const next = start(from, clock());
-		if (!options.practice) {
+		afterwards = () => {
+			if (options.practice) return;
 			list.spend(task, word);
 			edition++;
-		}
+		};
 		return next;
 	}
+	/** What changes the list of words once the move itself is kept. */
+	let afterwards: (() => void) | undefined;
+	/** The press was made for the move the page showed; by now the move may be somebody else's. */
+	function current(op: string, data: Record<string, unknown>, role: Role) {
+		const { round } = state;
+		if (!round || round.phase === "done" || (op === "judge" && role !== "owner")) return;
+		if (op === "judge" && typeof data.right === "boolean" && typeof data.mark !== "string") refuse("STALE", "Обновите страницу, чтобы засчитать ответ.");
+		if (typeof data.mark !== "string" || data.mark === markOf(round)) return;
+		if (op === "reveal") {
+			if (data.mark.split(".")[0] !== String(round.number)) refuse("STALE", "Уже идёт другой раунд.");
+		} else if (marked.has(op)) refuse("STALE", `Ход уже сменился: сейчас отвечает ${active(round).name}. Нажмите ещё раз, если это про этого игрока.`);
+	}
+	const marked = new Set(["spin", "letter", "open", "box", "letters", "word", "sector", "judge"]);
 	const kinds: readonly RoundKind[] = ["tour", "final", "super"];
 	/** What an operator may do as well: run the round without knowing the word. */
 	function deskCommand(op: string, data: Record<string, unknown>): State | undefined {
@@ -338,7 +355,13 @@ export function openWheel(options: WheelOptions): RoomApp {
 			case "pause": return pause(state, data.on === true, now);
 			case "turn": return giveTurn(state, whole(data.seat), now);
 			case "desk": return setDesk(state, whole(data.seat), data.on === true, now);
-			case "score": return setScore(state, whole(data.seat), whole(data.score), now);
+			case "score": {
+				const seat = state.round?.seats[whole(data.seat)];
+				const points = seat ? seat.score + seat.safe : 0;
+				// Two people at the desk: a correction is made to the number its author saw.
+				if (seat && data.was !== undefined && data.was !== points) refuse("STALE", `Очки уже изменились: у игрока ${seat.name} сейчас ${points}.`);
+				return setScore(state, whole(data.seat), whole(data.score), now);
+			}
 			case "seat": {
 				if (data.id) return setSeat(state, whole(data.n), person(data.id));
 				const name = cleanName(text(data.name, 100));
@@ -348,7 +371,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 			default: return undefined;
 		}
 	}
-	function ownerCommand(op: string, data: Record<string, unknown>): State | undefined {
+	function ownerCommand(op: string, data: Record<string, unknown>, press: string): State | undefined {
 		const now = clock();
 		switch (op) {
 			case "kind": return kinds.includes(data.kind as RoundKind) ? setKind(state, data.kind as RoundKind) : refuse("BAD_COMMAND", "Такого раунда нет.");
@@ -365,8 +388,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 				const { tasks, bad } = parseTasks(text(data.text, 12_000));
 				if (bad.length) refuse("BAD_LINES", `Строка ${bad[0]?.line}: ${bad[0]?.message}${bad.length > 1 ? ` Всего таких строк: ${bad.length}.` : ""}`);
 				if (!tasks.length) refuse("NO_TASKS", "Впишите хотя бы одну строку: слово — задание.");
-				if (list.all().length + tasks.length > listLimit) refuse("LIST_FULL", `В списке помещается ${listLimit} слов.`);
-				list.add(tasks);
+				if (!list.add(tasks, press, listLimit)) refuse("LIST_FULL", `В списке помещается ${listLimit} слов.`);
 				edition++;
 				return state;
 			}
@@ -396,14 +418,21 @@ export function openWheel(options: WheelOptions): RoomApp {
 		const { actor } = peer;
 		const previous = store.answer(actor.id, cid);
 		if (previous) return send(peer, { ack: cid, ...previous });
+		afterwards = undefined;
 		try {
+			current(op, payload, actor.role);
 			const next =
 				(atDesk(peer) || actor.role === "player" ? move(actor, op, payload) : undefined) ??
 				(atDesk(peer) ? deskCommand(op, payload) : undefined) ??
-				(actor.role === "owner" ? ownerCommand(op, payload) : undefined) ??
+				(actor.role === "owner" ? ownerCommand(op, payload, `${actor.id}/${cid}`) : undefined) ??
 				refuse("FORBIDDEN", "Нет доступа.");
 			const answer = { ok: true };
 			set(next, { session: actor.id, command: cid, answer });
+			try {
+				(afterwards as (() => void) | undefined)?.();
+			} catch {
+				// Only the count of how often a word was played: the round itself is kept.
+			}
 			send(peer, { ack: cid, ...answer });
 			everyone();
 		} catch (error) {
@@ -415,22 +444,23 @@ export function openWheel(options: WheelOptions): RoomApp {
 	function identify(peer: Peer, payload: Record<string, unknown>) {
 		const guest = guests.get(peer.actor.id);
 		if (peer.actor.role !== "player" || !guest) return;
-		if (typeof payload.ticket === "string" && ticketPattern.test(payload.ticket)) {
-			// A seat belongs to the account that first named it: another account in the same tab gets its own.
-			if (guest.ticket && guest.ticket !== payload.ticket) return send(peer, { seatTaken: true });
-			guest.ticket = payload.ticket;
-		}
+		// A seat belongs to the account that first named it: another account in the same tab gets its own.
+		if (!store.accounts.claim(guest.id, payload)) return send(peer, { seatTaken: true });
 		guest.avatar = pictureAddress(payload.avatar, player.origin) ?? guest.avatar;
 		// The name at the wheel does not change in the middle of a round.
 		const name = cleanName(text(payload.name, 100));
 		if (name && seatOf(guest.id) < 0) guest.name = name;
+		store.accounts.look(guest.id, guest.name, guest.avatar);
 		frame(peer);
 		presence(guest.id);
 	}
 
 	// A restart in the middle of a spin: the result was fixed when the wheel started.
-	arm();
 	if (state.round?.phase === "done" && !state.round.reported) set(state);
+	else {
+		store.reports.tell();
+		arm();
+	}
 
 	return {
 		connect(key, actor, out) {

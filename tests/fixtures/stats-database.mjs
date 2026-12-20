@@ -72,6 +72,7 @@ export async function statsDatabaseScenario({
 	const issued = await adapter.issueTicket(room, anna.ctx);
 	assert.deepEqual(issued, {
 		ticket: issued.ticket,
+		person: issued.person,
 		name: "Анна",
 		avatar: null,
 	});
@@ -360,8 +361,9 @@ export async function statsDatabaseScenario({
 	sql(
 		`update public.sb_play_tickets set created_at=now()-interval '13 hours' where id='${a}'`,
 	);
-	const renewed = (await adapter.issueTicket(room, anna.ctx)).ticket;
+	const { ticket: renewed, person } = await adapter.issueTicket(room, anna.ctx);
 	assert.notEqual(renewed, a);
+	assert.equal(person, issued.person);
 	sql(`insert into public.sb_play_tickets(user_id,room_code)
 		select '${anna.id}','00000000' from generate_series(1,97)`);
 	await assert.rejects(
