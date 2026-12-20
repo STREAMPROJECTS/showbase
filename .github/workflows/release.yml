@@ -5,7 +5,41 @@ on:
 permissions:
   contents: read
 jobs:
+  # Rooms between networks, other browsers, phones and the long lobby run apart from the main check. A version is not
+  # built before they have passed for this very tree. The site takes only a published version (vercel.yml).
+  stands:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 50
+          persist-credentials: false
+      - name: Require the checks and the field stands of this tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for workflow in check.yml field.yml; do
+            found=
+            # A commit that changes only documents starts no stands: those of the same product before it count.
+            for commit in $(git rev-list --first-parent --max-count=20 HEAD); do
+              git diff --quiet "$commit" HEAD -- . ':(exclude)docs/**' ':(exclude)*.md' ':(exclude)**/*.md' || break
+              run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$commit" --limit 20 \
+                --json databaseId,status,conclusion \
+                --jq '[.[] | select(.conclusion=="success")][0].databaseId // [.[] | select(.status!="completed")][0].databaseId // empty')
+              if [[ -z "$run" ]]; then continue; fi
+              gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 30 --exit-status > /dev/null
+              echo "$workflow: run $run of $commit" | tee -a "$GITHUB_STEP_SUMMARY"
+              found=$run
+              break
+            done
+            if [[ -z "$found" ]]; then echo "::error::No successful $workflow for this tree"; exit 1; fi
+          done
   package:
+    needs: stands
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
