@@ -454,7 +454,7 @@ function envFor(dir) {
 		SHOWBASE_PUBLIC_LISTING: config.listed && allowGuests && !rehearsal ? "yes" : "no",
 		...(rehearsal ? { SHOWBASE_PRACTICE: String(testPlayers) } : {}),
 		...(fieldPilot ? {} : { SHOWBASE_SCENE_ORIGIN: new URL(sceneAddress).origin }),
-		SHOWBASE_GAME_ID: game.id,
+		SHOWBASE_GAME_ID: game.id, SHOWBASE_GAME_TITLE: game.title,
 		SHOWBASE_LOTOMAL_FIELD: fieldPilot ? "1" : "0",
 		SHOWBASE_TRANSPORT: config.mode,
 		SHOWBASE_ACCEPT_IP_EXPOSURE: config.mode === "protected" ? "" : "yes",

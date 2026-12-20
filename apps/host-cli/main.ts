@@ -26,7 +26,6 @@ import { Connections, type Guest, type Reason } from "./connections.js";
 import { policy, peerLimit } from "./rtc-config.js";
 import { localScreen } from "./local.js";
 import { RoundLog } from "./results.js";
-import { catalog, diagnosticModule } from "../platform/catalog.js";
 
 const device = proof.parse(
 	readFileSync(join(data, "device.key"), "utf8").trim(),
@@ -85,7 +84,7 @@ if (!Number.isInteger(practice) || practice < 0 || practice > 6) throw Error("In
 // An operator gets the link in a messenger and opens it when they are ready, not within five minutes.
 const operatorInvite = fieldPilot ? 300000 : 60 * 60 * 1000;
 const { id: gameId } = loaded.module.manifest;
-const rounds = new RoundLog(join(data, "results.jsonl"), { gameId, title: [...catalog, diagnosticModule].find((game) => game.id === gameId)?.title ?? gameId });
+const rounds = new RoundLog(join(data, "results.jsonl"), { gameId, title: process.env.SHOWBASE_GAME_TITLE ?? gameId });
 const roomApp: RoomApp | undefined = loaded.openApp?.({
 	file: join(data, loaded.store ?? "app.sqlite"),
 	data: join(data, "app"),
