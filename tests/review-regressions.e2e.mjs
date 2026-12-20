@@ -269,12 +269,16 @@ for (const [width, height] of [
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 		for (const p of [player, owner]) await p.getByRole("button", { name: "Готов к игре" }).click();
 		const board = player.getByText("Столицы", { exact: true });
-		for (let i = 0; i < 20 && !(await board.isVisible()); i++) {
+		// The show introduces the pack and the round at its own pace; a busy machine is slower still.
+		for (let i = 0; i < 60 && !(await board.isVisible()); i++) {
 			const next = owner.getByRole("button", { name: "Дальше" });
 			if (await next.isEnabled().catch(() => false)) await next.click().catch(() => {});
 			await sleep(1000);
 		}
-		await player.getByText("100", { exact: true }).first().click();
+		await player.getByText("100", { exact: true }).first().click({ timeout: 45000 }).catch(async (error) => {
+			const seen = (page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900));
+			throw Error(`${error.message.split("\n")[0]}\nThe player: ${await seen(player)}\nThe organizer: ${await seen(owner)}`);
+		});
 		const visible = await player
 			.locator("img[src^='blob:']")
 			.first()

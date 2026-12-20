@@ -796,6 +796,8 @@
     <div class="header">
       <button type="button" class="back-btn" aria-label="Назад" onclick="leaveGame()"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#back-chevron"></use></svg></button>
       <h1 class="header-title">Игровой стол</h1>
+      <!-- Showbase: above the card it moved the cells under the finger when the first touch let the sound play. -->
+      <button type="button" id="unlockDrawSound" hidden onclick="drawAudio.unlock()">Включить звук</button>
       <div id="creatorButtonsGameContainer" style="display:none"></div>
     </div>
 
@@ -805,7 +807,7 @@
     <div class="game-container">
       <div class="drawn-numbers">
         <div class="current-draw"><span>Последний бочонок</span><strong id="latestDraw" aria-live="polite">—</strong></div>
-        <div class="draw-history"><div class="drawn-numbers-title">Выпавшие бочонки <button type="button" id="unlockDrawSound" hidden onclick="drawAudio.unlock()">Включить звук</button><span id="drawTotal">0 / 90</span></div><div class="drawn-list" id="gameDrawnList"></div></div>
+        <div class="draw-history"><div class="drawn-numbers-title">Выпавшие бочонки <span id="drawTotal">0 / 90</span></div><div class="drawn-list" id="gameDrawnList"></div></div>
       </div>
 
       <div class="game-play-layout">

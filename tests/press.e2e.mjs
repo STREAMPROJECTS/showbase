@@ -12,6 +12,27 @@ before(async () => {
 });
 after(() => browser.close());
 
+/** Everybody's browser plays sound only after a touch. Playwright's own questions count as one, so the page is told so. */
+function soundAfterTouch() {
+	const all = [];
+	let touched = false;
+	window.AudioContext = class extends AudioContext {
+		constructor(...args) {
+			super(...args);
+			all.push(this);
+		}
+		get state() {
+			return touched ? super.state : "suspended";
+		}
+	};
+	addEventListener("pointerdown", () => {
+		setTimeout(() => {
+			if (touched) return;
+			touched = true;
+			for (const one of all) one.dispatchEvent(new Event("statechange"));
+		});
+	}, true);
+}
 /**
  * Presses the button, lets `news` arrive while it is down, and lets go. The page waits for a finger a second and a half,
  * so the news is one quick action of somebody who is in already.
@@ -42,6 +63,7 @@ async function room(t, id) {
 		const context = await browser.newContext();
 		t.after(() => context.close());
 		await context.route("**/api/play-ticket", ticket);
+		await context.addInitScript(soundAfterTouch);
 		if (line) await context.routeWebSocket(/./, line);
 		const page = await context.newPage();
 		page.setDefaultTimeout(10000);
@@ -159,6 +181,7 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 				void server.close({ code: 1011 });
 			});
 		});
+		await anna.setViewportSize({ width: 390, height: 844 });
 		await anna.getByText("Ждём начала игры").first().waitFor();
 		await owner.getByRole("button", { name: "Начать игру" }).click();
 		await anna.locator(".cell[data-number]").first().waitFor();
@@ -169,8 +192,15 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		};
 		const cell = (number) => anna.locator(`.cell[data-number="${number}"]`);
 		await draw(numbers[0]);
+		// The first touch of the page lets the sound play, and the button that asks for it goes away: nothing may move.
+		const top = () => anna.locator("#gameLotoCard").evaluate((e) => e.getBoundingClientRect().top);
+		const sound = anna.getByRole("button", { name: "Включить звук" });
+		await sound.waitFor();
+		const before = await top();
 		// The next barrel comes out while the finger is on the card.
 		await holding(anna, cell(numbers[0]), () => draw(numbers[1]));
+		await sound.waitFor({ state: "hidden" });
+		assert.equal(await top(), before, "the card moved under the finger");
 		await owner.getByText("1/15").first().waitFor();
 		// The phone wakes up, and the finger is on the card before the game has caught up.
 		await holding(anna, cell(numbers[1]), () => anna.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))));

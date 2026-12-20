@@ -232,8 +232,15 @@
 #gameScreen .cell img.photo-mark {object-fit:cover}
 #unlockDrawSound {
   margin-left:auto;padding:4px 8px;color:var(--on-accent);background:var(--accent);
-  border:0;border-radius:99px;font:650 12px var(--ui)
+  border:0;border-radius:99px;font:650 12px var(--ui);white-space:nowrap
 }
+#unlockDrawSound + #creatorButtonsGameContainer {margin-left:0}
+#unlockDrawSound[hidden] + #creatorButtonsGameContainer {margin-left:auto}
+@media(max-width:600px) {
+  /* The organizer's own buttons take the place there; any touch lets the sound play. */
+  #unlockDrawSound:has(+ #creatorButtonsGameContainer > button) {display:none}
+}
+@media(max-width:350px) {#unlockDrawSound {padding:4px 6px;font-size:11px}}
 #unlockDrawSound[hidden] {display:none}
 [data-theme="paper"] #gameScreen .card-wrapper {outline:1px dashed var(--grid);outline-offset:-6px}
 [data-theme="broadcast"] #gameScreen .card-wrapper {border-left:6px solid var(--room-pop)}
