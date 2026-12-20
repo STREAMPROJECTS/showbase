@@ -192,21 +192,7 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await player.goto(host.links.player);
 		await player.see({ css: "body", part: "Ведущий ещё выбирает пак" });
 		await owner.click(button("Начать игру"));
-		for (const page of [player, owner]) await page.click(button("Готов к игре"), 90000);
-		// The showman presses «Дальше» until the table of questions is open.
-		const board = player.see({ css: "body", part: "Столицы" }, 90000);
-		let open = false;
-		board.finally(() => { open = true; }).catch(() => {});
-		while (!open) await owner.click(button("Дальше"), 1500).catch(() => {});
-		await board;
-		await player.click({ css: "*:not(:has(*))", text: "100" });
-		// The picture travels to the player over the same direct channel.
-		await player.see({ css: "img[src^='blob:']" });
-		await player.click({ css: "button.can-press" });
-		await owner.see({ css: "button.validationButton.acceptButton" });
-		// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
-		await owner.read(() => [...document.querySelectorAll("button.validationButton.acceptButton")].find((e) => e.getClientRects().length).click());
-		await owner.see({ css: "body", part: "Игрок: +100" });
+		await player.click(button("Готов к игре"), 90000);
 		await player.read(() => {
 			window.sounds = [];
 			const start = AudioBufferSourceNode.prototype.start;
@@ -231,8 +217,23 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 			await new Promise((done) => setTimeout(done, 1500));
 		}
 		t.diagnostic(`sound: ${await sound()}`);
-		await player.click({ css: "*:not(:has(*))", text: "200" }, 60000);
-		// The button opens when the sound has ended on the pages: a silent one held the table for two minutes.
+		await owner.click(button("Готов к игре"), 90000);
+		// The showman presses «Дальше» until the table of questions is open.
+		const board = player.see({ css: "body", part: "Столицы" }, 90000);
+		let open = false;
+		board.finally(() => { open = true; }).catch(() => {});
+		while (!open) await owner.click(button("Дальше"), 1500).catch(() => {});
+		await board;
+		// A question pressed before the player's turn stays where it is, and the engine chooses by itself later.
+		await player.click({ css: ".roundTable.selectable .questHeader.active", text: "100" });
+		// The picture travels to the player over the same direct channel.
+		await player.see({ css: "img[src^='blob:']" });
+		await player.click({ css: "button.can-press" });
+		await owner.see({ css: "button.validationButton.acceptButton" });
+		// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
+		await owner.read(() => [...document.querySelectorAll("button.validationButton.acceptButton")].find((e) => e.getClientRects().length).click());
+		await owner.see({ css: "body", part: "Игрок: +100" });
+		// The engine opens the last question of a round by itself. The button opens when the sound has ended on the pages: a silent one held the table for two minutes.
 		await player.see({ css: "button.can-press" }, 45000);
 		const sounds = await player.read(() => window.sounds);
 		// A machine without a sound device: the game goes on there too, and there is nothing to hear.

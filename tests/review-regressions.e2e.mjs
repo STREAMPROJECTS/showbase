@@ -184,8 +184,10 @@ const smallPack = readFileSync("scripts/quiz-installed.mjs", "utf8").match(/<\?x
 async function choosePack(
 	owner,
 	picture = PNG.sync.write({ width: 2, height: 2, data: Buffer.alloc(16, 255) }),
-	{ content = smallPack, files = [{ name: "Images/флаг.png", data: picture }], whole = false } = {},
+	{ content = smallPack, files = [{ name: "Images/флаг.png", data: picture }], whole = false, light = false } = {},
 ) {
+	const sent = () => owner.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith("/app/upload") && e.responseEnd).length);
+	const before = await sent();
 	// `whole`: no light copy of the picture, as when it would not be lighter; the players take the one of the pack.
 	if (whole) await owner.evaluate(() => { HTMLCanvasElement.prototype.toBlob = (done) => done(null); });
 	await owner.locator('input[type=file][accept=".siq"]').setInputFiles({
@@ -197,6 +199,10 @@ async function choosePack(
 		]),
 	});
 	await owner.locator(".storage-card", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
+	// `light`: the copy for the players is ready too. One sending for the pack, one for the copy.
+	if (!light) return;
+	for (let i = 0; i < 150 && (await sent()) < before + 2; i++) await sleep(200);
+	assert.equal(await sent(), before + 2, "The light copy of the picture was not made");
 }
 
 async function seat(page) {
@@ -282,6 +288,10 @@ for (const [width, height] of [
 		const player = await open(links.player, "PlayerQA", mediaMetrics);
 		await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
 		await choosePack(owner, img, { whole: true });
+		// This check is about the channel: a busy machine may take longer than the five seconds given for the button.
+		await owner.getByText("Тонкие настройки").click();
+		await owner.getByLabel(/^Нажатие кнопки/).fill("60");
+		await owner.getByLabel(/^Нажатие кнопки/).press("Tab");
 		await start.click();
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 		await toTheBoard(player, owner);
@@ -289,7 +299,7 @@ for (const [width, height] of [
 			const [one, other] = await Promise.all([player, owner].map((page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900))));
 			return `\nThe player: ${one}\nThe organizer: ${other}`;
 		};
-		await player.getByText("100", { exact: true }).first().click({ timeout: 45000 }).catch(async (error) => {
+		await player.locator(".roundTable.selectable .questHeader.active", { hasText: "100" }).first().click({ timeout: 45000 }).catch(async (error) => {
 			throw Error(error.message.split("\n")[0] + (await seen()));
 		});
 		const asked = await seen();
@@ -331,17 +341,12 @@ test("The organizer's screen saves a pack from the editor and makes a light copy
 
 	const player = await open(links.player, "PlayerQA", mediaMetrics);
 	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
-	const sent = () => owner.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith("/app/upload") && e.responseEnd).length);
-	const before = await sent();
 	const img = PNG.sync.write({ width: 1024, height: 720, data: randomFillSync(Buffer.alloc(4 * 1024 * 720)) });
-	await choosePack(owner, img);
-	// One for the pack, one for the copy.
-	for (let i = 0; i < 100 && (await sent()) < before + 2; i++) await sleep(200);
-	assert.equal(await sent(), before + 2);
+	await choosePack(owner, img, { light: true });
 	await start.click();
 	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 	await toTheBoard(player, owner);
-	await player.getByText("100", { exact: true }).first().click({ timeout: 60000 });
+	await player.locator(".roundTable.selectable .questHeader.active", { hasText: "100" }).first().click({ timeout: 60000 });
 	const picture = player.locator("img[src^='blob:']").first();
 	await picture.waitFor({ timeout: 30000 });
 	const { requests } = await player.evaluate(() => window.testInfo);
@@ -369,12 +374,12 @@ test("A player far from the organizer reads the question at once and sees a 3 MB
 	const { links, open, owner, start } = await room(t, "quiz-board");
 	const player = await open(links.player, "PlayerQA", farAway);
 	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
-	await choosePack(owner, img, { whole: true });
+	await choosePack(owner, img, { light: true });
 	await start.click();
 	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 	await toTheBoard(player, owner);
 	await listen(player);
-	await player.getByText("100", { exact: true }).first().click({ timeout: 60000 });
+	await player.locator(".roundTable.selectable .questHeader.active", { hasText: "100" }).first().click({ timeout: 60000 });
 	const words = player.getByText("Столица Франции?").first();
 	await words.waitFor();
 	assert.equal(await player.locator("img[src^='blob:']").count(), 0, "The words waited for the picture");

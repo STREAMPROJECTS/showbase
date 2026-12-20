@@ -98,4 +98,5 @@ test.skipIf(!existsSync(csc))("the window calls a round final only when every pl
 		// What still goes after a round of device «d»: two more of it and one of another lobby were waiting.
 		leave: { counted: "d d e", signedOut: "e", busy: "" },
 	});
-});
+	// Windows looks through a program it has never seen before it lets it run, and a busy machine takes its time.
+}, 90_000);

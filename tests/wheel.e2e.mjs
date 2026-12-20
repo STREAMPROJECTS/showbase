@@ -243,6 +243,11 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 		await Promise.all([shot(operator, "operator-letters"), press(operator, "Вернуть игроку")]);
 		await player.getByText("Выберите буквы").waitFor();
 		for (const letter of "ХЛЫ") if ((await player.getByRole("button", { name: letter, exact: true }).getAttribute("aria-pressed")) !== "true") await press(player, letter);
+		// Six letters of eleven: the others go out until one is given back.
+		for (const letter of "АБВ") await press(player, letter);
+		assert.ok(await player.getByRole("button", { name: "Г", exact: true }).isDisabled());
+		for (const letter of "АБВ") await press(player, letter);
+		assert.ok(await player.getByRole("button", { name: "Г", exact: true }).isEnabled());
 		await press(player, "Открыть буквы");
 		await until(operator, "think");
 		assert.equal((await board(player)).join("|"), "Х||Л||||Л||||");

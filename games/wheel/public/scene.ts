@@ -189,12 +189,12 @@ export function sectorText(game: GameView) {
 }
 
 // ---------- pressing ----------
-export function keyboard(o: { alphabet: Alphabet; used: readonly string[]; hits?: readonly string[]; chosen?: ReadonlySet<string>; disabled?: boolean; press(letter: string): void }) {
+export function keyboard(o: { alphabet: Alphabet; used: readonly string[]; hits?: readonly string[]; chosen?: ReadonlySet<string>; full?: boolean; disabled?: boolean; press(letter: string): void }) {
 	return h("div", { class: "keys", role: "group", "aria-label": "Буквы" },
 		...alphabets[o.alphabet].map((letter) => {
 			const used = o.used.includes(letter);
 			return h("button", {
-				type: "button", text: letter, disabled: used || o.disabled,
+				type: "button", text: letter, disabled: used || o.disabled || (o.full && !o.chosen?.has(letter)),
 				class: `key${used ? (o.hits?.includes(letter) ? " hit" : " missed") : ""}${o.chosen?.has(letter) ? " chosen" : ""}`,
 				...(o.chosen ? { "aria-pressed": String(o.chosen.has(letter)) } : {}),
 				...(used ? { "aria-label": `${letter}, уже названа` } : {}),
@@ -264,7 +264,7 @@ export function moveButtons(moves: Moves): (HTMLElement | null)[] {
 		case "letters":
 			return [
 				h("p", { text: `Выберите буквы: ${draft.letters.size} из ${game.limit}. Они откроются все сразу.` }),
-				keyboard({ alphabet: game.alphabet, used: [], chosen: draft.letters, press: (letter) => {
+				keyboard({ alphabet: game.alphabet, used: [], chosen: draft.letters, full: draft.letters.size >= game.limit, press: (letter) => {
 					if (!draft.letters.delete(letter) && draft.letters.size < game.limit) draft.letters.add(letter);
 					redraw();
 				} }),
