@@ -97,6 +97,23 @@ export const calm = (draw: () => void) => () => {
 	else draw();
 };
 
+/**
+ * The part marked `data-still` stays the same one while it looks the same: a phone closes its keyboard when the field is
+ * replaced, whatever is written in the new one. Its handlers must use nothing of the moment it was drawn.
+ */
+function still(root: HTMLElement, next: (Node | string)[]) {
+	const old = [...root.children].find((e): e is HTMLElement => e instanceof HTMLElement && "still" in e.dataset);
+	const place = next.findIndex((e) => e instanceof HTMLElement && e.dataset.still === old?.dataset.still);
+	const twin = next[place];
+	if (!old || !(twin instanceof HTMLElement)) return false;
+	const buttons = [old, twin].map((e) => [...e.querySelectorAll("button")]) as [HTMLButtonElement[], HTMLButtonElement[]];
+	for (const [i, button] of buttons[0].entries()) button.disabled = buttons[1][i]?.disabled ?? false;
+	if (!old.isEqualNode(twin)) return false;
+	for (const e of [...root.childNodes]) if (e !== old) e.remove();
+	old.before(...next.slice(0, place));
+	old.after(...next.slice(place + 1));
+	return true;
+}
 /** Keeps typed text and focus when a control panel is rebuilt. */
 export function rebuild(root: HTMLElement, build: () => Child[]) {
 	const kept = new Map<string, string>();
@@ -108,12 +125,8 @@ export function rebuild(root: HTMLElement, build: () => Child[]) {
 		kept.set(input.dataset.keep as string, input.value);
 		if (document.activeElement === input) focused = input.dataset.keep;
 	}
-	root.replaceChildren(
-		...(build().filter((c) => c !== null && c !== undefined && c !== false) as (
-			| Node
-			| string
-		)[]),
-	);
+	const next = build().filter((c) => c !== null && c !== undefined && c !== false) as (Node | string)[];
+	if (!still(root, next)) root.replaceChildren(...next);
 	for (const input of root.querySelectorAll<HTMLInputElement>("[data-keep]")) {
 		const value = kept.get(input.dataset.keep as string);
 		if (value !== undefined && !input.value) input.value = value;

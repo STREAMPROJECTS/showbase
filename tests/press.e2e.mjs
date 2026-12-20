@@ -38,10 +38,11 @@ async function room(t, id) {
 	await lab.relay();
 	const host = await lab.host(device);
 	await host.ready("room_online");
-	const open = async (url, name, ticket = (route) => route.fulfill({ json: { name, ticket: randomUUID() } })) => {
+	const open = async (url, name, ticket = (route) => route.fulfill({ json: { name, ticket: randomUUID() } }), line) => {
 		const context = await browser.newContext();
 		t.after(() => context.close());
 		await context.route("**/api/play-ticket", ticket);
+		if (line) await context.routeWebSocket(/./, line);
 		const page = await context.newPage();
 		page.setDefaultTimeout(10000);
 		await page.goto(url);
@@ -117,6 +118,75 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		await owner.locator(".pick option:checked").filter({ hasText: "Борис" }).waitFor({ state: "attached" });
 		const seats = await owner.locator(".pick option:checked").allTextContents();
 		assert.deepEqual(seats.map((text) => text.split(" ")[0]).sort(), ["Аня", "Борис", "Свободно"]);
+	});
+	test("«Поле чудес»: the field of the answer stays the same one while the word is typed", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "wheel-show");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		const seat = owner.getByRole("button", { name: "Посадить", exact: true });
+		const anna = await open(host.links.player, "Аня");
+		await seat.click();
+		await anna.getByText("Вы играете в следующем раунде.").waitFor();
+		const boris = await open(host.links.player, "Борис");
+		await seat.click();
+		await boris.getByText("Вы играете в следующем раунде.").waitFor();
+		await owner.locator(".field input").fill("Самовар");
+		await owner.locator(".field textarea").fill("В нём кипятят воду для чая");
+		await owner.getByRole("button", { name: "Начать раунд", exact: true }).click();
+		await anna.getByRole("button", { name: "Назвать слово", exact: true }).click();
+		await anna.locator(".naming input").pressSequentially("само");
+		// A phone closes its keyboard when the field is replaced, even by one with the same words in it.
+		await anna.evaluate(() => { window.field = document.querySelector(".naming input"); });
+		await boris.close();
+		await anna.getByText("не на связи").waitFor();
+		assert.deepEqual(await anna.evaluate(() => [window.field.isConnected, document.activeElement === window.field, window.field.value]), [true, true, "само"]);
+		await anna.locator(".naming input").pressSequentially("вар");
+		await anna.keyboard.press("Enter");
+		await anna.locator("#line").getByText("Аня").waitFor();
+		await owner.getByRole("button", { name: "Следующий раунд", exact: true }).waitFor();
+	});
+	test("Lotomal: a mark is put while the page catches up, and a break of the line does not take it off", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "lotomal");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		const operator = await open(host.links.admin, "Оператор");
+		let lose = false, lost = 0;
+		const anna = await open(host.links.player, "Аня", undefined, (page) => {
+			const server = page.connectToServer();
+			page.onMessage((text) => {
+				if (!lose || !String(text).includes("mark_cell")) return server.send(text);
+				lose = false;
+				lost++;
+				void page.close({ code: 1011 });
+				void server.close({ code: 1011 });
+			});
+		});
+		await anna.getByText("Ждём начала игры").first().waitFor();
+		await owner.getByRole("button", { name: "Начать игру" }).click();
+		await anna.locator(".cell[data-number]").first().waitFor();
+		const numbers = await anna.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => cell.dataset.number));
+		const draw = async (number) => {
+			await operator.getByRole("button", { name: number, exact: true }).click();
+			await anna.locator("#gameDrawnList").getByText(number, { exact: true }).waitFor();
+		};
+		const cell = (number) => anna.locator(`.cell[data-number="${number}"]`);
+		await draw(numbers[0]);
+		// The next barrel comes out while the finger is on the card.
+		await holding(anna, cell(numbers[0]), () => draw(numbers[1]));
+		await owner.getByText("1/15").first().waitFor();
+		// The phone wakes up, and the finger is on the card before the game has caught up.
+		await holding(anna, cell(numbers[1]), () => anna.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))));
+		await owner.getByText("2/15").first().waitFor();
+		await draw(numbers[2]);
+		lose = true;
+		await cell(numbers[2]).click();
+		await owner.getByText("3/15").first().waitFor({ timeout: 20000 });
+		assert.equal(lost, 1);
+		const marked = () => anna.locator(".cell.marked").evaluateAll((cells) => cells.map((one) => one.dataset.number));
+		assert.deepEqual((await marked()).sort(), numbers.slice(0, 3).sort());
+		// A second press takes a mark off, here and at the organizer.
+		await cell(numbers[0]).click();
+		await owner.getByText("2/15").first().waitFor();
+		assert.deepEqual((await marked()).sort(), numbers.slice(1, 3).sort());
+		assert.equal(await cell(numbers[0]).innerText(), numbers[0]);
 	});
 	test("«Своя игра»: the organizer's lobby", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "quiz-board");

@@ -1539,6 +1539,7 @@
           // in flight, its mark_ack is newer than this snapshot and will reconcile, so keep the local set then.
           if (Array.isArray(msg.markedCells)) {
             const nextMarked = new Set(msg.markedCells.map(Number).filter(Number.isFinite));
+            for (const [number, { marked }] of unsaid()) nextMarked[marked ? 'add' : 'delete'](number);
             if (markSyncPendingCount === 0 && !sameNumberSet(nextMarked, markedCells)) {
               markedCells = nextMarked;
               cardNeedsRefresh = true;
@@ -1609,6 +1610,7 @@
             renderCard();
             updateGameStats();
           }
+          if (Array.isArray(msg.markedCells) && barrels) sayMarksAgain();
           if (msg.chat) {
             const scopedLobbyId = normalizeLobbyId(msg.lobby?.id || currentLobbyId || chatLobbyId);
             const retained = new Set(msg.chat.map(item => item.id));
@@ -2647,32 +2649,61 @@
       }
     }
 
+    // Showbase: a cell replaced under the finger is never pressed. The same card keeps its cells: barrels and snapshots
+    // change only how they look.
     function renderCard() {
       const cardEl = document.getElementById('gameLotoCard');
-      cardEl.innerHTML = '';
-      for (let row = 0; row < 3; row++) {
-        for (let col = 0; col < 9; col++) {
-          const number = cardNumbers[row]?.[col];
-          const cell = document.createElement(number == null ? 'div' : 'button');
-          if (number === null || number === undefined) {
+      const numbers = [];
+      for (let row = 0; row < 3; row++) for (let col = 0; col < 9; col++) numbers.push(cardNumbers[row]?.[col] ?? null);
+      const same = cardEl.children.length === numbers.length
+        && numbers.every((number, i) => (cardEl.children[i].dataset.number ?? '') === String(number ?? ''));
+      if (!same) {
+        cardEl.innerHTML = '';
+        for (const number of numbers) {
+          const cell = document.createElement(number === null ? 'div' : 'button');
+          if (number === null) {
             cell.className = 'cell empty';
           } else {
             cell.className = 'cell';
             cell.type = 'button';
             cell.setAttribute('aria-label', 'Число ' + number);
-            cell.setAttribute('aria-pressed', String(markedCells.has(number)));
             cell.textContent = number;
             cell.dataset.number = number;
-            if (!drawnNumbers.has(number)) cell.classList.add('disabled');
-            if (markedCells.has(number)) {
-              cell.classList.add('marked');
-              applyMarkIcon(cell);
-            }
             cell.addEventListener('click', () => toggleCell(number, cell));
           }
           cardEl.appendChild(cell);
         }
       }
+      numbers.forEach((number, i) => {
+        if (number === null) return;
+        const cell = cardEl.children[i];
+        const marked = markedCells.has(number);
+        cell.setAttribute('aria-pressed', String(marked));
+        cell.classList.toggle('disabled', !drawnNumbers.has(number));
+        if (marked && (!cell.classList.contains('marked') || cell.dataset.mark !== currentMarkStyle)) {
+          cell.classList.add('marked');
+          applyMarkIcon(cell);
+        } else if (!marked && cell.classList.contains('marked')) clearMark(cell, number);
+      });
+    }
+
+    function clearMark(cell, number) {
+      cell.classList.remove('marked', 'has-icon');
+      cell.querySelector('.mark-icon')?.remove();
+      cell.textContent = number; // restore number
+    }
+
+    // Showbase: marks the Host has not answered for because the line broke. They are said again after the next snapshot.
+    const unsaidMarks = new Map();
+    function unsaid() {
+      for (const [number, mark] of unsaidMarks)
+        if (mark.lobby !== currentLobbyId || mark.round !== leaderboardRound) unsaidMarks.delete(number);
+      return unsaidMarks;
+    }
+    function sayMarksAgain() {
+      const marks = [...unsaid()];
+      unsaidMarks.clear();
+      for (const [number, { marked }] of marks) if (drawnNumbers.has(number)) sendMark(number, marked);
     }
 
     // One click = one small authoritative request. The ack carries the server's copy of MY marks only.
@@ -2681,11 +2712,14 @@
       const requestedLobbyId = currentLobbyId;
       const mySeq = ++markSeq;
       const round = leaderboardRound;
+      unsaidMarks.delete(number);
       markSyncPendingCount += 1;
       try {
         const resp = await sendAPIRaw({ action: 'mark_cell', userId, lobbyId: requestedLobbyId, number, marked });
         // Showbase: an answer of the previous round says nothing about the new card.
         if (requestedLobbyId !== currentLobbyId || round !== leaderboardRound) return;
+        if (resp?.type === 'error' && resp.code === 'network' && markedCells.has(number) === marked)
+          unsaidMarks.set(number, { marked, lobby: requestedLobbyId, round });
         if (Array.isArray(resp?.markedCells)) cardClosed(resp.markedCells);
         if (mySeq !== markSeq) return; // a newer click is in flight, its ack will reconcile
         if (resp && Array.isArray(resp.markedCells)) {
@@ -2713,9 +2747,7 @@
       }
       if (markedCells.has(number)) {
         markedCells.delete(number);
-        cell.classList.remove('marked');
-        cell.querySelector('.mark-icon')?.remove();
-        cell.textContent = number; // restore number
+        clearMark(cell, number);
       } else {
         markedCells.add(number);
         cell.classList.add('marked');
@@ -2737,6 +2769,7 @@
       const style = allStyles.find(s => s.id === currentMarkStyle) || MARK_STYLES[0];
       cell.querySelector('.mark-icon')?.remove();
       cell.classList.remove('has-icon');
+      cell.dataset.mark = currentMarkStyle;
 
       if (style.emoji) {
         cell.classList.add('has-icon');

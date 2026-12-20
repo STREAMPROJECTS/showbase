@@ -224,7 +224,7 @@ export function moveButtons(moves: Moves): (HTMLElement | null)[] {
 	const hits = new Set(game.cells.map((c) => c.replace("Ё", "Е")));
 	const naming = (label: string) => {
 		const input = h("input", { type: "text", "data-keep": "word", "aria-label": "Слово целиком", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: 60, placeholder: "Слово целиком" });
-		const form = h("form", { class: "naming" }, input, h("button", { type: "submit", class: "primary", text: label }),
+		const form = h("form", { class: "naming", "data-still": "word" }, input, h("button", { type: "submit", class: "primary", text: label }),
 			game.phase === "think" ? null : h("button", { type: "button", class: "ghost", text: "Отмена", onclick: () => {
 				draft.naming = false;
 				redraw();
