@@ -288,10 +288,26 @@ function connect() {
 	const served = () => !isLocal && (channel.path === "relay" || channel.path === "moving");
 	/** The line went silent by itself: the server does not answer either. One that has carried a lot was an ordinary one. */
 	const silent = () => {
-		const mute = unanswered > 0 && performance.now() - unanswered > 2500;
-		if (!thin && served() && mute && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
+		if (!thin && served() && lived >= 7 && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
 		disconnect();
 	};
+	// How many half-seconds the page has lived through since the question. One that stood still itself, on a busy phone
+	// or in a hidden tab, has not heard the answer either and blames nobody.
+	let lived = 0,
+		living: ReturnType<typeof setInterval> | undefined;
+	/** The server answers this word by itself: a page that only watches costs it nothing. */
+	function ask() {
+		if (ws.readyState !== WebSocket.OPEN) return;
+		if (!unanswered) {
+			unanswered = performance.now();
+			living = setInterval(() => lived++, 500);
+		}
+		ws.send("showbase:keepalive");
+	}
+	function answered() {
+		unanswered = lived = 0;
+		clearInterval(living);
+	}
 	waiting.length = 0;
 	let probe: { id: string; at: number } | undefined;
 	function ping() {
@@ -301,11 +317,9 @@ function connect() {
 		if (!channel.released && ws.readyState !== WebSocket.OPEN) return;
 		if (online && probe && performance.now() - probe.at > 10000) return dead();
 		if (healthy && online && !saved.pending) return disconnect();
-		// The server answers this word by itself: a page that only watches costs it nothing.
 		if (served()) {
 			if (unanswered && performance.now() - unanswered > 10000) return dead();
-			unanswered ||= performance.now();
-			ws.send("showbase:keepalive");
+			ask();
 			if (beats++ % 8) return;
 		}
 		if (!online || probe) return;
@@ -339,6 +353,9 @@ function connect() {
 		},
 		attempt > 1 ? 16000 : 8000,
 	);
+	const asking = setTimeout(() => {
+		if (!online && served()) ask();
+	}, 2500);
 	const longest = setTimeout(() => {
 		if (!online) disconnect();
 	}, 16000);
@@ -382,7 +399,7 @@ function connect() {
 	closeTransport = disconnect;
 	rtc = channel;
 	ws.onmessage = (event) => {
-		unanswered = 0;
+		answered();
 		frames++;
 		bytes += String(event.data).length;
 		if (frozen && !thin && (frames > 60 || bytes > 65536)) remember(false);
@@ -417,6 +434,7 @@ function connect() {
 					move.to = wire.path;
 					move.after = crypto.randomUUID();
 					ws.send(JSON.stringify({ v: 1, type: "ping", id: move.after }));
+					ask();
 					// The game stands still until the server has said its last word. A frozen line never says it.
 					setTimeout(() => {
 						if (!finished && channel.path === "moving") silent();
@@ -565,6 +583,8 @@ function connect() {
 		clearInterval(interval);
 		clearTimeout(timeout);
 		clearTimeout(longest);
+		clearTimeout(asking);
+		clearInterval(living);
 		clearTimeout(dialing);
 		if (!online) suspect = false;
 		// Where no direct channel is possible either, the server is still better than nothing.

@@ -140,10 +140,24 @@ describe("only the organizer goes silent", { concurrency: 3 }, () => {
 			await context.addInitScript(() => { delete window.RTCPeerConnection; });
 			const page = await context.newPage();
 			let away = false, answers = 0, lines = 0;
+			// What went over the lines and when: a page that blames its network has to have a reason.
+			const log = [], began = performance.now();
+			const note = (line, what) => log.push(`${Math.round(performance.now() - began)} ${line}${what}`);
 			await page.routeWebSocket(/\/room/, (ws) => {
-				lines++;
+				const line = ++lines;
+				note(line, " open");
 				const server = ws.connectToServer();
+				const kind = (m) => (String(m).startsWith("showbase:") ? String(m).slice(9) : JSON.parse(m).type);
+				ws.onMessage((m) => {
+					note(line, `>${kind(m)}`);
+					server.send(m);
+				});
+				ws.onClose((code, reason) => {
+					note(line, " closed");
+					void server.close({ code, reason });
+				});
 				server.onMessage((m) => {
+					note(line, `<${kind(m)}`);
 					if (m === "showbase:alive") answers++;
 					if (!away || m === "showbase:alive" || JSON.parse(m).type === "grant") ws.send(m);
 				});
@@ -160,7 +174,7 @@ describe("only the organizer goes silent", { concurrency: 3 }, () => {
 			// The page in the game notices first, and then one that is only entering.
 			for (const until = Date.now() + 100000; lines < before + 2; await sleep(200)) assert.ok(Date.now() < until, `${lines - before} new lines`);
 			assert.ok(answers > 2);
-			assert.ok(!Number(await page.evaluate(() => sessionStorage.getItem("showbase/short-lines"))), "The page blames its own network");
+			assert.ok(!Number(await page.evaluate(() => sessionStorage.getItem("showbase/short-lines"))), `The page blames its own network: ${log.slice(-60).join(" | ")}`);
 			away = false;
 			await there.waitFor({ timeout: 20000 });
 		});

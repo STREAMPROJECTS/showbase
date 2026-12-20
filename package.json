@@ -23,7 +23,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome lint --error-on-warnings .",
     "test": "vitest run",
-    "e2e": "node --test tests/browser.e2e.mjs tests/tls.e2e.mjs tests/rtc.e2e.mjs tests/review-regressions.e2e.mjs tests/refusal.e2e.mjs tests/wheel.e2e.mjs tests/press.e2e.mjs tests/patience.e2e.mjs",
+    "e2e": "node --test tests/browser.e2e.mjs tests/tls.e2e.mjs tests/rtc.e2e.mjs tests/review-regressions.e2e.mjs tests/wheel.e2e.mjs tests/press.e2e.mjs tests/patience.e2e.mjs && node --test tests/refusal.e2e.mjs",
     "relay": "node --env-file-if-exists=.env dist/apps/relay/main.js",
     "host": "node --env-file-if-exists=.env dist/apps/host-cli/main.js",
     "dev": "node --env-file-if-exists=.env scripts/dev.mjs"

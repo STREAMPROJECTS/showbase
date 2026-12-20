@@ -508,6 +508,23 @@
 		let frames = 0;
 		let bytes = 0;
 		let ticked = performance.now();
+		// How many half-seconds the page has lived through since the question. One that stood still itself, on a busy phone
+		// or in a hidden tab, has not heard the answer either and blames nobody.
+		let lived = 0;
+		let living;
+		// The server answers this word by itself: a page that only watches costs it nothing.
+		const ask = () => {
+			if (socket.readyState !== WebSocket.OPEN) return;
+			if (!unanswered) {
+				unanswered = performance.now();
+				living = setInterval(() => lived++, 500);
+			}
+			socket.send("showbase:keepalive");
+		};
+		const answered = () => {
+			unanswered = lived = 0;
+			clearInterval(living);
+		};
 		// Pages on the organizer's computer use the local screen; everyone else is offered a direct channel.
 		const channel =
 			local || typeof RTCPeerConnection !== "function"
@@ -531,8 +548,7 @@
 		const served = () => !local && (!channel || channel.path === "relay" || channel.path === "moving");
 		// The line went silent by itself: the server does not answer either. One that has carried a lot was an ordinary one.
 		const silent = () => {
-			const mute = unanswered > 0 && performance.now() - unanswered > 2500;
-			if (!thin && served() && mute && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
+			if (!thin && served() && lived >= 7 && frames > 0 && frames <= 60 && bytes <= 65536) remember(true);
 			disconnect();
 		};
 		// The first attempt is short: it often starts while the network is still away. A slow line gets more time next.
@@ -543,6 +559,9 @@
 			},
 			attempt > 1 ? 16000 : 8000,
 		);
+		const asking = setTimeout(() => {
+			if (!online && served()) ask();
+		}, 2500);
 		const longest = setTimeout(() => {
 			if (!online) disconnect();
 		}, 16000);
@@ -575,11 +594,9 @@
 			ticked = performance.now();
 			if (online && probe && performance.now() - probe.at > 12000) return dead();
 			if (healthy && online && !queue.length && !pending.size) return disconnect();
-			// The server answers this word by itself: a page that only watches costs it nothing.
 			if (served() && socket.readyState === WebSocket.OPEN) {
 				if (unanswered && performance.now() - unanswered > 12000) return dead();
-				unanswered ||= performance.now();
-				socket.send("showbase:keepalive");
+				ask();
 				if (beats++ % 6) return;
 			}
 			if (!online || probe) return;
@@ -606,7 +623,7 @@
 			);
 		};
 		socket.onmessage = (event) => {
-			unanswered = 0;
+			answered();
 			frames++;
 			bytes += event.data.length;
 			if (frozen && !thin && (frames > 60 || bytes > 65536)) remember(false);
@@ -638,6 +655,7 @@
 					move.to = wire.path;
 					move.after = crypto.randomUUID();
 					socket.send(JSON.stringify({ v: 1, type: "ping", id: move.after }));
+					ask();
 					// The game stands still until the server has said its last word. A frozen line never says it.
 					setTimeout(() => {
 						if (!finished && channel.path === "moving") silent();
@@ -688,6 +706,8 @@
 			channel?.close();
 			clearTimeout(timeout);
 			clearTimeout(longest);
+			clearTimeout(asking);
+			clearInterval(living);
 			clearTimeout(dialing);
 			clearInterval(pinger);
 			if (ws !== socket) return;
