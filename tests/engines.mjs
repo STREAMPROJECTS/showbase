@@ -210,11 +210,13 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		});
 		// The presses of the iPhone stand are made by the page itself, and a browser sounds only after a real finger.
 		const own = { css: "*:not(:has(*))", text: "Игрок" };
+		// The fingers of the simulator come late and turn into long presses, which make no click: the end of the touch counts.
+		if (engine === "ios") await player.read(() => addEventListener("touchend", () => window.heard?.resume()) ?? true);
 		const sound = () => player.read(() => window.heard?.state ?? "running");
 		await player.click(own);
 		for (let i = 0; i < 6 && (await sound()) !== "running"; i++) {
 			await player.touch(own);
-			await new Promise((done) => setTimeout(done, 1500));
+			await new Promise((done) => setTimeout(done, engine === "ios" ? 4000 : 1500));
 		}
 		t.diagnostic(`sound: ${await sound()}`);
 		await owner.click(button("Готов к игре"), 90000);
@@ -225,7 +227,7 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		while (!open) await owner.click(button("Дальше"), 1500).catch(() => {});
 		await board;
 		// A question pressed before the player's turn stays where it is, and the engine chooses by itself later.
-		await player.click({ css: ".roundTable.selectable .questHeader.active", text: "100" });
+		await player.click({ css: ".roundTable.selectable .questHeader.active > *", text: "100" });
 		// The picture travels to the player over the same direct channel.
 		await player.see({ css: "img[src^='blob:']" });
 		await player.click({ css: "button.can-press" });

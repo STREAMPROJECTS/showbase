@@ -24,6 +24,7 @@ const AudioContent: React.FC<AudioContentProps> = ({
 	const audioBufferRef = useRef<AudioBuffer | null>(null);
 	const audioSourceRef = useRef<AudioBufferSourceNode | null>(null);
 	const gainNodeRef = useRef<GainNode | null>(null);
+	const silentRef = useRef<number | undefined>(undefined);
 
 	const appDispatch = useAppDispatch();
 	const isVisible = useAppSelector(state => state.ui.isVisible);
@@ -101,6 +102,14 @@ const AudioContent: React.FC<AudioContentProps> = ({
 		pauseTimeRef.current = 0;
 		play();
 		completedRef.current = false;
+
+		// A page that may not sound (no device, nobody has touched it yet) is over with the sound when the others are:
+		// a table of such pages would wait for two minutes
+		silentRef.current = window.setTimeout(() => {
+			if (audioContext.state !== 'running' && !completedRef.current) {
+				onMediaCompleted();
+			}
+		}, (audioBufferRef.current.duration + 1) * 1000);
 	};
 
 	const load = async (abortSignal: AbortSignal) => {
@@ -159,6 +168,7 @@ const AudioContent: React.FC<AudioContentProps> = ({
 
 		return () => {
 			abortController.abort();
+			window.clearTimeout(silentRef.current);
 			stop();
 		};
 	}, [audio]);

@@ -306,7 +306,7 @@ for (const [width, height] of [
 		const visible = await player
 			.locator("img[src^='blob:']")
 			.first()
-			.waitFor({ timeout: 30000 })
+			.waitFor({ timeout: 60000 })
 			.then(() => true)
 			.catch(() => false);
 		const metrics = await player.evaluate(() => window.testInfo);

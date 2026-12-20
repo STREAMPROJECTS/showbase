@@ -146,6 +146,7 @@ Changed:
   picture's spinner until its file is here.
 - `src/components/game/GameMetadataView/GameMetadataView.tsx`: the appeals switch sends the name the engine answers
   with (`UseAppellations`); under the old name the rule changed and the switch did not move.
+- `AudioContent.tsx`: a page that cannot sound reports the end of a sound when its time is over.
 - `src/contexts/AudioContextProvider.tsx`: every touch wakes a silenced page, not only the first one.
 - `webpack.config.js`: `--env showbase=true` build (no Workbox, plain `config.js`, Showbase template,
   deferred scripts in `<head>`, CSS extracted with `experiments.css`, emoji picker loader, stubs);
