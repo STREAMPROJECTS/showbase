@@ -54,7 +54,8 @@ test("a busy site keeps nobody at the door: the player comes in at once, the pro
 	await Promise.all(Object.entries({
 		"wheel-show": (owner) => owner.getByRole("button", { name: "Посадить", exact: true }),
 		"quiz-board": (owner) => owner.getByText("Игрок", { exact: true }),
-		lotomal: (owner) => owner.getByText("1 / 1000"),
+		// The organizer is the first one there.
+		lotomal: (owner) => owner.getByText("2 / 1000"),
 	}).map(async ([id, guest]) => {
 		const { host, open } = await room(t, id);
 		const owner = await open(host.links.local_owner, "Ведущий");
@@ -63,7 +64,10 @@ test("a busy site keeps nobody at the door: the player comes in at once, the pro
 			? route.fulfill({ status: 429, headers: { "Retry-After": "1" }, json: { error: "Слишком много запросов." } })
 			: route.fulfill({ json: { name: "Аня из зала", ticket: randomUUID() } }));
 		// Somebody without a name yet is in the room already.
-		await guest(owner).first().waitFor();
+		const seen = (which) => which.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 700));
+		await guest(owner).first().waitFor().catch(async () => {
+			throw Error(`${id}: the organizer sees nobody, ${asked} questions to the site.\nThe organizer: ${await seen(owner)}\nThe player: ${await seen(page)}`);
+		});
 		assert.ok(asked < 4);
 		await page.getByText("Профиль пока не подключился").waitFor({ timeout: 20000 });
 		await page.getByText("Профиль подключён").waitFor({ timeout: 20000 });

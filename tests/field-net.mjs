@@ -98,7 +98,8 @@ async function field(t, tag, network, game = "showbase.test-game") {
 	async function enter(page, link, name, ready) {
 		const url = new URL(link);
 		if (url.origin === origin) url.pathname = "/";
-		await page.goto(url.href);
+		// A person types the name as soon as the form works. The load event waits for every font, over a bad line for seconds.
+		await page.goto(url.href, { waitUntil: "domcontentloaded" });
 		await page.getByLabel("Имя", { exact: true }).fill(name);
 		ready?.();
 		await page.getByRole("button", { name: "Войти" }).click();
