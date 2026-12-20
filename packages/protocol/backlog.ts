@@ -21,9 +21,57 @@ const perLine = 8;
 // A Host takes messages of up to 16 KB. One more byte would close its line for everybody, whoever has sent it.
 const largest = 12000;
 const single = 16300;
-const piece = 1500;
 const more = '{"v":1,"type":"more"}';
 const measure = new TextEncoder();
+/** A frame above this does not go through a short line whole: it would carry the line over its limit by itself. */
+export const bigFrame = 3000;
+const cut = 1000;
+
+/** A part of a big frame. Parts of different guests may be mixed, parts of one guest come in order. */
+export interface Piece {
+	i: number;
+	text: string;
+	last: boolean;
+}
+export function pieces(text: string, peer?: string): string[] {
+	const out: string[] = [];
+	for (let at = 0; at < text.length; at += cut)
+		out.push(JSON.stringify({ v: 1, type: "piece", ...(peer ? { peer } : {}), i: at / cut, text: text.slice(at, at + cut), last: at + cut >= text.length }));
+	return out;
+}
+/** Puts frames together again, one at a time for every guest. */
+export class Pieces {
+	private readonly begun = new Map<string, string[]>();
+	private readonly most: number;
+	/** `most`: how many parts one frame may have. A guest says 16 KB at once at most. */
+	constructor(most = 20) {
+		this.most = most;
+	}
+	get waiting() {
+		return this.begun.size > 0;
+	}
+	/** The whole frame with its last part, "" before that. Nothing: the beginning is lost, with the memory of a server that has slept. */
+	add(peer: string, piece: Piece): string | undefined {
+		const parts = piece.i ? this.begun.get(peer) : [];
+		if (parts?.length !== piece.i || piece.i >= this.most) {
+			this.begun.delete(peer);
+			return undefined;
+		}
+		parts.push(piece.text);
+		if (!piece.last) {
+			this.begun.set(peer, parts);
+			return "";
+		}
+		this.begun.delete(peer);
+		return parts.join("");
+	}
+	forget(peer: string) {
+		this.begun.delete(peer);
+	}
+	clear() {
+		this.begun.clear();
+	}
+}
 /** Is this frame of a guest more than a Host takes? */
 export const tooBig = (frame: unknown) => measure.encode(JSON.stringify(frame)).length > single;
 
@@ -32,15 +80,24 @@ export class Backlog {
 	private bytes = 0;
 	/** What the short line in use was given, message by message: the next one repeats what has not arrived. */
 	private kept: Waiting[][] = [];
+	/** The call for the next line that this object has written itself. */
+	private called = 0;
 	private readonly most: number;
-	private readonly pieces: boolean;
-	/** `pieces`: a page puts a big frame together again (thin-line.ts), so it may travel over several lines. */
-	constructor(most = 8388608, pieces = false) {
+	private readonly page: boolean;
+	/** `page`: the line of one page, which reads everything up to the last word of its old line (thin-line.ts). */
+	constructor(most = 8388608, page = false) {
 		this.most = most;
-		this.pieces = pieces;
+		this.page = page;
 	}
 	get full() {
 		return this.bytes >= this.most;
+	}
+	get waiting() {
+		return this.items.length > 0;
+	}
+	/** The line was promised more than this object knows of: it was made anew after a sleep of the server. */
+	forgot(line: ShortLine) {
+		return Boolean(line.asked) && line.asked !== this.called;
 	}
 	/** What has to be written into the line right now: the frame itself, a call for the next line, or nothing. */
 	pass(line: ShortLine, frame: { type?: unknown; peer?: unknown }): string[] {
@@ -56,12 +113,7 @@ export class Backlog {
 		const text = JSON.stringify(frame);
 		const size = measure.encode(text).length;
 		if (!line.bytes && !this.items.length) return [text];
-		if (this.pieces && size > 3000) {
-			const out: string[] = [];
-			for (let at = 0; at < text.length; at += piece)
-				out.push(...this.put(line, peer, type, JSON.stringify({ v: 1, type: "piece", text: text.slice(at, at + piece), last: at + piece >= text.length })));
-			return out;
-		}
+		if (size > bigFrame) return pieces(text, this.page ? undefined : peer).flatMap((piece, i) => this.put(line, peer, i ? "piece" : type, piece));
 		return this.put(line, peer, type, text);
 	}
 	private put(line: ShortLine, peer: string, type: string, text: string): string[] {
@@ -80,11 +132,11 @@ export class Backlog {
 	}
 	private ask(line: ShortLine) {
 		this.keep(line, []);
-		line.asked = line.out ?? 1;
+		line.asked = this.called = line.out ?? 1;
 		return more;
 	}
 	private keep(line: ShortLine, items: Waiting[]) {
-		if (!line.bytes || this.pieces) return;
+		if (!line.bytes || this.page) return;
 		line.out = (line.out ?? 0) + 1;
 		this.kept.push(items);
 	}
@@ -103,6 +155,7 @@ export class Backlog {
 	}
 	/** The next line is here: the messages to begin it with. */
 	flush(line: ShortLine): string[] {
+		this.called = 0;
 		const messages: string[] = [];
 		const room = Math.min(line.bytes ?? largest, largest);
 		while (this.items.length && (!line.bytes || !messages.length)) {

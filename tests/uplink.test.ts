@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test } from "vitest";
 import { Uplink } from "../apps/host-cli/uplink.js";
+import { Pieces } from "../packages/protocol/backlog.js";
 
 function line() {
 	const sent: string[] = [];
@@ -71,24 +72,26 @@ test("a short line never carries more than its share, whatever comes after the f
 	const uplink = new Uplink({
 		write: (frame) => void lines.at(-1)?.push(frame),
 		buffered: () => (full ? Number.POSITIVE_INFINITY : 0),
-		room: (bytes) => {
-			if (carried() < 500) return 8000;
-			if (carried() + bytes <= 8000) return 8000 - carried();
-			full = true;
-			return 0;
-		},
+		room: () => 8000 - carried(),
+		change: () => { full = true; },
 		overflow: () => {},
 	});
 	uplink.batch = 8000;
-	uplink.push("picture", { data: "x".repeat(6500) });
+	uplink.push("picture", { data: "🎲".repeat(6500) });
 	await sleep(20);
 	for (let i = 0; i < 60; i++) uplink.push(`p${i}`, { to: i, text: "ё".repeat(100) });
-	for (let n = 0; n < 6; n++) {
+	for (let n = 0; n < 12; n++) {
 		await sleep(40);
-		expect(carried()).toBeLessThanOrEqual(8100);
+		expect(carried()).toBeLessThanOrEqual(8000);
 		if (full) lines.push([]);
 		full = false;
 	}
+	// Such a line takes few messages, so every one of them is full.
+	expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(4);
 	const frames = lines.flat().flatMap((text) => { const m = JSON.parse(text); return m.type === "batch" ? m.items : [m]; });
-	expect(frames.slice(1).map((m) => m.to)).toEqual(Array.from({ length: 60 }, (_, i) => i));
+	expect(frames.filter((m) => m.type !== "piece").map((m) => m.to)).toEqual(Array.from({ length: 60 }, (_, i) => i));
+	const parts = new Pieces();
+	const picture = frames.filter((m) => m.type === "piece").map((m) => parts.add(m.peer, m));
+	expect(picture.slice(0, -1).every((text) => text === "")).toBe(true);
+	expect(JSON.parse(picture.at(-1) as string)).toEqual({ data: "🎲".repeat(6500) });
 });

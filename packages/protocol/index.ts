@@ -92,6 +92,10 @@ export const browserAction = z.discriminatedUnion("type", [
 	command,
 	page,
 ]);
+/** A big frame does not go through a short line whole (backlog.ts). */
+const piece = { v, type: z.literal("piece"), i: z.number().int().min(0).max(255), text: z.string().max(1000), last: z.boolean() };
+const guestPiece = z.strictObject({ ...piece, peer: peerId });
+export const pagePiece = z.strictObject(piece);
 const toHost = [
 	z.strictObject({ v, type: z.literal("signal"), peer: peerId, signal }),
 	z.strictObject({ v, type: z.literal("attach"), peer: peerId, join }),
@@ -104,6 +108,8 @@ const toHost = [
 	z.strictObject({ v, type: z.literal("ping"), peer: peerId, id: peerId }),
 	z.strictObject({ v, type: z.literal("detach"), peer: peerId }),
 ] as const;
+export const guestFrame = z.discriminatedUnion("type", toHost);
+export type GuestFrame = z.infer<typeof guestFrame>;
 export const inbound = z.discriminatedUnion("type", [
 	z.strictObject({
 		v,
@@ -119,10 +125,11 @@ export const inbound = z.discriminatedUnion("type", [
 	...toHost,
 	// Only for a Host with short lines: the rest waits for the next one, and the next one begins with several at once.
 	z.strictObject({ v, type: z.literal("more") }),
-	z.strictObject({ v, type: z.literal("batch"), items: z.array(z.discriminatedUnion("type", toHost)).min(1).max(64) }),
+	guestPiece,
+	z.strictObject({ v, type: z.literal("batch"), items: z.array(z.discriminatedUnion("type", [...toHost, guestPiece])).min(1).max(64) }),
 ]);
 export type Inbound = z.infer<typeof inbound>;
-export const delivery = z.discriminatedUnion("type", [
+const toGuest = [
 	z.strictObject({
 		v,
 		type: z.literal("deliver"),
@@ -147,11 +154,14 @@ export const delivery = z.discriminatedUnion("type", [
 			"INTERNAL",
 		]),
 	}),
-]);
+] as const;
+export const delivery = z.discriminatedUnion("type", toGuest);
+/** What a Host writes into its line: whole frames, or the parts of big ones. */
+export const outbound = z.discriminatedUnion("type", [...toGuest, guestPiece]);
 export const batch = z.strictObject({
 	v,
 	type: z.literal("batch"),
-	items: z.array(delivery).min(1).max(1024),
+	items: z.array(outbound).min(1).max(1024),
 });
 export class Fault extends Error {}
 export function reject(code: string): never {

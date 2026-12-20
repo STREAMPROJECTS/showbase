@@ -13,9 +13,11 @@ import {
 	parse,
 	proof,
 	reject,
-	type Inbound,
+	guestFrame,
+	type GuestFrame,
 	type Join,
 } from "../../packages/protocol/index.js";
+import { Pieces } from "../../packages/protocol/backlog.js";
 import { data, relayOrigin, origin } from "../config.js";
 import { Participants, type Client } from "./participants.js";
 import { Uplink } from "./uplink.js";
@@ -289,9 +291,11 @@ function seekDirect(key: string, peer: string, guest: Guest, client: Client) {
 }
 /**
  * Behind a provider that freezes lines this program changes the line while it is still alive, and no guest notices.
- * The frozen ones end after about 16 KB, the greetings of a new line take a third of that.
+ * The frozen ones end after about 16 KB, the greetings of a new line take a part of that. Both sides may write at
+ * once without knowing of each other, so each has a share of its own.
  */
-const shortBytes = 8000;
+const shortBytes = 7000;
+const serverBytes = 5000;
 const shortFrames = 14;
 /** When a line that is not needed any more is asked whether the provider still freezes them, and how rarely. */
 let nextTest = 0;
@@ -329,7 +333,7 @@ function connect() {
 			spend(0, 18);
 		}
 	}, 5000);
-	const worn = () => shorts.has(ws) && (used.frames >= shortFrames || used.read >= shortBytes || used.written >= shortBytes);
+	const worn = () => shorts.has(ws) && (used.frames >= shortFrames || used.read >= serverBytes || used.written >= shortBytes);
 	/** Counts what the short line has carried; a worn one is replaced. */
 	function spend(read: number, written: number) {
 		used.frames++;
@@ -426,19 +430,17 @@ function connect() {
 		write(frame) {
 			if (ws.readyState === WebSocket.OPEN) put(frame);
 		},
-		// A frame with a big part of a picture or of the whole table begins a line of its own.
-		room(bytes) {
-			if (!shorts.has(ws)) return Number.POSITIVE_INFINITY;
-			if (used.written < 500) return shortBytes;
-			if (used.written + bytes <= shortBytes) return shortBytes - used.written;
+		room: () => (shorts.has(ws) ? Math.max(0, shortBytes - used.written) : Number.POSITIVE_INFINITY),
+		change() {
 			used.written = shortBytes;
 			renew();
-			return 0;
 		},
 		// A worn line takes nothing more: the frames wait for the next one.
 		buffered: () => (worn() ? Number.POSITIVE_INFINITY : ws.bufferedAmount),
 		overflow: (peer) => uplink.push(peer, { v: 1, type: "drop", peer, code: "RTC_RECONNECT" }),
 	});
+	/** Big frames of guests that came in parts. */
+	const pieces = new Pieces();
 	let advertised = listed;
 	function dial() {
 		const socket = new WebSocket(
@@ -463,7 +465,7 @@ function connect() {
 					transport: policy,
 					...(advertised ? { listing: listing() } : {}),
 					// Servers before 0.9 do not know this word; an ordinary line does without it.
-					...(short || registered ? { line: { id: line, ...(short ? { bytes: shortBytes } : {}) } } : {}),
+					...(short || registered ? { line: { id: line, ...(short ? { bytes: serverBytes } : {}) } } : {}),
 				}),
 			);
 		});
@@ -521,6 +523,7 @@ function connect() {
 					if (msg.got !== undefined) return replace(socket, msg.got);
 					// The server has lost the room and begins a new one: everybody it knew has been sent away.
 					closeRemote(false);
+					pieces.clear();
 					uplink.stop();
 					old = ws;
 					ws = socket;
@@ -554,12 +557,19 @@ function connect() {
 			if (msg.type === "more") {
 				used.frames = shortFrames;
 				renew();
-			} else for (const one of msg.type === "batch" ? msg.items : [msg]) take(one);
+			} else
+				for (const one of msg.type === "batch" ? msg.items : [msg]) {
+					if (one.type !== "piece") take(one);
+					else {
+						const whole = pieces.add(one.peer, one);
+						if (whole) take(parse(guestFrame, JSON.parse(whole)));
+					}
+				}
 		} catch {
 			socket.close(1008, "INVALID_PAYLOAD");
 		}
 	}
-	function take(msg: Exclude<Inbound, { type: "registered" | "taken" | "more" | "batch" }>) {
+	function take(msg: GuestFrame) {
 		const key = `relay/${msg.peer}`;
 		const client = {
 			deliver: (body: unknown) =>
@@ -591,6 +601,7 @@ function connect() {
 			connections.online(guest, "relay");
 			if (policy === "prefer-direct" && req.rtc && !(req.fallback && broken.has(guest.id))) seekDirect(key, msg.peer, guest, client);
 		} else if (msg.type === "detach") {
+			pieces.forget(msg.peer);
 			uplink.forget(msg.peer);
 			if (channels.get(key)?.retainsDirectChannel()) {
 				releasedSignals.add(key);

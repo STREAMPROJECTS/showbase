@@ -8,6 +8,7 @@ class Wire {
 	readyState = 0;
 	closed = false;
 	got = 0;
+	read = 0;
 	onopen: ((e: unknown) => void) | null = null;
 	onmessage: ((e: { data: string }) => void) | null = null;
 	onclose: ((e: { code: number; reason: string }) => void) | null = null;
@@ -17,14 +18,22 @@ class Wire {
 		setTimeout(() => {
 			this.readyState = 1;
 			this.onopen?.({});
+			if (!this.before) this.say('{"v":1,"type":"line","got":0}');
 		}, 50);
 	}
 	say(data: string) {
 		setTimeout(() => { if (this.got++ < limit && !this.closed) this.onmessage?.({ data }); }, 20);
 	}
 	send(text: string) {
-		if (text.includes('"type":"line"')) this.before?.say('{"v":1,"type":"end"}');
-		else this.say(text === "showbase:keepalive" ? "showbase:alive" : text);
+		if (text.includes('"type":"line"')) {
+			this.before?.say('{"v":1,"type":"end"}');
+			this.say(JSON.stringify({ v: 1, type: "line", got: this.before?.read }));
+		}
+		else if (text === "showbase:keepalive") this.say("showbase:alive");
+		else {
+			this.read++;
+			this.say(text);
+		}
 	}
 	close() {
 		this.closed = true;

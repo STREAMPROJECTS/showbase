@@ -5,6 +5,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import {
 	browserAction,
 	signal,
+	pagePiece,
+	outbound,
 	delivery,
 	batch,
 	hello,
@@ -21,7 +23,7 @@ import {
 import { registry, origin, relayOrigin, port } from "../config.js";
 import { Devices } from "./devices.js";
 import { createInterface } from "node:readline";
-import { Backlog, tooBig, type ShortLine } from "../../packages/protocol/backlog.js";
+import { Backlog, Pieces, tooBig, type ShortLine } from "../../packages/protocol/backlog.js";
 import { configuredRendezvous } from "./rendezvous.js";
 import { site } from "../web/serve.js";
 import { configuredDirectory, type DirectoryPublisher } from "./directory.js";
@@ -81,7 +83,7 @@ server.on("upgrade", (req, socket, head) => {
 		socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
 		return;
 	}
-	if (++upgrades > 300 || wss.clients.size >= 1024) {
+	if (++upgrades > 300 || wss.clients.size >= 1100) {
 		socket.end(
 			"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 10\r\nConnection: close\r\n\r\n",
 		);
@@ -115,15 +117,15 @@ createInterface({ input: process.stdin }).on("line", (cmd) => {
 	if (cmd.trim() === "metrics") console.log(JSON.stringify(metrics()));
 });
 function send(ws: WebSocket, value: unknown) {
+	write(ws, JSON.stringify(value));
+}
+/** Everything the server says goes through here: whoever does not read what they are sent may not fill its memory. */
+function write(ws: WebSocket, frame: string) {
 	if (ws.readyState !== WebSocket.OPEN) return;
 	if (ws.bufferedAmount > 262144) {
 		ws.terminate();
 		return;
 	}
-	write(ws, JSON.stringify(value));
-}
-function write(ws: WebSocket, frame: string) {
-	if (ws.readyState !== WebSocket.OPEN) return;
 	traffic.outBytes += Buffer.byteLength(frame);
 	traffic.outFrames++;
 	ws.send(frame);
@@ -144,6 +146,8 @@ type Route = {
 	/** Messages of the Host read on the line in use, and how many of the next ones were read on the old one already. */
 	heard: number;
 	skip: number;
+	/** Big frames that are coming in parts through short lines. */
+	parts: Pieces;
 };
 /** A page behind such a provider: known by the secret id of its line. */
 interface Thin {
@@ -152,14 +156,27 @@ interface Thin {
 	socket: WebSocket;
 	short: ShortLine;
 	backlog: Backlog;
+	/** Messages of the page read on the line in use: it says the others again on the next one. */
+	heard: number;
+	/** A new line is not a way around the limit. */
+	rate: Rate;
+	parts: Pieces;
+}
+interface Rate {
+	frames: number;
+	since: number;
 }
 const thin = new Map<string, Thin>();
 const thinPeers = new Map<string, Thin>();
 function say(target: WebSocket, peer: string, body: unknown) {
 	const page = thinPeers.get(peer);
 	if (!page) return send(target, body);
-	if (page.backlog.full) return target.close(4003, "RTC_RECONNECT");
+	if (page.backlog.full) return restart(target);
 	for (const text of page.backlog.pass(page.short, body as { type?: unknown })) write(target, text);
+}
+/** Something of this guest is lost: the page comes in anew at once and gets a fresh state. The others play on. */
+function restart(target: WebSocket) {
+	target.close(4003, "RTC_RECONNECT");
 }
 /** Everything a guest says goes to the Host through here. */
 function toHost(route: Route, frame: { v: 1; type: string; peer: string; [key: string]: unknown }) {
@@ -205,9 +222,15 @@ const revocations = setInterval(() => {
 }, 250);
 
 /** One frame of the Host to one guest. */
-function hand(route: Route, frame: ReturnType<typeof delivery.parse>) {
+function hand(route: Route, frame: ReturnType<typeof outbound.parse>) {
 	const target = route.peers.get(frame.peer);
-	if (!target) return;
+	if (!target) return route.parts.forget(frame.peer);
+	if (frame.type === "piece") {
+		const whole = route.parts.add(frame.peer, frame);
+		if (whole === undefined) restart(target);
+		else if (whole) hand(route, parse(delivery, JSON.parse(whole)));
+		return;
+	}
 	if (frame.type === "drop") {
 		send(target, { v: 1, type: "reject", code: frame.code });
 		target.close(4003, frame.code);
@@ -260,8 +283,8 @@ function connect(ws: WebSocket, isHost: boolean) {
 		| undefined;
 	/** The next line of a Host that is here already: the old one carries the room until the Host has answered on this one. */
 	let follows: { route: Route; short: ShortLine; base: number } | undefined;
-	let frames = 0;
-	let since = Date.now();
+	let rate: Rate = { frames: 0, since: Date.now() };
+	let said = 0;
 	const timeout = setTimeout(() => ws.close(1008, "AUTH_TIMEOUT"), 15000);
 	ws.on("error", () => ws.terminate());
 	ws.on("message", (raw, binary) => {
@@ -280,11 +303,17 @@ function connect(ws: WebSocket, isHost: boolean) {
 			if (binary) reject("INVALID_PAYLOAD");
 			// The public server answers this word by itself, whatever else the line is busy with.
 			if (size === 18 && raw.toString() === "showbase:keepalive") return write(ws, "showbase:alive");
-			if (Date.now() - since >= 1000) {
-				since = Date.now();
-				frames = 0;
+			const page = line ? thin.get(line) : undefined;
+			// The page says everything again that came here after the change.
+			if (line && page?.socket !== ws) return;
+			if (Date.now() - rate.since >= 1000) {
+				rate.since = Date.now();
+				rate.frames = 0;
 			}
-			if (++frames > (isHost ? 8192 : 20)) reject("RATE_LIMITED");
+			// A page on short lines sends ten a second; a network that was away for a moment brings them all at once.
+			if (++rate.frames > (isHost ? 8192 : page ? 40 : 20)) reject("RATE_LIMITED");
+			said++;
+			if (page) page.heard = said;
 			let value: unknown;
 			try {
 				value = JSON.parse(raw.toString());
@@ -312,6 +341,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 							backlog: new Backlog(),
 							heard: 0,
 							skip: 0,
+							parts: new Pieces(256),
 						};
 						rooms.set(req.room, host);
 						setListing(host, req.listing?.gameId);
@@ -365,13 +395,14 @@ function connect(ws: WebSocket, isHost: boolean) {
 				const frames =
 					(value as { type?: unknown } | null)?.type === "batch"
 						? parse(batch, value).items
-						: [parse(delivery, value)];
+						: [parse(outbound, value)];
 				for (const frame of frames) hand(route, frame);
 				return;
 			}
 			if (!ready && !pending && (value as { type?: unknown } | null)?.type === "line") {
 				const req = parse(nextLine, value);
 				const page = thin.get(req.id);
+				said = 0;
 				if (!page || rooms.get(page.route.room) !== page.route || page.route.peers.get(page.peer) !== page.socket) reject("HOST_OFFLINE");
 				// The old line says its last word and is closed by the page once it has come.
 				write(page.socket, '{"v":1,"type":"end"}');
@@ -383,6 +414,9 @@ function connect(ws: WebSocket, isHost: boolean) {
 				host.peers.set(peer, ws);
 				ready = true;
 				clearTimeout(timeout);
+				rate = page.rate;
+				write(ws, JSON.stringify({ v: 1, type: "line", got: page.heard }));
+				page.heard = 0;
 				for (const text of page.backlog.flush(page.short)) write(ws, text);
 				return;
 			}
@@ -420,7 +454,7 @@ function connect(ws: WebSocket, isHost: boolean) {
 				const { line: wanted, ...request } = pending.req;
 				if (wanted) {
 					line = wanted.id;
-					const page = { route: host, peer, socket: ws, short: { bytes: wanted.bytes, sent: 0, frames: 0 }, backlog: new Backlog(262144, true) };
+					const page = { route: host, peer, socket: ws, short: { bytes: wanted.bytes, sent: 0, frames: 0 }, backlog: new Backlog(262144, true), heard: said, rate, parts: new Pieces() };
 					thin.set(line, page);
 					thinPeers.set(peer, page);
 				}
@@ -431,11 +465,20 @@ function connect(ws: WebSocket, isHost: boolean) {
 					delete request.fallback;
 				}
 				if (host.transport !== "prefer-direct") delete request.quiet;
+				// From now on the page may change its line.
+				if (wanted) send(ws, { v: 1, type: "line", got: said });
 				toHost(host, { v: 1, type: "attach", peer, join: request });
 				ready = true;
 				pending = undefined;
 				clearTimeout(timeout);
 				return;
+			}
+			if (page && (value as { type?: unknown } | null)?.type === "piece") {
+				const whole = page.parts.add(peer, parse(pagePiece, value));
+				if (whole === undefined) return restart(ws);
+				if (!whole) return;
+				if (Buffer.byteLength(whole) > 16384) reject("INVALID_PAYLOAD");
+				value = JSON.parse(whole);
 			}
 			if (
 				value &&

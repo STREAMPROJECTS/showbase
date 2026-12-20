@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { Backlog, type ShortLine, tooBig } from "../packages/protocol/backlog.js";
+import { Backlog, Pieces, type ShortLine, tooBig } from "../packages/protocol/backlog.js";
 
 const frame = (type: string, peer: string, size = 10) => ({ v: 1, type, peer, text: "x".repeat(size) });
 const items = (messages: string[]) =>
@@ -32,12 +32,28 @@ test("a short line takes a little, asks once for the next one, and the rest goes
 	}
 	expect(heard).toEqual([...Array.from({ length: 25 }, (_, n) => n + 5).filter((n) => n !== 7).map((n) => `attach ${n}`), "detach 0"]);
 });
-test("one frame bigger than the whole line still goes", () => {
+test("a frame bigger than a line travels in parts, and the parts of two guests do not mix", () => {
 	const backlog = new Backlog();
-	const line: ShortLine = { bytes: 2000, sent: 0, frames: 0 };
-	expect(backlog.pass(line, frame("signal", "a", 9000))[0]).toContain('"signal"');
-	backlog.pass(line, frame("signal", "b", 9000));
-	expect(items(backlog.flush({ bytes: 2000, sent: 0, frames: 0 }))).toEqual(["signal b"]);
+	let line: ShortLine = { bytes: 8000, sent: 0, frames: 0 };
+	const wire = ["a", "b"].flatMap((peer) => backlog.pass(line, frame("dispatch", peer, 12000)));
+	while (wire.at(-1) === '{"v":1,"type":"more"}') {
+		expect(line.sent).toBeLessThanOrEqual(8000);
+		line = { bytes: 8000, sent: 0, frames: 0 };
+		wire.push(...backlog.flush(line));
+	}
+	const parts = new Pieces();
+	const whole = wire.map((m) => JSON.parse(m)).flatMap((m) => (m.type === "batch" ? m.items : [m])).filter((m) => m.type === "piece").map((m) => parts.add(m.peer, m));
+	expect(whole).not.toContain(undefined);
+	expect(whole.filter(Boolean)).toEqual(["a", "b"].map((peer) => JSON.stringify(frame("dispatch", peer, 12000))));
+	expect(parts.waiting).toBe(false);
+});
+test("a part whose beginning is lost is noticed", () => {
+	const parts = new Pieces();
+	expect(parts.add("a", { i: 1, text: "x", last: false })).toBeUndefined();
+	expect(parts.add("a", { i: 0, text: "x", last: false })).toBe("");
+	expect(parts.add("b", { i: 1, text: "y", last: true })).toBeUndefined();
+	expect(parts.add("a", { i: 2, text: "x", last: true })).toBeUndefined();
+	expect(parts.waiting).toBe(false);
 });
 test("the network was changed: an ordinary line takes all that has waited", () => {
 	const backlog = new Backlog();
