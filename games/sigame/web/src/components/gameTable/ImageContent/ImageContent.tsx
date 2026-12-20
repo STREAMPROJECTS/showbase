@@ -4,6 +4,7 @@ import State from '../../../state/State';
 import { isRunning } from '../../../utils/TimerInfoHelpers';
 import { useAppDispatch } from '../../../state/hooks';
 import { onMediaLoaded } from '../../../state/serverActions';
+import { usePackFile } from '../../../showbase/packFile';
 
 import './ImageContent.css';
 import spinnerSvg from '../../../../assets/images/spinner.svg';
@@ -17,6 +18,7 @@ const ImageContent: React.FC<ImageContentProps> = ({ uri }) => {
 	const imageRef = React.useRef<HTMLImageElement>(null);
 	const [isLoaded, setIsLoaded] = React.useState(false);
 	const appDispatch = useAppDispatch();
+	const file = usePackFile(uri);
 
 	const loadTimer = useSelector((state: State) => state.table.loadTimer);
 	const partialImageTime = useSelector((state: State) => state.room2.settings.timeSettings.partialImageTime);
@@ -77,7 +79,7 @@ const ImageContent: React.FC<ImageContentProps> = ({ uri }) => {
 	return (
 		<div className='image-host'>
 			<img alt='spinner' className="spinnerImg" ref={spinnerRef} src={spinnerSvg} />
-			<img alt='image' className={`inGameImg${animatingClass}`} style={cropStyle} ref={imageRef} src={uri} onLoad={handleImageLoad} />
+			<img alt='image' className={`inGameImg${animatingClass}`} style={cropStyle} ref={imageRef} src={file || undefined} onLoad={handleImageLoad} />
 		</div>
 	);
 };

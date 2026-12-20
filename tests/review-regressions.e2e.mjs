@@ -17,7 +17,7 @@ const local = (file) => import(pathToFileURL(resolve(file)).href);
 const { TwitchFlow } = await local("dist/apps/platform/twitch-flow.js");
 const { openQuiz } = await local("dist/games/quiz/showbase.js");
 const { openLotomal } = await local("games/lotomal-original/showbase.mjs");
-const { stand, processFor, sleep, freePort } = await local("tests/stand.mjs");
+const { stand, processFor, sleep, freePort, tone } = await local("tests/stand.mjs");
 const { zip } = await local("dist/tests/fixtures/quiz-zip.js");
 const { testPack } = await local("dist/tests/fixtures/quiz-draft.js");
 const engine = resolve("games/sigame/host/bin/Release/net10.0/win-x64/sigame-host.exe");
@@ -181,13 +181,17 @@ test("A signed-out player gets a working Twitch button on the quiz invitation", 
 // The small pack of the installed check, uploaded on the organizer's screen as an organizer would: since 0.5.9
 // there is no built-in pack.
 const smallPack = readFileSync("scripts/quiz-installed.mjs", "utf8").match(/<\?xml[^\n]*<\/package>/)[0];
-async function choosePack(owner, picture = PNG.sync.write({ width: 2, height: 2, data: Buffer.alloc(16, 255) })) {
+async function choosePack(
+	owner,
+	picture = PNG.sync.write({ width: 2, height: 2, data: Buffer.alloc(16, 255) }),
+	{ content = smallPack, files = [{ name: "Images/флаг.png", data: picture }] } = {},
+) {
 	await owner.locator('input[type=file][accept=".siq"]').setInputFiles({
 		name: "qa.siq",
 		mimeType: "application/octet-stream",
 		buffer: zip([
-			{ name: "content.xml", data: smallPack },
-			{ name: "Images/флаг.png", data: picture },
+			{ name: "content.xml", data: content },
+			...files,
 		]),
 	});
 	await owner.locator(".storage-card", { hasText: "Проверка установки" }).getByText("Выбран").waitFor();
@@ -222,6 +226,17 @@ for (const viaCode of [false, true])
 		assert.equal(result.role, "Player");
 		assert.equal(result.name, "FinalPlayer");
 	});
+
+async function toTheBoard(player, owner) {
+	for (const p of [player, owner]) await p.getByRole("button", { name: "Готов к игре" }).click();
+	const board = player.getByText("Столицы", { exact: true });
+	// The show introduces the pack and the round at its own pace; a busy machine is slower still.
+	for (let i = 0; i < 60 && !(await board.isVisible()); i++) {
+		const next = owner.getByRole("button", { name: "Дальше" });
+		if (await next.isEnabled().catch(() => false)) await next.click().catch(() => {});
+		await sleep(1000);
+	}
+}
 
 function mediaMetrics() {
 	const send = RTCDataChannel.prototype.send;
@@ -267,18 +282,15 @@ for (const [width, height] of [
 		await choosePack(owner, img);
 		await start.click();
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
-		for (const p of [player, owner]) await p.getByRole("button", { name: "Готов к игре" }).click();
-		const board = player.getByText("Столицы", { exact: true });
-		// The show introduces the pack and the round at its own pace; a busy machine is slower still.
-		for (let i = 0; i < 60 && !(await board.isVisible()); i++) {
-			const next = owner.getByRole("button", { name: "Дальше" });
-			if (await next.isEnabled().catch(() => false)) await next.click().catch(() => {});
-			await sleep(1000);
-		}
+		await toTheBoard(player, owner);
+		const seen = async () => {
+			const [one, other] = await Promise.all([player, owner].map((page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900))));
+			return `\nThe player: ${one}\nThe organizer: ${other}`;
+		};
 		await player.getByText("100", { exact: true }).first().click({ timeout: 45000 }).catch(async (error) => {
-			const seen = (page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 900));
-			throw Error(`${error.message.split("\n")[0]}\nThe player: ${await seen(player)}\nThe organizer: ${await seen(owner)}`);
+			throw Error(error.message.split("\n")[0] + (await seen()));
 		});
+		const asked = await seen();
 		const visible = await player
 			.locator("img[src^='blob:']")
 			.first()
@@ -287,8 +299,144 @@ for (const [width, height] of [
 			.catch(() => false);
 		const metrics = await player.evaluate(() => window.testInfo);
 		t.diagnostic(JSON.stringify({ bytes: img.length, visible, ...metrics }));
-		assert.ok(visible && metrics.closes === 0 && !metrics.rejections.length, "The picture did not show, or the channel was lost");
+		assert.ok(visible && metrics.closes === 0 && !metrics.rejections.length, `The picture did not show, or the channel was lost: ${JSON.stringify(metrics)}\nAt the press:${asked}\nNow:${visible || (await seen())}`);
 	});
+
+// Every answer with a part of a file comes a quarter of a second late, as from the other side of the world.
+function farAway() {
+	const send = RTCDataChannel.prototype.send;
+	RTCDataChannel.prototype.send = function (frame) {
+		let media = false;
+		try {
+			media = JSON.parse(frame)?.payload?.op === "media";
+		} catch {
+			/* Not a JSON frame */
+		}
+		if (!media) return send.call(this, frame);
+		setTimeout(() => send.call(this, frame), 250);
+	};
+}
+
+test("A player far from the organizer reads the question at once and sees a 3 MB picture before the question is over", async (t) => {
+	const img = PNG.sync.write({ width: 1024, height: 720, data: randomFillSync(Buffer.alloc(4 * 1024 * 720)) });
+	const { links, open, owner, start } = await room(t, "quiz-board");
+	const player = await open(links.player, "PlayerQA", farAway);
+	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
+	await choosePack(owner, img);
+	await start.click();
+	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
+	await toTheBoard(player, owner);
+	await listen(player);
+	await player.getByText("100", { exact: true }).first().click({ timeout: 60000 });
+	const words = player.getByText("Столица Франции?").first();
+	await words.waitFor();
+	assert.equal(await player.locator("img[src^='blob:']").count(), 0, "The words waited for the picture");
+	await player.locator("img[src^='blob:']").first().waitFor({ timeout: 30000 });
+	const heard = await player.evaluate(() => ({ now: Date.now(), list: window.heard }));
+	const at = (start) => heard.list.find((m) => m.text.startsWith(start) && (start !== "CONTENT\n" || m.text.includes("image")))?.at;
+	const asked = at("CONTENT\n");
+	const course = heard.list.filter((m) => m.at >= asked).map((m) => `${m.at - asked} ${m.text.slice(0, 40).replaceAll("\n", " ")}`);
+	t.diagnostic(`The picture came ${heard.now - asked} ms after its question. ${JSON.stringify(course)}`);
+	for (const end of ["RIGHT_ANSWER_START", "RIGHTANSWER", "QUESTION_END"])
+		assert.equal(at(end), undefined, `The question was over before the picture came: ${JSON.stringify(course)}`);
+});
+
+// A question of one theme with the given items; the theme's name is what `toTheBoard` waits for.
+const packOf = (questions) =>
+	smallPack.replace(/<questions>.*<\/questions>/, `<questions>${questions.join("")}</questions>`);
+const question = (price, items) =>
+	`<question price="${price}"><params><param name="question" type="content">${items}</param></params><right><answer>Рим</answer></right></question>`;
+
+// What the engine says to this page, with the time it came, and what the page really plays.
+function watchMedia() {
+	window.played = [];
+	const start = AudioBufferSourceNode.prototype.start;
+	AudioBufferSourceNode.prototype.start = function (...args) {
+		window.played.push({ what: "sound", seconds: this.buffer?.duration ?? 0, at: Date.now() });
+		return start.apply(this, args);
+	};
+	for (const name of ["playing", "ended"])
+		document.addEventListener(name, () => window.played.push({ what: `video ${name}`, at: Date.now() }), true);
+	window.blocked = [];
+	document.addEventListener("securitypolicyviolation", (e) => window.blocked.push(`${e.violatedDirective} ${e.blockedURI}`));
+}
+const listen = (page) =>
+	page.evaluate(() => {
+		window.heard = [];
+		window.showbaseSigame.onMessage((m) => window.heard.push({ text: m.Text, at: Date.now() }));
+	});
+
+test("SIGame plays the sound and the video of a pack to a player away from the organizer, and the game goes on when they end", async (t) => {
+	const { links, open, owner, start } = await room(t, "quiz-board");
+	const player = await open(links.player, "PlayerQA", watchMedia);
+	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
+	// The browser draws the clip itself: a moving square, about two seconds of it.
+	const clip = Buffer.from(
+		await owner.evaluate(async () => {
+			const canvas = Object.assign(document.createElement("canvas"), { width: 160, height: 90 });
+			const ctx = canvas.getContext("2d");
+			const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: "video/webm" });
+			const parts = [];
+			recorder.ondataavailable = (e) => parts.push(e.data);
+			const done = new Promise((ok) => (recorder.onstop = ok));
+			recorder.start();
+			for (let i = 0; i < 50; i++) {
+				ctx.fillStyle = "#123";
+				ctx.fillRect(0, 0, 160, 90);
+				ctx.fillStyle = "#fc0";
+				ctx.fillRect(i * 2, 20, 40, 40);
+				await new Promise((ok) => setTimeout(ok, 40));
+			}
+			recorder.stop();
+			await done;
+			const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+			return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+		}),
+		"base64",
+	);
+	assert.ok(clip.length > 1000, "No clip to show");
+	await choosePack(owner, undefined, {
+		content: packOf([
+			question(100, '<item type="audio" isRef="True" placement="background">гимн.wav</item>'),
+			question(200, '<item type="video" isRef="True" placement="screen">город.webm</item>'),
+		]),
+		files: [
+			{ name: "Audio/гимн.wav", data: tone(1.7) },
+			{ name: "Video/город.webm", data: clip },
+		],
+	});
+	await start.click();
+	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
+	await toTheBoard(player, owner);
+	await listen(player);
+	for (const [price, kind] of [["100", "sound"], ["200", "video"]]) {
+		await player.getByText(price, { exact: true }).first().click({ timeout: 60000 });
+		const state = () => player.evaluate(() => ({ heard: window.heard, played: window.played, blocked: window.blocked }));
+		// The engine lets a sound or a video without a length of its own run for two minutes unless the pages say it
+		// has ended; then the players may press. A silent or a lost file leaves the table waiting.
+		let content;
+		let press;
+		let now;
+		for (let i = 0; i < 160 && !press; i++) {
+			await sleep(250);
+			now = await state();
+			const from = now.heard.findLastIndex((m) => m.text.startsWith("CONTENT\n") && m.text.includes(kind === "sound" ? "audio" : "video"));
+			content = now.heard[from];
+			press = from < 0 ? undefined : now.heard.slice(from).find((m) => m.text.startsWith("TRY"));
+		}
+		const words = `${JSON.stringify(now.played)} ${JSON.stringify(now.blocked)} ${JSON.stringify(now.heard.map((m) => m.text.slice(0, 60)))}`;
+		assert.ok(content, `The ${kind} did not come: ${words}`);
+		assert.ok(
+			kind === "sound" ? now.played.some((p) => p.what === "sound" && Math.abs(p.seconds - 1.7) < 0.1) : now.played.some((p) => p.what === "video playing"),
+			`The ${kind} was not played: ${words}`,
+		);
+		assert.ok(press, `The game still waits for the ${kind} after 40 seconds: ${words}`);
+		t.diagnostic(`${kind}: the players may press ${press.at - content.at} ms after it came`);
+		assert.ok(press.at - content.at < 20000, `The game waited for the ${kind} for ${press.at - content.at} ms`);
+		assert.deepEqual(now.blocked, []);
+	}
+	assert.equal(await player.getByText(/не поддерживается|не удалось|Ошибка/i).count(), 0, await player.evaluate(() => document.body.innerText));
+});
 
 test("Lotomal has no spectator link and gives a new account its own card", async (t) => {
 	const { links, open, owner, start } = await room(t, "lotomal");

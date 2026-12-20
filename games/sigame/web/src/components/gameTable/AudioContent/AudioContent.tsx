@@ -7,6 +7,7 @@ import { useAppDispatch, useAppSelector } from '../../../state/hooks';
 import { onMediaEnded, onMediaLoaded } from '../../../state/serverActions';
 import { addOperationErrorMessage } from '../../../state/room2Slice';
 import { mediaTimeLeftChanged } from '../../../state/uiSlice';
+import { packFile } from '../../../showbase/packFile';
 
 interface AudioContentProps {
 	audioContext: AudioContext;
@@ -112,7 +113,18 @@ const AudioContent: React.FC<AudioContentProps> = ({
 				return;
 			}
 
-			const response = await fetch(audio, { signal: abortSignal });
+			const file = await packFile(audio);
+
+			if (abortSignal.aborted) {
+				return;
+			}
+
+			if (!file) {
+				operationError(localization.audioLoadError);
+				return;
+			}
+
+			const response = await fetch(file, { signal: abortSignal });
 
 			if (!response.ok) {
 				operationError(`${localization.audioLoadError} ${audio}: ${await getHttpErrorDetails(response)}`);

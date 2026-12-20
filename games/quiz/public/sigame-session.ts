@@ -1,7 +1,7 @@
 // The table page of «Своя игра»: the original SIGame web client (games/sigame/web) plays inside a
 // Showbase room. This script comes first and gives the client `window.showbaseSigame`: the seat
-// the room gave this person, the engine messages for them (with pack media made loadable here),
-// and the commands back to the engine on the organizer's computer.
+// the room gave this person, the engine messages for them, the files of the pack, and the commands
+// back to the engine on the organizer's computer.
 import type { AppFrame, EngineMessage, LobbyView, PersonInfo, SeatView } from "../model.js";
 import { openSession, type Status } from "./session.js";
 
@@ -14,6 +14,7 @@ interface ShowbaseStatus {
 
 const session = openSession();
 const address = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/g;
+const oneFile = /^https:\/\/sbm\.invalid\/([0-9a-f]{64})$/;
 const missingPicture = `data:image/svg+xml,${encodeURIComponent(
 	'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1d1d22"/><text x="320" y="190" fill="#f3f3f5" font-family="sans-serif" font-size="28" text-anchor="middle">Картинка не загрузилась</text></svg>',
 )}`;
@@ -26,7 +27,6 @@ let seat: SeatView | undefined;
 let persons: PersonInfo[] = [];
 let seatWaiters: Listener<SeatView>[] = [];
 let backlog: EngineMessage[] = [];
-let delivering: Promise<void> = Promise.resolve();
 let lastStatus: ShowbaseStatus = { state: "connecting" };
 let ended = false;
 
@@ -106,32 +106,34 @@ function repaint() {
 	paint(waitingText(), pack ? `Пак: ${pack.name}${pack.authors.length ? ` · ${pack.authors.join(", ")}` : ""}` : "", lastStatus.again);
 }
 
-// ---- pack media: the engine names them by sha256, this page turns them into local addresses ----
-async function loadable(message: EngineMessage, mime: Record<string, string>) {
-	const ids = [...new Set([...message.Text.matchAll(address)].map((m) => m[1] as string))];
-	if (!ids.length) return message;
-	let text = message.Text;
-	for (const id of ids) {
-		let url = "";
-		try {
-			url = await session.media(id, mime[id] ?? "application/octet-stream");
-		} catch {
+// ---- pack media: the engine names them by sha256, the table asks here where to take them ----
+const types = new Map<string, string>();
+const here = new Map<string, string>();
+function media(uri: string): string | Promise<string> {
+	const id = oneFile.exec(uri)?.[1];
+	if (!id) return uri;
+	const type = types.get(id) ?? "application/octet-stream";
+	return (
+		here.get(id) ??
+		session.media(id, type).then(
+			(url) => {
+				here.set(id, url);
+				return url;
+			},
 			// The file did not arrive even after the connection came back: a picture says so in words
 			// instead of an empty frame; sound and video are skipped.
-			if ((mime[id] ?? "").startsWith("image/")) url = missingPicture;
-		}
-		text = text.split(`https://sbm.invalid/${id}`).join(url);
-	}
-	return { ...message, Text: text };
+			() => (type.startsWith("image/") ? missingPicture : ""),
+		)
+	);
 }
+/** The game never waits for a file: the words of the question and the button come at once, the picture when it is here. */
 function deliver(messages: EngineMessage[], mime: Record<string, string>) {
+	for (const [id, type] of Object.entries(mime)) types.set(id, type);
+	if (seat?.result !== "Success") return;
 	for (const message of messages) {
-		delivering = delivering.then(async () => {
-			const ready = await loadable(message, mime);
-			if (seat?.result !== "Success") return;
-			if (messageListeners.length) for (const listener of messageListeners) listener(ready);
-			else backlog.push(ready);
-		});
+		for (const [uri] of message.Text.matchAll(address)) void media(uri);
+		if (messageListeners.length) for (const listener of messageListeners) listener(message);
+		else backlog.push(message);
 	}
 }
 
@@ -231,6 +233,7 @@ const api = {
 		return (await session.send("say", { text })).ok;
 	},
 	gameInfo,
+	media,
 	onMessage(listener: Listener<EngineMessage>) {
 		messageListeners.push(listener);
 		const waiting = backlog;

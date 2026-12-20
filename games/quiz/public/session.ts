@@ -903,44 +903,56 @@ function backOnline(within: number) {
 // At most two file parts in flight across all downloads: one answer is about 87 KB on the wire, and the Host
 // closes a channel whose send buffer passes 256 KB on a slow uplink.
 let partsInFlight = 0;
-const partWaiters: (() => void)[] = [];
-async function part(id: string, offset: number) {
-	while (partsInFlight >= 2) await new Promise<void>((go) => partWaiters.push(go));
+let downloads = 0;
+let partWaiters: { turn: number; go: () => void }[] = [];
+async function part(id: string, offset: number, turn: number) {
+	while (partsInFlight >= 2) await new Promise<void>((go) => partWaiters.push({ turn, go }));
 	partsInFlight++;
 	try {
 		return await chunk(id, offset);
 	} finally {
 		partsInFlight--;
-		partWaiters.shift()?.();
+		// The picture of the question on the table goes before the rest of an earlier one.
+		const newest = partWaiters.reduce((most, w) => Math.max(most, w.turn), 0);
+		const next = partWaiters.find((w) => w.turn === newest);
+		partWaiters = partWaiters.filter((w) => w !== next);
+		next?.go();
 	}
 }
-async function download(id: string, mime: string) {
-	const pieces: Uint8Array[] = [];
-	let offset = 0;
-	let total = Number.POSITIVE_INFINITY;
-	let type = mime;
-	let retries = 0;
-	while (offset < total) {
+async function piece(id: string, offset: number, turn: number) {
+	for (let retries = 0; ; ) {
 		let m: NonNullable<AppFrame["media"]>;
 		try {
 			if (!online && !(await backOnline(60000))) throw Error("offline");
-			m = await part(id, offset);
+			m = await part(id, offset, turn);
 		} catch (error) {
 			if (++retries > 5 || stopped) throw error;
 			if (!(await backOnline(60000))) throw error;
 			continue;
 		}
-		retries = 0;
 		if (m.error || typeof m.data !== "string" || typeof m.total !== "number")
 			throw Error(m.error ?? "media");
 		const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
 		if (!bytes.length && m.total > offset) throw Error("media");
-		pieces.push(bytes);
-		offset += bytes.length;
-		total = m.total;
-		type = m.mime ?? type;
+		return { bytes, total: m.total, type: m.mime };
 	}
-	return URL.createObjectURL(new Blob(pieces as BlobPart[], { type }));
+}
+async function download(id: string, mime: string) {
+	// The first part tells the size of the file and of a part. The rest goes two parts at once: with one at a time an
+	// organizer on the other side of the world makes every part wait for the whole way there and back.
+	const turn = ++downloads;
+	const first = await piece(id, 0, turn);
+	const size = first.bytes.length;
+	const rest: Promise<Uint8Array>[] = [];
+	for (let offset = size; offset < first.total; offset += size)
+		rest.push(
+			piece(id, offset, turn).then(({ bytes }) => {
+				if (bytes.length !== Math.min(size, first.total - offset)) throw Error("media");
+				return bytes;
+			}),
+		);
+	const pieces = [first.bytes, ...(await Promise.all(rest))];
+	return URL.createObjectURL(new Blob(pieces as BlobPart[], { type: first.type ?? mime }));
 }
 
 // ---- the account gate ----

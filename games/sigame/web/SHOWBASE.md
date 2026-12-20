@@ -29,7 +29,7 @@ and `main.*.js` with `defer`, all in `<head>`. Module and deferred scripts run i
 after parsing, so `window.showbaseSigame` exists before the configuration and the bundle run. There
 is no inline script or style: the page works under the policy the Host serves,
 `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:;
-media-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`.
+media-src 'self' blob:; connect-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`.
 
 - Styles are extracted into `main.*.css` by webpack's built-in CSS support (`experiments.css`) instead
   of style-loader (mini-css-extract-plugin is not among the locked dependencies). Fonts and images
@@ -82,6 +82,9 @@ Added:
 - `src/client/ReconnectError.ts`: `ReconnectError` moved out of `SIHostClient.ts` so the listener
   does not pull SignalR in.
 - `src/showbase/ShowbaseSigame.d.ts`: the `window.showbaseSigame` contract.
+- `src/showbase/packFile.ts`: where the page takes a file of the pack (`window.showbaseSigame.media`). The state keeps
+  the engine's address of the file, because the engine counts finished sounds and videos by it; the picture, sound and
+  video components ask for the file themselves, so the game's messages never wait for a download.
 - `src/showbase/ShowbaseHost.ts`: browser host without license screen, history or address bar
   changes and outside package sources.
 - `src/showbase/OfflineGameServerClient.ts`: stands in for the SIGame server client (lobby, game
@@ -138,6 +141,9 @@ Changed:
 - `src/state/settingsSlice.ts`: the default table theme in the Showbase palette.
 - `src/components/common/ChatInputEmojiPicker/ChatInputEmojiPicker.tsx`: Russian category names and
   no English-only search in a Russian room.
+- `src/components/gameTable/ImageContent/ImageContent.tsx`, `VideoContent/VideoContent.tsx`, `AudioContent/AudioContent.tsx`,
+  `src/components/game/ValidationArea/PointAnswerHintView.tsx`: take pack files through `packFile.ts`; a video shows the
+  picture's spinner until its file is here.
 - `webpack.config.js`: `--env showbase=true` build (no Workbox, plain `config.js`, Showbase template,
   deferred scripts in `<head>`, CSS extracted with `experiments.css`, emoji picker loader, stubs);
   `.woff2` fonts as files.

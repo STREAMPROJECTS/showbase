@@ -6,7 +6,7 @@ import { zip } from "../dist/tests/fixtures/quiz-zip.js";
 import { png } from "../dist/tests/fixtures/quiz-packs.js";
 import { findHelper } from "../dist/games/quiz/helper.js";
 import { browsers } from "./engines/drivers.mjs";
-import { stand } from "./stand.mjs";
+import { stand, tone } from "./stand.mjs";
 
 const engine = process.env.SHOWBASE_ENGINE ?? "chrome";
 const wide = { width: 1280, height: 800 };
@@ -62,9 +62,10 @@ async function direct(host, least = 1) {
 const pack = zip([
 	{
 		name: "content.xml",
-		data: `<?xml version="1.0" encoding="utf-8"?><package name="Проверка браузера" version="5" xmlns="https://github.com/VladimirKhil/SI/blob/master/assets/siq_5.xsd"><info><authors><author>Showbase</author></authors></info><rounds><round name="Первый"><themes><theme name="Столицы"><questions><question price="100"><params><param name="question" type="content"><item>Столица Франции?</item><item type="image" isRef="True" placement="screen">флаг.png</item></param></params><right><answer>Париж</answer></right></question></questions></theme></themes></round></rounds></package>`,
+		data: `<?xml version="1.0" encoding="utf-8"?><package name="Проверка браузера" version="5" xmlns="https://github.com/VladimirKhil/SI/blob/master/assets/siq_5.xsd"><info><authors><author>Showbase</author></authors></info><rounds><round name="Первый"><themes><theme name="Столицы"><questions><question price="100"><params><param name="question" type="content"><item>Столица Франции?</item><item type="image" isRef="True" placement="screen">флаг.png</item></param></params><right><answer>Париж</answer></right></question><question price="200"><params><param name="question" type="content"><item type="audio" isRef="True" placement="background">гимн.wav</item></param></params><right><answer>Италия</answer></right></question></questions></theme></themes></round></rounds></package>`,
 	},
 	{ name: "Images/флаг.png", data: png },
+	{ name: "Audio/гимн.wav", data: tone(1.3) },
 ]);
 // Rooms do not depend on each other; only Safari's driver holds a single session.
 const atOnce = engine === "safari" || engine === "ios" ? 1 : 3;
@@ -177,7 +178,7 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await direct(host);
 	});
 
-	test("Своя игра: картинка, кнопка, ответ", { timeout: 300000, skip: findHelper() ? false : "needs the SIGame engine" }, async (t) => {
+	test("Своя игра: картинка, кнопка, ответ, звук", { timeout: 300000, skip: findHelper() ? false : "needs the SIGame engine" }, async (t) => {
 		const { host, owner, player } = await pages(t, "quiz-board");
 		await owner.goto(host.links.local_owner);
 		await owner.page.locator('input[type=file][accept=".siq"]').setInputFiles({ name: "proverka.siq", mimeType: "application/octet-stream", buffer: pack });
@@ -206,7 +207,25 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
 		await owner.read(() => [...document.querySelectorAll("button.validationButton.acceptButton")].find((e) => e.getClientRects().length).click());
 		await owner.see({ css: "body", part: "Игрок: +100" });
-		await player.see({ css: "body", part: "Игра окончена" }, 120000);
+		await player.read(() => {
+			window.sounds = [];
+			const start = AudioBufferSourceNode.prototype.start;
+			AudioBufferSourceNode.prototype.start = function (...args) {
+				window.sounds.push(this.buffer?.duration ?? 0);
+				return start.apply(this, args);
+			};
+			return true;
+		});
+		await player.click({ css: "*:not(:has(*))", text: "200" }, 60000);
+		// The button opens when the sound has ended on the pages: a silent one held the table for two minutes.
+		await player.see({ css: "button.can-press" }, 45000);
+		const sounds = await player.read(() => window.sounds);
+		assert.ok(sounds.some((seconds) => Math.abs(seconds - 1.3) < 0.1), `The sound of the pack was not played: ${JSON.stringify(sounds)}`);
+		const over = player.see({ css: "body", part: "Игра окончена" }, 120000);
+		let ended = false;
+		over.finally(() => { ended = true; }).catch(() => {});
+		while (!ended) await owner.click(button("Дальше"), 1500).catch(() => {});
+		await over;
 		await direct(host);
 	});
 });

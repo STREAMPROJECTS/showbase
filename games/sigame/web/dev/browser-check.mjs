@@ -39,7 +39,7 @@ const types = {
 
 // The policy the Showbase Host serves room pages with
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
-	+ "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; "
+	+ "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; base-uri 'none'; "
 	+ "frame-ancestors 'none'; form-action 'none'";
 
 const served = [];

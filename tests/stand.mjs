@@ -198,3 +198,19 @@ export async function openWire(ws) {
 		},
 	};
 }
+
+/** A quiet tone as a WAV file: a sound for a pack. */
+export function tone(seconds) {
+	const rate = 8000;
+	const samples = Math.round(rate * seconds);
+	const wav = Buffer.alloc(44 + samples * 2);
+	wav.write("RIFF", 0);
+	wav.writeUInt32LE(36 + samples * 2, 4);
+	wav.write("WAVEfmt ", 8);
+	for (const [at, size, value] of [[16, 4, 16], [20, 2, 1], [22, 2, 1], [24, 4, rate], [28, 4, rate * 2], [32, 2, 2], [34, 2, 16]])
+		wav.writeUIntLE(value, at, size);
+	wav.write("data", 36);
+	wav.writeUInt32LE(samples * 2, 40);
+	for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(Math.sin(i / 3) * 900), 44 + i * 2);
+	return wav;
+}

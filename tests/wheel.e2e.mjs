@@ -82,9 +82,13 @@ async function nameWord(owner, word, hint) {
 /** One move on `page`: whatever the table asks for. `letter` is named when the wheel asks for one. */
 async function move(page, letter) {
 	switch (await phase(page)) {
-		case "turn":
-			await press(page, "Крутить барабан");
+		case "turn": {
+			// The wheel may have stopped a moment ago and given the turn to another phone: the next step asks again.
+			const spin = page.getByRole("button", { name: "Крутить барабан", exact: true });
+			if (!(await spin.isVisible())) return sleep(60);
+			await spin.click();
 			return until(page, "turn", "letter", "open", "box", "done");
+		}
 		case "letter":
 			return press(page, letter);
 		case "open":
@@ -123,7 +127,7 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 		};
 		const seen = new Set();
 		let back = false;
-		for (let step = 0; step < 60 && (await phase(owner)) !== "done"; step++) {
+		for (const end = Date.now() + 100000; Date.now() < end && (await phase(owner)) !== "done"; ) {
 			const page = await active();
 			if (!page) {
 				await sleep(60);

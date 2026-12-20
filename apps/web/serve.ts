@@ -29,7 +29,7 @@ export function publicAsset(url: string, data: Buffer, relay: string, local = fa
 	return data;
 }
 // The original Lotomal pages keep their inline scripts and styles; only their own directory allows them.
-// «Своя игра» shows pack pictures and sounds from blob: URLs. Avatars come from Twitch or, uploaded, from
+// «Своя игра» shows pack pictures and videos from blob: URLs and reads pack sounds from them. Avatars come from Twitch or, uploaded, from
 // the site (`images`; the local screen passes the public site, the site itself is 'self').
 // `scene`: the Host program's own address that shows the OBS scene in a frame; only a scene page allows it.
 export function policy(url: string, relay: string, images = "", scene = "") {
@@ -39,7 +39,7 @@ export function policy(url: string, relay: string, images = "", scene = "") {
 	return url.startsWith("/lotomal/")
 		? `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; ${pictures}; media-src 'self'; ${connect}; base-uri 'none'; frame-ancestors ${frames}; form-action 'none'`
 		: url.startsWith("/quiz/")
-			? `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; ${pictures} blob:; media-src 'self' blob:; ${connect}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
+			? `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; ${pictures} blob:; media-src 'self' blob:; ${connect} blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
 			: url.startsWith("/wheel/")
 				? `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; ${pictures}; ${connect}; base-uri 'none'; frame-ancestors ${frames}; form-action 'none'`
 				: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; ${connect}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;

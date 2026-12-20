@@ -4,6 +4,7 @@ import ContentType from '../../../model/enums/ContentType';
 import AutoSizedText from '../../common/AutoSizedText/AutoSizedText';
 import ClickableAnswer from '../../common/ClickableAnswer/ClickableAnswer';
 import localization from '../../../model/resources/localization';
+import { usePackFile } from '../../../showbase/packFile';
 
 interface NormalizedPoint {
 	x: number;
@@ -102,6 +103,7 @@ interface PointAnswerHintViewProps {
 
 export default function PointAnswerHintView(props: PointAnswerHintViewProps): JSX.Element | null {
 	const imageUri = React.useMemo(() => getFirstContentImageUri(props.content), [props.content]);
+	const imageFile = usePackFile(imageUri ?? '');
 	const parsedPointAnswer = React.useMemo(() => parsePointAnswer(props.answer), [props.answer]);
 	const previewRef = React.useRef<HTMLDivElement>(null);
 	const imageRef = React.useRef<HTMLImageElement>(null);
@@ -187,7 +189,7 @@ export default function PointAnswerHintView(props: PointAnswerHintViewProps): JS
 				ref={imageRef}
 				className='singleAnswerPointImage'
 				alt='point answer'
-				src={imageUri}
+				src={imageFile || undefined}
 				style={imageTransformStyle}
 			/>
 			<div className='singleAnswerPointMarker'>

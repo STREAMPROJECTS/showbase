@@ -38,8 +38,13 @@ declare global {
 		/** Sends a chat line to everyone. */
 		say(text: string): Promise<boolean>;
 		gameInfo(): GameInfo;
-		/** Engine messages for this person, in order; media addresses are already loadable. */
+		/** Engine messages for this person, in order and at once; a file of the pack keeps the engine's address. */
 		onMessage(listener: (message: ShowbaseSigameMessage) => void): void;
+		/**
+		 * Where the page can take a file of the pack, by the engine's address: at once when it is already here,
+		 * else when it has arrived; empty when it did not arrive. Any other address comes back as it is.
+		 */
+		media(uri: string): string | Promise<string>;
 		onPersons(listener: (persons: PersonInfo[]) => void): void;
 		onStatus(listener: (status: ShowbaseSigameStatus) => void): void;
 		/** The game was closed by the organizer or the person was removed. */

@@ -180,6 +180,7 @@
 				StartTime: new Date().toISOString(),
 			};
 		},
+		media: function (uri) { return uri; },
 		onMessage: function (listener) { listeners.message.push(listener); },
 		onPersons: function (listener) { listeners.persons.push(listener); },
 		onStatus: function (listener) { listeners.status.push(listener); },

@@ -11,12 +11,17 @@ import { onMediaEnded, onMediaLoaded } from '../../../state/serverActions';
 import { addOperationErrorMessage } from '../../../state/room2Slice';
 import { mediaTimeLeftChanged } from '../../../state/uiSlice';
 import MediaTimer from '../MediaTimer/MediaTimer';
+import { usePackFile } from '../../../showbase/packFile';
 
 import './VideoContent.css';
+import spinnerSvg from '../../../../assets/images/spinner.svg';
 
 interface VideoContentProps {
 	soundVolume: number;
 	uri: string;
+
+	/** Where the page takes the video from. */
+	file: string;
 	isMediaStopped: boolean;
 	autoPlayEnabled: boolean;
 	isVisible: boolean;
@@ -31,6 +36,7 @@ const mapStateToProps = (state: State) => ({
 export const VideoContent: React.FC<VideoContentProps> = ({
 	soundVolume,
 	uri,
+	file,
 	isMediaStopped,
 	autoPlayEnabled,
 	isVisible,
@@ -75,7 +81,8 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 
 		videoRef.current.volume = soundVolume;
 
-		const ext = getExtension(uri);
+		// The address of a file of the pack says nothing about its type
+		const ext = file === uri ? getExtension(uri) : null;
 		const canPlay = ext && videoRef.current.canPlayType('video/' + ext);
 
 		if (canPlay === '') {
@@ -178,7 +185,7 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 				onTimeUpdate={onTimeUpdate}
 				crossOrigin="anonymous"
 				onLoadedData={() => appDispatch(onMediaLoaded())}>
-				<source src={getPreloadedVideoUri(uri) ?? uri} />
+				<source src={getPreloadedVideoUri(uri) ?? file} />
 			</video>
 
 			<MediaTimer />
@@ -186,4 +193,13 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 	);
 };
 
-export default connect(mapStateToProps)(VideoContent);
+const LoadedVideoContent = connect(mapStateToProps)(VideoContent);
+
+/** The video element appears when its file is here: until then the table shows that it is loading. */
+export default function VideoContentLoader(props: { uri: string, autoPlayEnabled: boolean }): JSX.Element {
+	const file = usePackFile(props.uri);
+
+	return file
+		? <LoadedVideoContent key={props.uri} file={file} {...props} />
+		: <div className='video-host'><img alt='spinner' className='spinnerImg' src={spinnerSvg} /></div>;
+}

@@ -17,6 +17,8 @@ test("quiz pages may show pack media from blob: URLs and uploaded avatars from t
 	const page = policy("/quiz/host.html", "wss://relay.example", "https://showbase.example");
 	expect(page).toContain("img-src 'self' data: https://static-cdn.jtvnw.net https://showbase.example blob:");
 	expect(page).toContain("media-src 'self' blob:");
+	// The table reads a sound with fetch: without this no player away from the organizer's computer hears the pack.
+	expect(page).toContain("connect-src 'self' wss://relay.example https://relay.example blob:;");
 	expect(page).toContain("script-src 'self';");
 	expect(page).not.toContain("unsafe-inline");
 	// Other pages keep their own policies.
