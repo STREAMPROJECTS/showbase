@@ -801,6 +801,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					if (ticket && game && member?.state === "joined" && member.seat === "Player") game.tickets.set(member.name, ticket);
 					const name = typeof payload.name === "string" ? payload.name.replace(/\s+/g, " ").trim().slice(0, 40) : "";
 					if (name && !peer.member && peer.actor.role === "player") peer.actor.name = name;
+					if (!game && peer.actor.role === "player") waitingChanged();
 					return;
 				}
 				if (payload.op === "hello") {

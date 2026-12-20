@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createPlatform } from "../apps/platform/http.js";
-import { publicQuota } from "../apps/platform/quota.js";
+import { publicQuota, refuse } from "../apps/platform/quota.js";
 import { catalog } from "../apps/platform/catalog.js";
 
 export const config = { api: { bodyParser: false } };
@@ -94,22 +94,7 @@ export default async function api(req: IncomingMessage, res: ServerResponse) {
 		publishableKey,
 		process.env.SHOWBASE_TWITCH_BFF_KEY,
 	);
-	if (status !== 200) {
-		res.writeHead(status, {
-			"Content-Type": "application/json; charset=utf-8",
-			"Cache-Control": "no-store",
-			"Retry-After": status === 429 ? "60" : "5",
-		});
-		res.end(
-			JSON.stringify({
-				error:
-					status === 429
-						? "Слишком много запросов. Повторите через минуту."
-						: "Сервис временно недоступен.",
-			}),
-		);
-		return;
-	}
+	if (status !== 200) return refuse(req, res, status);
 	platform ??= createPlatform({ origin, supabase: { url, publishableKey } });
 	await platform.handle(req, res);
 }

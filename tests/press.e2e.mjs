@@ -38,10 +38,10 @@ async function room(t, id) {
 	await lab.relay();
 	const host = await lab.host(device);
 	await host.ready("room_online");
-	const open = async (url, name) => {
+	const open = async (url, name, ticket = (route) => route.fulfill({ json: { name, ticket: randomUUID() } })) => {
 		const context = await browser.newContext();
 		t.after(() => context.close());
-		await context.route("**/api/play-ticket", (route) => route.fulfill({ json: { name, ticket: randomUUID() } }));
+		await context.route("**/api/play-ticket", ticket);
 		const page = await context.newPage();
 		page.setDefaultTimeout(10000);
 		await page.goto(url);
@@ -50,6 +50,27 @@ async function room(t, id) {
 	return { host, open };
 }
 
+test("a busy site keeps nobody at the door: the player comes in at once, the profile follows", { timeout: 60000 }, async (t) => {
+	await Promise.all(Object.entries({
+		"wheel-show": (owner) => owner.getByRole("button", { name: "Посадить", exact: true }),
+		"quiz-board": (owner) => owner.getByText("Игрок", { exact: true }),
+		lotomal: (owner) => owner.getByText("1 / 1000"),
+	}).map(async ([id, guest]) => {
+		const { host, open } = await room(t, id);
+		const owner = await open(host.links.local_owner, "Ведущий");
+		let asked = 0;
+		const page = await open(host.links.player, "", (route) => ++asked < 4
+			? route.fulfill({ status: 429, headers: { "Retry-After": "1" }, json: { error: "Слишком много запросов." } })
+			: route.fulfill({ json: { name: "Аня из зала", ticket: randomUUID() } }));
+		// Somebody without a name yet is in the room already.
+		await guest(owner).first().waitFor();
+		assert.ok(asked < 4);
+		await page.getByText("Профиль пока не подключился").waitFor({ timeout: 20000 });
+		await page.getByText("Профиль подключён").waitFor({ timeout: 20000 });
+		await owner.getByText("Аня из зала").locator("visible=true").first().waitFor();
+		assert.equal(asked, 4);
+	}));
+});
 describe("a press is not lost when the page has news", { concurrency: 3 }, () => {
 	test("«Поле чудес»: the organizer and a player", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "wheel-show");

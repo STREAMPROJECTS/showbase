@@ -57,6 +57,25 @@
 	outline-offset: 3px;
 }
 
+/* A word about the player's profile, above the waiting screen and the original table. */
+.note {
+	position: fixed;
+	top: 16px;
+	left: 50%;
+	z-index: 1001;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: calc(100vw - 32px);
+	margin: 0;
+	padding: 12px 16px;
+	transform: translateX(-50%);
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--surface-3);
+	color: var(--text);
+	font: 15px/1.4 system-ui, sans-serif;
+}
+
 /* ---------- sign-in for an invited player ---------- */
 /* Above the waiting screen (1000): in 0.5.8 that screen covered the Twitch button. */
 .gate {

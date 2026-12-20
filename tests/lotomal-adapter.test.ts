@@ -121,6 +121,14 @@ test("a finished round reports winner, places and time with the tickets of signe
 		expect(anna.p.http("GET", "/api/session").body.twitchLinked).toBe(true);
 		expect(boris.p.http("GET", "/api/session").body.nickname).toBe("Борис");
 
+		// The site was busy: the name comes to somebody who is in the lobby already, and every page shows it.
+		for (const name of ["anna_live", "anna_tv"]) {
+			anna.p.send({ op: "identify", ticket, name, avatar: "https://static-cdn.jtvnw.net/user/anna.png" });
+			for (const told of [boris.p.pushes("c", "player_updated"), owner.pushes("o", "player_updated")])
+				expect(told.at(-1)?.player).toMatchObject({ id: anna.userId, nickname: name });
+			expect(anna.p.pushes("c", "profile_updated").at(-1)?.profile).toMatchObject({ nickname: name });
+		}
+
 		const started = ownerApi({ action: "start_game", userId: ownerId, lobbyId: lobby.id });
 		expect(started.type).toBe("game_started");
 		const card = anna.p.pushes("c", "game_started")[0]?.card as (number | null)[][];

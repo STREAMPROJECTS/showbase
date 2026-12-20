@@ -284,6 +284,17 @@ export function originalState(file) {
 				Object.assign(user, before);
 				throw error;
 			}
+			// The site was busy and the name came to a player who is in already: the same words as after a change of
+			// the profile in the original.
+			const current = lobby();
+			const player = current?.players.get(id);
+			if (!player) return;
+			const told = { type: "player_updated", lobbyId: current.id, player: store.publicPlayer(current, player) };
+			hub.broadcastLobby(current.id, told);
+			hub.sendToAdmins(current.id, told);
+			store.publishTop(current);
+			const { nickname: shown, avatar: picture } = told.player;
+			hub.sendToUser(id, { type: "profile_updated", profile: { id, nickname: shown, avatar: picture } });
 		},
 		get theme() {
 			return theme;

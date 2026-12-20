@@ -102,29 +102,52 @@ interface Account {
 }
 let account: Account | undefined;
 let signedOut = false;
+const noteListeners: ((text: string) => void)[] = [];
+/** Asks the site for the player's ticket. The answer is how many milliseconds to wait before the next question. */
+async function askTicket(): Promise<number | undefined> {
+	try {
+		const response = await fetch("/api/play-ticket", {
+			method: "POST",
+			credentials: "same-origin",
+			referrerPolicy: "same-origin",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ room }),
+			signal: AbortSignal.timeout(10000),
+		});
+		if (response.ok) account = (await response.json()) as Account;
+		signedOut = response.status === 401;
+		if (response.ok || (response.status < 500 && response.status !== 429)) return undefined;
+		return Math.min(Number(response.headers.get("Retry-After")) || 0, 60) * 1000;
+	} catch {
+		return 0;
+	}
+}
+/** A busy site keeps nobody at the door: after the first answer the player comes in, and the profile follows. */
 const accountReady = (async () => {
 	if (isLocal || role !== "player") return;
-	for (let attempt = 0; attempt < 3; attempt++) {
-		try {
-			const response = await fetch("/api/play-ticket", {
-				method: "POST",
-				credentials: "same-origin",
-				referrerPolicy: "same-origin",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ room }),
-			});
-			if (response.ok) {
-				account = (await response.json()) as Account;
-				return;
-			}
-			signedOut = response.status === 401;
-			if (response.status !== 429) return;
-		} catch {
-			return;
-		}
-		await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
-	}
+	const pause = await askTicket();
+	if (pause !== undefined) void askAgain(pause);
 })();
+async function askAgain(pause: number) {
+	for (let n = 0, next: number | undefined = pause; next !== undefined && !stopped; n++) {
+		// A whole hall was refused at the same moment: everybody comes back at a moment of their own.
+		await new Promise((resolve) => setTimeout(resolve, Math.max(next as number, Math.min(60000, 2000 * 2 ** n)) * (1 + Math.random() / 2)));
+		next = await askTicket();
+		if (next !== undefined && n === 1) for (const note of noteListeners) note("Профиль пока не подключился: сайт занят. Играйте, он подключится сам.");
+		if (next === undefined && n > 1) for (const note of noteListeners) note(account ? "Профиль подключён: победы этой игры попадут в него." : "Профиль не подключился. Чтобы победы сохранялись, войдите через Twitch на сайте и откройте ссылку снова.");
+	}
+	if (online) identify();
+}
+function identify() {
+	if (account?.ticket)
+		command({
+			op: "identify",
+			ticket: account.ticket,
+			...(account.person ? { person: account.person } : {}),
+			name: account.name,
+			avatar: account.avatar,
+		});
+}
 
 // ---- sending: the Host and the relay close a browser that sends more than 20 frames in a second ----
 let ws: Line | undefined;
@@ -331,14 +354,7 @@ async function joined() {
 	save();
 	status({ state: "online" });
 	await accountReady;
-	if (account?.ticket)
-		command({
-			op: "identify",
-			ticket: account.ticket,
-			...(account.person ? { person: account.person } : {}),
-			name: account.name,
-			avatar: account.avatar,
-		});
+	identify();
 	command({ op: "hello" });
 }
 const messages: Record<string, string> = {
@@ -938,6 +954,8 @@ export interface Session {
 	local: boolean;
 	onFrame(listener: (frame: AppFrame) => void): void;
 	onStatus(listener: (status: Status) => void): void;
+	/** A short word to the player about their profile. */
+	onNote(listener: (text: string) => void): void;
 	/** `wait`: how long to wait for the Host's answer (15 s; starting a game waits for the engine's table). */
 	send(op: string, data?: Record<string, unknown>, wait?: number): Promise<Ack>;
 	media(id: string, mime: string): Promise<string>;
@@ -970,6 +988,7 @@ export function openSession(): Session {
 			statusListeners.push(listener);
 			listener(lastStatus);
 		},
+		onNote: (listener) => noteListeners.push(listener),
 		send(op, data = {}, wait = 15000) {
 			if (!online) return Promise.resolve({ ok: false, code: "OFFLINE" });
 			const cid = crypto.randomUUID();

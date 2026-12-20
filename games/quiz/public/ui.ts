@@ -133,6 +133,7 @@ export function statusBanner(session: Session) {
 		hidden: true,
 	});
 	document.body.append(box);
+	session.onNote((text) => toast(text));
 	session.onStatus((s: Status) => {
 		if (s.state === "online" || s.state === "signin") {
 			box.hidden = true;

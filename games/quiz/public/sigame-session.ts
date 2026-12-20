@@ -155,6 +155,15 @@ session.onStatus((status) => {
 	for (const listener of statusListeners) listener(lastStatus);
 	repaint();
 });
+// The original table has no place for a word about the profile.
+session.onNote((text) => {
+	const note = document.createElement("p");
+	note.className = "note";
+	note.setAttribute("role", "status");
+	note.textContent = text;
+	document.body.append(note);
+	setTimeout(() => note.remove(), 5000);
+});
 session.onFrame((frame: AppFrame) => {
 	if (frame.lobby) {
 		lobby = frame.lobby;

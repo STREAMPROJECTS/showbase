@@ -75,29 +75,52 @@
 	let account;
 	let signedOut = false;
 	// Only a missing session asks the player to sign in. A busy or not yet updated site lets them play on.
+	// Asks the site for the player's ticket. The answer is how many milliseconds to wait before the next question.
+	async function askTicket() {
+		try {
+			const response = await fetch("/api/play-ticket", {
+				method: "POST",
+				credentials: "same-origin",
+				referrerPolicy: "same-origin",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ room }),
+				signal: AbortSignal.timeout(10000),
+			});
+			if (response.ok) account = await response.json();
+			signedOut = response.status === 401;
+			if (response.ok || (response.status < 500 && response.status !== 429)) return undefined;
+			return Math.min(Number(response.headers.get("Retry-After")) || 0, 60) * 1000;
+		} catch {
+			return 0;
+		}
+	}
+	// A busy site keeps nobody at the door: after the first answer the player comes in, and the profile follows.
 	const accountReady = (async () => {
 		if (local || role !== "player") return;
-		for (let attempt = 0; attempt < 3; attempt++) {
-			try {
-				const response = await fetch("/api/play-ticket", {
-					method: "POST",
-					credentials: "same-origin",
-					referrerPolicy: "same-origin",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ room }),
-				});
-				if (response.ok) {
-					account = await response.json();
-					return;
-				}
-				signedOut = response.status === 401;
-				if (response.status !== 429) return;
-			} catch {
-				return;
-			}
-			await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
-		}
+		const pause = await askTicket();
+		if (pause !== undefined) void askAgain(pause);
 	})();
+	async function askAgain(pause) {
+		for (let n = 0, next = pause; next !== undefined && !stopped; n++) {
+			// A whole hall was refused at the same moment: everybody comes back at a moment of their own.
+			await new Promise((resolve) => setTimeout(resolve, Math.max(next, Math.min(60000, 2000 * 2 ** n)) * (1 + Math.random() / 2)));
+			next = await askTicket();
+			if (next !== undefined && n === 1) tell("Профиль пока не подключился: сайт занят. Играйте, он подключится сам.");
+			if (next === undefined && n > 1) tell(account ? "Профиль подключён: победы этой игры попадут в него." : "Профиль не подключился. Чтобы победы сохранялись, войдите через Twitch на сайте и откройте ссылку снова.");
+		}
+		if (online) identify();
+	}
+	function identify() {
+		if (account?.ticket) command({ op: "identify", ticket: account.ticket, ...(account.person ? { person: account.person } : {}), name: account.name, avatar: account.avatar });
+	}
+	/** A short word about the profile. It never covers a notice about the connection. */
+	function tell(text) {
+		if (!online) return;
+		notice(text, false);
+		setTimeout(() => {
+			if (box?.textContent === text) hideNotice();
+		}, 5000);
+	}
 
 	// The Host and the relay close a browser that sends more than 20 frames in a second. Every path shares one
 	// budget: at most 6 at once and 12 a second, so a burst on page load or after a reconnect stays under it.
@@ -260,7 +283,7 @@
 		save();
 		hideNotice();
 		await accountReady;
-		if (account?.ticket) command({ op: "identify", ticket: account.ticket, ...(account.person ? { person: account.person } : {}), name: account.name, avatar: account.avatar });
+		identify();
 		becomeReady();
 	}
 	const messages = {

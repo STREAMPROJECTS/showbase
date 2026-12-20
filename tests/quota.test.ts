@@ -1,7 +1,40 @@
 import { describe, it, expect } from "vitest";
-import type { IncomingMessage } from "node:http";
-import { publicQuota } from "../apps/platform/quota.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFileSync } from "node:fs";
+import { publicQuota, quotaGroups, refuse } from "../apps/platform/quota.js";
+const limits = new Map([...readFileSync("apps/platform/quota.sql", "utf8").matchAll(/when '([a-z]+)' then ([0-9]+)/g)].map((m) => [m[1], Number(m[2])]));
 describe("production quota admission", () => {
+	it("knows a limit for every group", () => {
+		for (const group of quotaGroups.values()) expect(limits.get(group), group).toBeGreaterThan(0);
+	});
+	// The relay takes 600 connections a minute from one address: the site lets as many sign in.
+	it("lets a hall or a mobile operator behind one address come into a game within a minute", async () => {
+		const counts = new Map<string, number>();
+		const send: typeof fetch = async (_url, opts) => {
+			const { p_group, p_slot } = JSON.parse(String(opts?.body));
+			const key = `${p_group}/${p_slot}`;
+			counts.set(key, (counts.get(key) ?? 0) + 1);
+			return Response.json((counts.get(key) ?? 0) <= (limits.get(p_group) ?? 0));
+		};
+		const ask = (method: string, url: string) =>
+			publicQuota({ method, url, headers: { "x-vercel-forwarded-for": "192.0.2.10", cookie: "test-only" } } as unknown as IncomingMessage, "https://provider.invalid", "public", secret, send);
+		for (let seat = 0; seat < 600; seat++)
+			for (const [method, url] of [["POST", "/api/resolve"], ["GET", "/api/twitch/start"], ["GET", "/api/twitch/callback"], ["GET", "/api/session"], ["POST", "/api/play-ticket"]] as const)
+				expect(await ask(method, url)).toBe(200);
+		// What guesses or changes something stays at the pace of one household.
+		for (let n = 0; n < 20; n++) expect(await ask("POST", "/api/twitch/approve")).toBe(200);
+		expect(await ask("POST", "/api/twitch/approve")).toBe(429);
+	});
+	it("shows a page that goes on by itself to somebody on the way to Twitch and back", () => {
+		for (const [url, page] of [["/api/twitch/start?returnTo=%2Fwheel%2F", true], ["/api/twitch/callback?code=x&state=y", true], ["/api/session", false]] as const) {
+			let head: Record<string, string> = {}, body = "";
+			refuse({ method: "GET", url } as IncomingMessage, { writeHead: (_: number, h: Record<string, string>) => { head = h; }, end: (text: string) => { body = text; } } as unknown as ServerResponse, 429);
+			expect(head["Content-Type"]?.startsWith("text/html")).toBe(page);
+			expect(body.includes('http-equiv="refresh"')).toBe(page);
+			expect(body).not.toContain("code=x");
+			expect(Number(head["Retry-After"])).toBeGreaterThan(3);
+		}
+	});
 	const req = {
 		method: "POST",
 		url: "/api/device",

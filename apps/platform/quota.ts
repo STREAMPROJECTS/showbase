@@ -1,11 +1,12 @@
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 /** Every API route the site answers on Vercel: its shared quota group, or the reason it has none. */
 export const quotaGroups = new Map([
-	["GET /api/twitch/start", "auth"],
-	["GET /api/twitch/callback", "auth"],
+	// Players of one stream sign in at the same minute, often from one address of a mobile operator.
+	["GET /api/twitch/start", "entry"],
+	["GET /api/twitch/callback", "entry"],
 	["POST /api/twitch/approve", "auth"],
 	["POST /api/twitch/link", "auth"],
 	["POST /api/twitch/exchange", "exchange"],
@@ -28,7 +29,7 @@ export const quotaGroups = new Map([
 	["POST /api/profile-view", "read"],
 	// Anyone's public profile on the site, signed in or not.
 	["POST /api/profile-public", "read"],
-	["POST /api/play-ticket", "read"],
+	["POST /api/play-ticket", "ticket"],
 	// Sent by the organizer's client like its Host heartbeat.
 	["POST /api/results", "presence"],
 	["POST /api/host-presence", "presence"],
@@ -48,6 +49,24 @@ export const unmetered = new Map([
 	["POST /api/confirm", "answers 410, no database"],
 	["POST /api/twitch/revoke", "Twitch's signed notification, the signature is checked first"],
 ]);
+
+/** The answer to a request over the quota. Somebody on their way to Twitch and back waits a few seconds, not in front of raw JSON. */
+export function refuse(req: IncomingMessage, res: ServerResponse, status: 429 | 503) {
+	const path = req.url?.split("?")[0];
+	const signingIn = req.method === "GET" && (path === "/api/twitch/start" || path === "/api/twitch/callback");
+	const pause = signingIn ? 4 + Math.floor(Math.random() * 8) : status === 429 ? 60 : 5;
+	res.writeHead(status, {
+		"Content-Type": `${signingIn ? "text/html" : "application/json"}; charset=utf-8`,
+		"Cache-Control": "no-store",
+		"Referrer-Policy": "no-referrer",
+		"Retry-After": String(pause),
+	});
+	res.end(
+		signingIn
+			? `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="${pause}"><title>Вход · Showbase</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font:18px/1.5 system-ui,sans-serif"><p style="max-width:22em;padding:24px">Сейчас входит много людей. Вход продолжится сам через несколько секунд.</p></body></html>`
+			: JSON.stringify({ error: status === 429 ? "Слишком много запросов. Повторите через минуту." : "Сервис временно недоступен." }),
+	);
+}
 
 // Called at the Vercel function boundary. Never forward a visitor's IP to Postgres.
 export async function publicQuota(

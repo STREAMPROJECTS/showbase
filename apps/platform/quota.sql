@@ -14,9 +14,12 @@ begin
     secret_digest=encode(sha256(convert_to(p_secret,'UTF8')),'hex')) then
     raise exception 'denied' using errcode='42501';
   end if;
+  -- A whole hall or a mobile operator may stand behind one address: everything a player needs to come into a game
+  -- ('entry', 'ticket', 'join', 'read') is counted for a crowd, the rest for one household.
   max_requests := case p_group when 'auth' then 20 when 'exchange' then 60 when 'device' then 20
-    when 'presence' then 120 when 'join' then 60 when 'streams' then 120
-    when 'read' then 120 when 'account' then 40 end;
+    when 'presence' then 120 when 'join' then 1200 when 'streams' then 600
+    when 'read' then 1200 when 'account' then 40
+    when 'entry' then 1200 when 'ticket' then 1200 end;
   if max_requests is null or p_slot is null or p_slot not between 0 and 4095 then return false; end if;
   insert into public.sb_quota_windows as w values(p_group,p_slot,1,stamp+interval '1 minute')
   on conflict(category,slot) do update set
