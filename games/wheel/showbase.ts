@@ -202,7 +202,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 	let testTimer: ReturnType<typeof setTimeout> | undefined;
 	function report(round: Round): Record<string, unknown> {
 		const order = [...round.seats].map((s, n) => ({ n, score: s.score + s.safe })).sort((a, b) => Number(b.n === round.winner) - Number(a.n === round.winner) || b.score - a.score);
-		const seconds = Math.max(0, Math.round(((round.finished ?? round.started) - round.started) / 1000));
+		const seconds = Math.max(0, Math.min(14400, Math.round(((round.finished ?? round.started) - round.started) / 1000)));
 		const players: Record<string, unknown>[] = round.seats.map((s, n) => {
 			const ticket = s.id === null ? undefined : store.accounts.get(s.id)?.ticket;
 			return { name: s.name, ...(ticket ? { ticket } : {}), score: s.score + s.safe, won: n === round.winner, rank: order.findIndex((x) => x.n === n) + 1, seconds };

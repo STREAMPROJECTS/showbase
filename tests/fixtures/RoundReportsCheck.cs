@@ -34,8 +34,26 @@ static class RoundReportsCheck
         };
     }
 
+    static string Left(RoundReports.Outcome outcome)
+    {
+        var rounds = new Queue<Dictionary<string, object>>();
+        foreach (var device in new[] { "d", "d", "e" })
+            rounds.Enqueue(new Dictionary<string, object> { { "device", device } });
+        RoundReports.Leave(rounds, new Dictionary<string, object> { { "device", "d" } }, outcome);
+        var left = new List<string>();
+        foreach (var round in rounds)
+            left.Add((string)round["device"]);
+        return String.Join(" ", left);
+    }
+
     static void Main()
     {
+        results["leave"] = new Dictionary<string, object>
+        {
+            { "counted", Left(new RoundReports.Outcome()) },
+            { "signedOut", Left(new RoundReports.Outcome { Unsent = 1, SignedOut = true }) },
+            { "busy", Left(new RoundReports.Outcome { Unsent = 1 }) }
+        };
         Run("counted", 161, delegate { return 200; });
         // The organizer's ticket is issued, the results themselves are refused.
         Run("refused", 161, delegate(string path, int n) { return path == "/api/play-ticket" ? 200 : 400; });

@@ -20,6 +20,19 @@ namespace Showbase
             public bool SignedOut;
             public bool Final { get { return Unsent == 0; } }
         }
+        // What still goes now after a round that could not. Another account's lobby, or one whose registration is gone,
+        // holds back only its own rounds; a site that does not answer holds back all of them. They wait on the disk.
+        public static void Leave(Queue<Dictionary<string, object>> rounds, Dictionary<string, object> round, Outcome outcome)
+        {
+            if (outcome.Final)
+                return;
+            var rest = rounds.ToArray();
+            rounds.Clear();
+            if (outcome.SignedOut)
+                foreach (var next in rest)
+                    if (!Object.Equals(next["device"], round["device"]))
+                        rounds.Enqueue(next);
+        }
         enum Answer { Counted, Refused, Later, SignedOut }
 
         public const int Batch = 80;

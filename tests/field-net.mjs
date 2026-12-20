@@ -136,11 +136,24 @@ async function field(t, tag, network, game = "showbase.test-game") {
 		},
 		async join() {
 			const started = performance.now();
+			// What the way in is made of, without addresses or contents: a slow one is explained in the log.
+			const steps = [];
+			const step = (what) => steps.push(`${Math.round(performance.now() - started)} ${what}`);
+			player.on("requestfinished", (request) => step(new URL(request.url()).pathname));
+			player.on("requestfailed", (request) => step(`failed ${new URL(request.url()).pathname}`));
+			player.on("websocket", (socket) => {
+				const kind = (text) => /"type":"([a-z-]+)"/.exec(String(text))?.[1] ?? "?";
+				step("line");
+				socket.on("framesent", ({ payload }) => step(`> ${kind(payload)}`));
+				socket.on("framereceived", ({ payload }) => step(`< ${kind(payload)}`));
+				socket.on("close", () => step("line closed"));
+			});
 			await enter(player, links.player, "Игрок");
 			const add = player.getByRole("button", { name: "Добавить очко" });
 			const refusal = player.getByText("Не получилось подключиться к компьютеру ведущего");
 			await add.or(refusal).first().waitFor();
 			const ms = Math.round(performance.now() - started);
+			if (ms > 9000) t.diagnostic(steps.join(" | "));
 			const joined = await add.isVisible();
 			let roster = await ask();
 			// The page may be at its own second attempt already: the organizer sees the reason when that one ends.

@@ -22,7 +22,7 @@ const denied = { type: "error", message: "Нет допуска к этому э
 // The relay accepts host frames up to 16 KiB; larger original messages travel in parts.
 const frameBytes = 15000;
 const channelLimit = 8;
-const ticketPattern = /^[0-9a-f-]{36}$/;
+const ticketPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const record = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 // A Showbase profile picture: the Twitch avatar, a preset emoji (short, no ASCII) or a picture uploaded
 // to the Showbase site the room belongs to.

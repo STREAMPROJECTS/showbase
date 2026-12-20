@@ -473,7 +473,13 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		}
 		members.clear();
 		if (!closed) {
-			save({ ...lobby, running: false, notice: running && reason ? reason : undefined });
+			const next = { ...lobby, running: false, notice: running && reason ? reason : undefined };
+			try {
+				save(next);
+			} catch {
+				// The game is over whatever the disk says; the lobby is written with its next change.
+				lobby = next;
+			}
 			broadcastLobby(true);
 		}
 	}
@@ -566,8 +572,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			players.push({ name, ...(ticket ? { ticket } : {}), score, won: rank === 1 && score > 0, rank, seconds });
 		}
 		players.push({ organizer: true, showman: true, won: false, rank: null, seconds });
-		lobbyStore.reports.add({ round: `${running.started}/${running.pack.id}`, seconds, drawn: 0, players });
-		lobbyStore.reports.tell();
+		lobbyStore.reports.offer({ round: `${running.started}/${running.pack.id}`, seconds, drawn: 0, players });
 	}
 
 	// ---- packs ----

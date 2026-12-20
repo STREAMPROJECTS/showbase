@@ -835,9 +835,7 @@ namespace Showbase
                             : "Результаты раунда пока не дошли до сайта (игроков: " + outcome.Unsent + "). Showbase отправит их сам, когда появится связь.";
                     if (outcome.Refused > 0 || !outcome.Final)
                         Render();
-                    // The site does not answer: the rest waits on the disk as well.
-                    if (!outcome.Final)
-                        rounds.Clear();
+                    RoundReports.Leave(rounds, round, outcome);
                 }
             }
             finally

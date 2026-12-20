@@ -22,6 +22,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	renameSync,
 	rmdirSync,
 	unlinkSync,
@@ -301,6 +302,8 @@ function countPast() {
 // Results. The room writes a round down first (apps/host-cli/results.ts); from there it goes to the journal of this
 // computer and to the queue for the site. The same step after a restart finds whatever a crash left undone.
 let outbox = new Outbox(config.data), unsent = [];
+// When a round was last answered «not now»: the others go first, so one that cannot go yet never holds them back.
+const answered = new Map();
 function countUnsent() {
 	const { rounds, lost } = outbox.pending();
 	unsent = rounds;
@@ -317,7 +320,8 @@ function importRounds(id) {
 }
 function reportRounds() {
 	countUnsent();
-	for (const { at: _, ...round } of unsent.slice(0, 50)) emit({ type: "round", ...round });
+	const turn = (round) => answered.get(round.key) ?? 0;
+	for (const { at: _, ...round } of [...unsent].sort((a, b) => turn(a) - turn(b) || a.at - b.at).slice(0, 50)) emit({ type: "round", ...round });
 }
 // Old lobbies go by themselves once a start; a rehearsal a crash left behind goes with them.
 function tidy() {
@@ -829,10 +833,22 @@ async function action(m) {
 			mayChange();
 			if (typeof m.value !== "string" || !isAbsolute(m.value))
 				throw Error("Выберите абсолютный путь к папке");
-			config.data = join(resolve(m.value), "ShowbaseData");
-			mkdirSync(config.data, { recursive: true });
-			atomic(prefs, config);
-			outbox = new Outbox(config.data);
+			{
+				const data = join(resolve(m.value), "ShowbaseData");
+				mkdirSync(data, { recursive: true });
+				countUnsent();
+				// The same folder may be named in two ways: letter case, a link.
+				const same = existsSync(config.data) && realpathSync.native(data) === realpathSync.native(config.data);
+				const next = new Outbox(data), moved = same ? [] : outbox.copyTo(next);
+				config.data = data;
+				atomic(prefs, config);
+				try {
+					for (const key of moved) outbox.settle(key);
+				} catch {
+					// Sent twice, a round counts once.
+				}
+				outbox = next;
+			}
 			countUnsent();
 			countPast();
 			break;
@@ -1013,6 +1029,7 @@ input.on("line", (line) => {
 		if (request?.cmd === "round-result") {
 			try {
 				if (request.final === true) outbox.settle(request.key);
+				answered.set(request.key, Date.now());
 			} catch {}
 			countUnsent();
 			notify();

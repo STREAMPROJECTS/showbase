@@ -180,7 +180,7 @@ function restart(target: WebSocket) {
 }
 /** Everything a guest says goes to the Host through here. */
 function toHost(route: Route, frame: { v: 1; type: string; peer: string; [key: string]: unknown }) {
-	if (route.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
+	if (frame.type !== "detach" && (route.backlog.full || route.backlog.crowded(frame.peer))) reject("RATE_LIMITED");
 	if (tooBig(frame)) reject("INVALID_PAYLOAD");
 	for (const text of route.backlog.pass(route.short, frame)) write(route.socket, text);
 }

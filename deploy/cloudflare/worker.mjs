@@ -171,7 +171,7 @@ export class PilotRoom {
 		const s = host.deserializeAttachment();
 		s.line ??= { sent: 0, frames: 0 };
 		if (tooBig(frame)) reject("INVALID_PAYLOAD");
-		if (this.backlog.full && frame.type !== "detach") reject("RATE_LIMITED");
+		if (frame.type !== "detach" && (this.backlog.full || this.backlog.crowded(frame.peer))) reject("RATE_LIMITED");
 		const texts = this.backlog.pass(s.line, frame);
 		host.serializeAttachment(s);
 		for (const text of texts) host.send(text);

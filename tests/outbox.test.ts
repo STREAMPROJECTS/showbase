@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { roundResults } from "../apps/platform/contracts.js";
 // @ts-expect-error plain module of the desktop program
 import { Outbox } from "../apps/desktop/outbox.mjs";
 
@@ -18,7 +19,8 @@ async function folder() {
 	return root;
 }
 const device = "d".repeat(64), hour = 3600000;
-const row = (round: string, at = Date.now(), players: unknown[] = [{ name: "Анна", ticket: "t-1", won: true, rank: 1, seconds: 60, score: 5 }, { name: "Борис", won: false }, { organizer: true, showman: true, won: false, rank: null, seconds: 60 }]) =>
+const ticket = "00000000-0000-4000-8000-000000000001";
+const row = (round: string, at = Date.now(), players: unknown[] = [{ name: "Анна", ticket, won: true, rank: 1, seconds: 60, score: 5 }, { name: "Борис", won: false }, { organizer: true, showman: true, won: false, rank: null, seconds: 60 }]) =>
 	({ v: 1, at, gameId: "wheel-show", title: "Поле чудес", code: "ABCD1234", round, seconds: 60, players });
 
 test("a round waits on the disk until the site has answered for good, without the names of the players", async () => {
@@ -32,7 +34,7 @@ test("a round waits on the disk until the site has answered for good, without th
 	const { rounds, lost } = box.pending();
 	expect(lost).toBe(0);
 	expect(rounds).toMatchObject([
-		{ room: "ABCD1234", device, gameId: "wheel-show", round: "a/1", players: [{ ticket: "t-1", won: true, rank: 1, seconds: 60 }, { organizer: true, won: false }] },
+		{ room: "ABCD1234", device, gameId: "wheel-show", round: "a/1", players: [{ ticket, won: true, rank: 1, seconds: 60 }, { organizer: true, won: false }] },
 		{ round: "a/2" },
 	]);
 	for (const file of await readdir(join(root, "outbox"))) expect(await readFile(join(root, "outbox", file), "utf8")).not.toMatch(/Анна|Борис/);
@@ -42,6 +44,26 @@ test("a round waits on the disk until the site has answered for good, without th
 	const again = new Outbox(root);
 	for (const round of ["a/1", "a/2"]) again.add(row(round), device);
 	expect(again.pending().rounds.map((r: { round: string }) => r.round)).toEqual(["a/2"]);
+});
+test("a made-up ticket of one guest costs the others nothing: the site takes all that waits here", async () => {
+	const box = new Outbox(await folder());
+	const own = { organizer: true, won: false, rank: null, seconds: 60 };
+	for (const [n, broken] of ["-".repeat(36), "t-1", 5, null, `${ticket}\n`].entries())
+		box.add(row(`r/${n}`, Date.now() + n, [{ ticket: broken, won: true, rank: 1 }, { ticket, won: "да", rank: 0, seconds: 99999.5 }, own]), device);
+	const { rounds } = box.pending();
+	expect(rounds).toHaveLength(5);
+	for (const { room, gameId, round, seconds, players } of rounds) {
+		expect(players).toEqual([{ ticket, won: false, rank: null, seconds: 14400 }, own]);
+		expect(roundResults.safeParse({ room, device, gameId, round, seconds, players: players.slice(0, 1) }).success).toBe(true);
+	}
+});
+test("another folder for the data takes the waiting rounds along", async () => {
+	const [from, to] = [new Outbox(await folder()), new Outbox(await folder())];
+	for (const round of ["a/1", "a/2"]) from.add(row(round), device);
+	from.settle(from.pending().rounds[0].key);
+	const before = from.pending().rounds;
+	expect(from.copyTo(to)).toEqual(before.map((r: { key: string }) => r.key));
+	expect(to.pending().rounds).toEqual(before);
 });
 test("a round the tickets no longer count for leaves the queue and is named once", async () => {
 	const root = await folder();
@@ -73,5 +95,7 @@ test.skipIf(!existsSync(csc))("the window calls a round final only when every pl
 		noOwnTicket: { refused: 0, unsent: 1, signedOut: false, final: false, posts: 9, waits: 5 },
 		onlyOrganizer: { refused: 0, unsent: 1, signedOut: true, final: false, posts: 1, waits: 0 },
 		closing: { refused: 0, unsent: 162, signedOut: false, final: false, posts: 0, waits: 0 },
+		// What still goes after a round of device «d»: two more of it and one of another lobby were waiting.
+		leave: { counted: "d d e", signedOut: "e", busy: "" },
 	});
 });

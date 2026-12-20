@@ -47,6 +47,35 @@ test("a frame bigger than a line travels in parts, and the parts of two guests d
 	expect(whole.filter(Boolean)).toEqual(["a", "b"].map((peer) => JSON.stringify(frame("dispatch", peer, 12000))));
 	expect(parts.waiting).toBe(false);
 });
+test("a guest who floods the room delays nobody else and runs into a limit of their own", () => {
+	const backlog = new Backlog();
+	let line: ShortLine = { bytes: 5000, sent: 0, frames: 0 };
+	const wire: string[] = [];
+	let said = 0;
+	while (!backlog.crowded("loud")) wire.push(...backlog.pass(line, { ...frame("dispatch", "loud", 12000), n: said++ } as never));
+	expect(said).toBeLessThan(8);
+	expect(backlog.full).toBe(false);
+	expect(backlog.crowded("calm")).toBe(false);
+	for (let n = 0; n < 3; n++) wire.push(...backlog.pass(line, { ...frame("dispatch", "calm"), n } as never));
+	// The calm guest has been heard with the first line for each message; the loud one gets the rest, in order.
+	const parts = new Pieces();
+	const heard: { peer: string; n: number; line: number }[] = [];
+	for (let n = 0; n < 200; n++) {
+		for (const m of wire.splice(0).map((text) => JSON.parse(text)).flatMap((x) => (x.type === "batch" ? x.items : [x]))) {
+			const text = m.type === "piece" ? parts.add(m.peer, m) : JSON.stringify(m);
+			expect(text).toBeDefined();
+			if (text && m.type !== "more") heard.push({ ...JSON.parse(text), line: n });
+		}
+		if (!backlog.waiting) break;
+		line = { bytes: 5000, sent: 0, frames: 0 };
+		wire.push(...backlog.flush(line));
+	}
+	expect(heard.filter((m) => m.peer === "calm").map((m) => m.n)).toEqual([0, 1, 2]);
+	expect(Math.max(...heard.filter((m) => m.peer === "calm").map((m) => m.line))).toBeLessThan(4);
+	expect(heard.filter((m) => m.peer === "loud").map((m) => m.n)).toEqual(Array.from({ length: said }, (_, n) => n));
+	// Gone, the loud guest leaves nothing behind.
+	expect(backlog.crowded("loud")).toBe(false);
+});
 test("a part whose beginning is lost is noticed", () => {
 	const parts = new Pieces();
 	expect(parts.add("a", { i: 1, text: "x", last: false })).toBeUndefined();

@@ -26,6 +26,8 @@ const measure = new TextEncoder();
 /** A frame above this does not go through a short line whole: it would carry the line over its limit by itself. */
 export const bigFrame = 3000;
 const cut = 1000;
+/** How much of one guest may wait. Whoever says more loses the connection alone; the room goes on. */
+const perGuest = 65536;
 
 /** A part of a big frame. Parts of different guests may be mixed, parts of one guest come in order. */
 export interface Piece {
@@ -76,7 +78,8 @@ export class Pieces {
 export const tooBig = (frame: unknown) => measure.encode(JSON.stringify(frame)).length > single;
 
 export class Backlog {
-	private items: Waiting[] = [];
+	/** What waits, guest by guest. They take turns, so a guest who floods the room delays nobody but themselves. */
+	private queues = new Map<string, Waiting[]>();
 	private bytes = 0;
 	/** What the short line in use was given, message by message: the next one repeats what has not arrived. */
 	private kept: Waiting[][] = [];
@@ -93,7 +96,11 @@ export class Backlog {
 		return this.bytes >= this.most;
 	}
 	get waiting() {
-		return this.items.length > 0;
+		return this.queues.size > 0;
+	}
+	/** Too much of this guest waits already. */
+	crowded(peer: string) {
+		return (this.queues.get(peer) ?? []).reduce((sum, item) => sum + item.size, 0) >= perGuest;
 	}
 	/** The line was promised more than this object knows of: it was made anew after a sleep of the server. */
 	forgot(line: ShortLine) {
@@ -101,34 +108,52 @@ export class Backlog {
 	}
 	/** What has to be written into the line right now: the frame itself, a call for the next line, or nothing. */
 	pass(line: ShortLine, frame: { type?: unknown; peer?: unknown }): string[] {
-		const peer = typeof frame.peer === "string" ? frame.peer : "";
+		const peer = !this.page && typeof frame.peer === "string" ? frame.peer : "";
 		const type = String(frame.type);
 		if (type === "detach") {
 			// The Host has not heard of this guest yet and never will.
-			const unknown = this.items.some((item) => item.peer === peer && item.type === "attach");
-			this.items = this.items.filter((item) => item.peer !== peer);
-			this.bytes = this.items.reduce((sum, item) => sum + item.size, 0);
-			if (unknown) return [];
+			const gone = this.queues.get(peer) ?? [];
+			this.queues.delete(peer);
+			this.bytes -= gone.reduce((sum, item) => sum + item.size, 0);
+			if (gone.some((item) => item.type === "attach")) return [];
 		}
 		const text = JSON.stringify(frame);
 		const size = measure.encode(text).length;
-		if (!line.bytes && !this.items.length) return [text];
+		if (!line.bytes && !this.waiting) return [text];
 		if (size > bigFrame) return pieces(text, this.page ? undefined : peer).flatMap((piece, i) => this.put(line, peer, i ? "piece" : type, piece));
 		return this.put(line, peer, type, text);
 	}
 	private put(line: ShortLine, peer: string, type: string, text: string): string[] {
 		const size = measure.encode(text).length;
 		const fits = !line.bytes || !line.frames || (line.frames < perLine && line.sent + size <= line.bytes);
-		if (!this.items.length && fits) {
+		if (!this.waiting && fits) {
 			line.sent += size;
 			line.frames++;
 			this.keep(line, [{ peer, type, text, size }]);
 			return [text];
 		}
-		this.items.push({ peer, type, text, size });
-		this.bytes += size;
+		this.add({ peer, type, text, size });
 		if (line.asked) return [];
 		return [this.ask(line)];
+	}
+	private add(item: Waiting) {
+		const queue = this.queues.get(item.peer);
+		if (queue) queue.push(item);
+		else this.queues.set(item.peer, [item]);
+		this.bytes += item.size;
+	}
+	/** The next message of the guest whose turn it is, if it fits; the guest then goes to the end of the line. */
+	private next(room: number): Waiting | undefined {
+		for (const [peer, queue] of this.queues) {
+			const item = queue[0] as Waiting;
+			if (item.size > room) return undefined;
+			queue.shift();
+			this.queues.delete(peer);
+			if (queue.length) this.queues.set(peer, queue);
+			this.bytes -= item.size;
+			return item;
+		}
+		return undefined;
 	}
 	private ask(line: ShortLine) {
 		this.keep(line, []);
@@ -149,8 +174,10 @@ export class Backlog {
 		const lost = this.kept.slice(Math.max(0, got - slept)).flat();
 		this.kept = [];
 		if (got < slept || (line.asked && line.asked <= slept)) return false;
-		this.items.unshift(...lost);
-		this.bytes += lost.reduce((sum, item) => sum + item.size, 0);
+		const later = [...this.queues.values()].flat();
+		this.queues.clear();
+		this.bytes = 0;
+		for (const item of [...lost, ...later]) this.add(item);
 		return true;
 	}
 	/** The next line is here: the messages to begin it with. */
@@ -158,13 +185,13 @@ export class Backlog {
 		this.called = 0;
 		const messages: string[] = [];
 		const room = Math.min(line.bytes ?? largest, largest);
-		while (this.items.length && (!line.bytes || !messages.length)) {
+		while (this.waiting && (!line.bytes || !messages.length)) {
 			const items: Waiting[] = [];
 			let size = 0;
-			while (this.items.length && items.length < 64 && (!size || size + (this.items[0] as Waiting).size <= room)) {
-				const item = this.items.shift() as Waiting;
+			while (items.length < 64) {
+				const item = this.next(size ? room - size : Number.POSITIVE_INFINITY);
+				if (!item) break;
 				size += item.size;
-				this.bytes -= item.size;
 				items.push(item);
 			}
 			line.sent += size;
@@ -172,13 +199,11 @@ export class Backlog {
 			this.keep(line, items);
 			messages.push(`{"v":1,"type":"batch","items":[${items.map((item) => item.text).join(",")}]}`);
 		}
-		if (this.items.length) {
-			messages.push(this.ask(line));
-		}
+		if (this.waiting) messages.push(this.ask(line));
 		return messages;
 	}
 	clear() {
-		this.items = [];
+		this.queues.clear();
 		this.kept = [];
 		this.bytes = 0;
 	}

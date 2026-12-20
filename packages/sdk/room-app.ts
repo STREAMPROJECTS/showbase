@@ -30,6 +30,8 @@ export function parts(body: Record<string, unknown>): Record<string, unknown>[] 
 export class Reports {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private closed = false;
+	/** Rounds this database could not take. */
+	private held: Record<string, unknown>[] = [];
 	constructor(
 		private readonly db: DatabaseSync,
 		private readonly take: (event: Record<string, unknown>) => void,
@@ -39,20 +41,44 @@ export class Reports {
 	add(event: Record<string, unknown>) {
 		this.db.prepare("INSERT OR IGNORE INTO reports(round,json) VALUES(?,?)").run(String(event.round), JSON.stringify(event));
 	}
+	/** For a game that does not write its moves here: a disk that is full now must not end the evening. */
+	offer(event: Record<string, unknown>) {
+		this.held.push(event);
+		this.tell();
+	}
 	tell() {
 		if (this.closed) return;
 		clearTimeout(this.timer);
-		for (const row of this.db.prepare("SELECT round,json FROM reports ORDER BY rowid").all()) {
-			try {
-				this.take(JSON.parse(String(row.json)) as Record<string, unknown>);
-				this.db.prepare("DELETE FROM reports WHERE round=?").run(row.round as string);
-			} catch {
-				this.timer = setTimeout(() => this.tell(), 5000);
-				this.timer.unref();
+		let later = !this.store();
+		try {
+			for (const row of this.db.prepare("SELECT round,json FROM reports ORDER BY rowid").all()) {
+				try {
+					this.take(JSON.parse(String(row.json)) as Record<string, unknown>);
+					this.db.prepare("DELETE FROM reports WHERE round=?").run(row.round as string);
+				} catch {
+					later = true;
+				}
 			}
+		} catch {
+			later = true;
 		}
+		if (!later) return;
+		this.timer = setTimeout(() => this.tell(), 5000);
+		this.timer.unref();
+	}
+	private store() {
+		this.held = this.held.filter((event) => {
+			try {
+				this.add(event);
+				return false;
+			} catch {
+				return true;
+			}
+		});
+		return !this.held.length;
 	}
 	close() {
+		this.store();
 		this.closed = true;
 		clearTimeout(this.timer);
 	}
@@ -64,6 +90,8 @@ export interface Account {
 	name?: string | undefined;
 	avatar?: string | undefined;
 }
+/** A ticket as the site issues it. It refuses a whole list of players for one wrong ticket. */
+const ticketPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /**
  * Whose account sits where. It stays in the game's own database, so a restart of the program neither gives a seat to
  * another account nor takes a result from its player. Tickets and accounts never go into a frame.
@@ -89,7 +117,7 @@ export class Accounts {
 	 */
 	claim(id: string, payload: Record<string, unknown>, shared = false): boolean {
 		const { ticket } = payload;
-		if (typeof ticket !== "string" || !/^[0-9a-f-]{36}$/.test(ticket)) return true;
+		if (typeof ticket !== "string" || !ticketPattern.test(ticket)) return true;
 		const person = typeof payload.person === "string" && /^[0-9a-f]{64}$/.test(payload.person) ? payload.person : undefined;
 		const prior = this.known.get(id);
 		const same = prior && (prior.person && person ? prior.person === person : prior.ticket === ticket);
