@@ -47,6 +47,8 @@ function playwrightPage(page) {
 		click: (what, timeout) => persist(async (left) => (await element(what, left)).click(), timeout),
 		type: async (what, value) => (await element(what)).fill(value),
 		read: (script, arg) => page.evaluate(script, arg),
+		/** A real finger: the browser lets the page sound only after one. */
+		touch: async (what) => (await element(what)).click(),
 		page,
 	};
 }
@@ -162,6 +164,7 @@ async function safari(capabilities) {
 			await (phone ? run(fill, [{ [reference]: id }, value]) : call("POST", `${at}/element/${id}/value`, { text: value }));
 		},
 		read: (script, arg) => run(script, [arg ?? null]),
+		touch: async (what) => void (await call("POST", `${at}/element/${await element(what)}/click`, {})),
 	};
 	const { browserVersion, platformName } = session.capabilities;
 	return {

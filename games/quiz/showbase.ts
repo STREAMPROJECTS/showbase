@@ -10,6 +10,7 @@ import {
 	openSync,
 	readFileSync,
 	readSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -87,6 +88,9 @@ const mediaPattern = /^[0-9a-f]{64}$/;
 const packPattern = /^[0-9a-f]{64}$/;
 /** The engine names pack media by this address (games/sigame/host/Room.cs). */
 const mediaAddress = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/g;
+/** A picture over this size gets a light copy for the players (public/files.ts makes it, on the organizer's screen). */
+const heavyBytes = 200 * 1024;
+const heavyTypes = new Set(["image/png", "image/jpeg", "image/bmp"]);
 const graceMs = 45_000;
 const sharedStorage = new Storage();
 
@@ -119,6 +123,8 @@ interface Member {
 	result?: string | undefined;
 	attempts: number;
 	grants: Set<string>;
+	/** Which copy of a file this person is taking: parts of two different copies would not make a picture. */
+	copies: Map<string, number>;
 	outbox: Message[];
 	leave?: ReturnType<typeof setTimeout> | undefined;
 }
@@ -176,7 +182,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	const storage = options.storage ?? sharedStorage;
 	const peers = new Map<string, Peer>();
 	const members = new Map<string, Member>();
-	const tokens = new Map<string, { expires: number; kind: "pack" | "draft" }>();
+	const tokens = new Map<string, { expires: number; kind: "pack" | "draft" | "light"; picture?: string }>();
 	let busy: string | undefined;
 	let closed = false;
 	let game: Running | undefined;
@@ -208,6 +214,35 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			media: Object.keys(p.media).length,
 			source: p.source?.kind ?? "upload",
 		};
+	}
+
+	// ---- light copies of heavy pictures ----
+	const lightFile = (id: string) => join(mediaDir, `${id}.light`);
+	/** The size of the copy; 0 when there is none, or when a copy would not be lighter. */
+	function lightBytes(id: string) {
+		return statSync(lightFile(id), { throwIfNoEntry: false })?.size ?? 0;
+	}
+	let heavyOf = "";
+	let heavy: string[] = [];
+	function heavyPictures(pack: StoredPack | undefined) {
+		if (heavyOf !== (pack?.id ?? "")) {
+			heavyOf = pack?.id ?? "";
+			heavy = Object.entries(pack?.media ?? {})
+				.filter(([id, m]) => heavyTypes.has(m.mime) && m.bytes > heavyBytes && mediaPattern.test(id) && !existsSync(lightFile(id)))
+				.map(([id]) => id);
+		}
+		return heavy;
+	}
+	function heavyOne(id: unknown) {
+		if (typeof id !== "string" || !heavy.includes(id)) throw new QuizError("BAD_COMMAND");
+		return id;
+	}
+	function keepCopy(id: string, body: Buffer) {
+		if (!heavy.includes(id)) return;
+		const part = join(mediaDir, `.${randomBytes(8).toString("hex")}.part`);
+		writeFileSync(part, body);
+		renameSync(part, lightFile(id));
+		heavy = heavy.filter((one) => one !== id);
 	}
 
 	// ---- the lobby ----
@@ -256,6 +291,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			practice: options.practice ?? 0,
 			packs: library.all().map(summary),
 			busy: busy ?? null,
+			...(peer.local ? { heavy: busy ? [] : heavyPictures(game?.pack ?? pack) } : {}),
 			engine: options.helper === null ? false : !!(options.helper ?? findHelper()),
 			join: join_,
 			showman: showmanName,
@@ -359,6 +395,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				state: "waiting",
 				attempts: 0,
 				grants: new Set(),
+				copies: new Map(),
 				outbox: [],
 			};
 			members.set(key, member);
@@ -592,7 +629,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		const used = new Set<string>();
 		for (const other of library.all()) for (const sha of Object.keys(other.media)) used.add(sha);
 		for (const sha of Object.keys(pack.media))
-			if (!used.has(sha) && mediaPattern.test(sha)) rmSync(join(mediaDir, sha), { force: true });
+			if (!used.has(sha) && mediaPattern.test(sha)) for (const file of [join(mediaDir, sha), lightFile(sha)]) rmSync(file, { force: true });
+		heavyOf = "";
 		rmSync(join(packsDir, id), { recursive: true, force: true });
 	}
 	async function fromStorage(id: string) {
@@ -631,14 +669,17 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		const meta = game?.pack.media[id];
 		const allowed = meta && member && (member.seat === "Showman" || member.grants.has(id));
 		if (!meta || !allowed || at < 0 || at > meta.bytes) return send(peer, { type: "app", media: { id, error: "denied" } });
+		if (at === 0 || !member.copies.has(id)) member.copies.set(id, meta.kind === "image" ? lightBytes(id) : 0);
+		const light = member.copies.get(id) ?? 0;
+		const total = light || meta.bytes;
 		let fd: number | undefined;
 		try {
-			fd = openSync(join(mediaDir, id), "r");
-			const buffer = Buffer.alloc(Math.min(chunkBytes, meta.bytes - at));
+			fd = openSync(light ? lightFile(id) : join(mediaDir, id), "r");
+			const buffer = Buffer.alloc(Math.max(0, Math.min(chunkBytes, total - at)));
 			const read = buffer.length ? readSync(fd, buffer, 0, buffer.length, at) : 0;
 			send(peer, {
 				type: "app",
-				media: { id, offset: at, total: meta.bytes, mime: meta.mime, data: buffer.subarray(0, read).toString("base64") },
+				media: { id, offset: at, total, mime: light ? "image/webp" : meta.mime, data: buffer.subarray(0, read).toString("base64") },
 			});
 		} catch {
 			send(peer, { type: "app", media: { id, error: "missing" } });
@@ -724,6 +765,18 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					const token = randomBytes(32).toString("hex");
 					for (const [key, t] of tokens) if (t.expires < Date.now()) tokens.delete(key);
 					tokens.set(token, { expires: Date.now() + 10 * 60 * 1000, kind: payload.op === "draft-token" ? "draft" : "pack" });
+					return answer(peer, cid, { ok: true, token });
+				}
+				case "light-token":
+				case "light-none": {
+					if (!peer.local) throw new QuizError("FORBIDDEN");
+					const picture = heavyOne(payload.id);
+					if (payload.op === "light-none") {
+						keepCopy(picture, Buffer.alloc(0));
+						return answer(peer, cid, { ok: true });
+					}
+					const token = randomBytes(32).toString("hex");
+					tokens.set(token, { expires: Date.now() + 60 * 1000, kind: "light", picture });
 					return answer(peer, cid, { ok: true, token });
 				}
 				case "draft": {
@@ -860,6 +913,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		uploadAllowed(token) {
 			const t = tokens.get(token);
 			if (!t || t.expires < Date.now() || busy) return undefined;
+			if (t.kind === "light") return 8 * 1024 * 1024;
 			return t.kind === "draft" ? 4 * 1024 * 1024 : packLimits.packBytes;
 		},
 		async upload(token, file, bytes) {
@@ -872,6 +926,13 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				tokens.delete(token);
 				if (statSync(file).size !== bytes)
 					return { status: 400, body: { ok: false, message: "Файл загрузился не целиком. Попробуйте ещё раз." } };
+				if (t.kind === "light") {
+					const copy = readFileSync(file);
+					if (copy.toString("latin1", 0, 4) !== "RIFF" || copy.toString("latin1", 8, 12) !== "WEBP")
+						return { status: 400, body: { ok: false, message: "Это не картинка WebP." } };
+					keepCopy(t.picture ?? "", copy);
+					return { status: 200, body: { ok: true } };
+				}
 				busy = t.kind === "draft" ? "Сохраняем пак…" : "Распаковываем пак…";
 				mine = true;
 				broadcastLobby(true);
@@ -899,13 +960,13 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				return { status: 400, body: { ok: false, message } };
 			} finally {
 				if (mine) busy = undefined;
-				if (!closed) broadcastLobby(true);
+				if (mine && !closed) broadcastLobby(true);
 				await rm(file, { force: true }).catch(() => {});
 			}
 		},
 		media(id) {
-			if (!mediaPattern.test(id) || !game) return undefined;
-			const meta = game.pack.media[id];
+			if (!mediaPattern.test(id)) return undefined;
+			const meta = (game?.pack ?? packOf(lobby.packId))?.media[id];
 			if (!meta) return undefined;
 			return { file: join(mediaDir, id), mime: meta.mime, bytes: meta.bytes };
 		},

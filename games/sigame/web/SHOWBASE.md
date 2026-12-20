@@ -144,6 +144,9 @@ Changed:
 - `src/components/gameTable/ImageContent/ImageContent.tsx`, `VideoContent/VideoContent.tsx`, `AudioContent/AudioContent.tsx`,
   `src/components/game/ValidationArea/PointAnswerHintView.tsx`: take pack files through `packFile.ts`; a video shows the
   picture's spinner until its file is here.
+- `src/components/game/GameMetadataView/GameMetadataView.tsx`: the appeals switch sends the name the engine answers
+  with (`UseAppellations`); under the old name the rule changed and the switch did not move.
+- `src/contexts/AudioContextProvider.tsx`: every touch wakes a silenced page, not only the first one.
 - `webpack.config.js`: `--env showbase=true` build (no Workbox, plain `config.js`, Showbase template,
   deferred scripts in `<head>`, CSS extracted with `experiments.css`, emoji picker loader, stubs);
   `.woff2` fonts as files.

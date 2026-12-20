@@ -3,6 +3,7 @@
 // the room gave this person, the engine messages for them, the files of the pack, and the commands
 // back to the engine on the organizer's computer.
 import type { AppFrame, EngineMessage, LobbyView, PersonInfo, SeatView } from "../model.js";
+import { keepLight } from "./files.js";
 import { openSession, type Status } from "./session.js";
 
 type Listener<T> = (value: T) => void;
@@ -170,6 +171,7 @@ session.onFrame((frame: AppFrame) => {
 	if (frame.lobby) {
 		lobby = frame.lobby;
 		repaint();
+		void keepLight(session, lobby);
 	}
 	// People first: the client asks for the table as soon as it is seated.
 	if (frame.persons) {

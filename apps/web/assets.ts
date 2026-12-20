@@ -107,7 +107,7 @@ export const assets = new Map<string, readonly [string, string]>([
 	quizSource("/quiz/quiz.css", "quiz.css", "text/css"),
 	quizSource("/quiz/table.css", "table.css", "text/css"),
 	quizSource("/quiz/mark.svg", "mark.svg", "image/svg+xml"),
-	...["session", "ui", "host", "rules", "sigame-session"].map(quizScript),
+	...["session", "ui", "files", "host", "rules", "sigame-session"].map(quizScript),
 	["/wheel/", ["games/wheel/public/index.html", "text/html; charset=utf-8"]],
 	wheelSource("host.html", "text/html; charset=utf-8"),
 	wheelSource("overlay.html", "text/html; charset=utf-8"),

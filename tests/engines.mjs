@@ -214,13 +214,30 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 				window.sounds.push(this.buffer?.duration ?? 0);
 				return start.apply(this, args);
 			};
+			// The page wakes its sound at every touch until it runs: that is where the check gets hold of it.
+			const resume = AudioContext.prototype.resume;
+			AudioContext.prototype.resume = function () {
+				window.heard = this;
+				return resume.call(this);
+			};
 			return true;
 		});
+		// The presses of the iPhone stand are made by the page itself, and a browser sounds only after a real finger.
+		const own = { css: "*:not(:has(*))", text: "Игрок" };
+		const sound = () => player.read(() => window.heard?.state ?? "running");
+		await player.click(own);
+		for (let i = 0; i < 6 && (await sound()) !== "running"; i++) {
+			await player.touch(own);
+			await new Promise((done) => setTimeout(done, 1500));
+		}
+		t.diagnostic(`sound: ${await sound()}`);
 		await player.click({ css: "*:not(:has(*))", text: "200" }, 60000);
 		// The button opens when the sound has ended on the pages: a silent one held the table for two minutes.
 		await player.see({ css: "button.can-press" }, 45000);
 		const sounds = await player.read(() => window.sounds);
-		assert.ok(sounds.some((seconds) => Math.abs(seconds - 1.3) < 0.1), `The sound of the pack was not played: ${JSON.stringify(sounds)}`);
+		// A machine without a sound device: the game goes on there too, and there is nothing to hear.
+		if (process.env.SHOWBASE_NO_SOUND) assert.notEqual(await sound(), "running", "This machine does play sounds: take SHOWBASE_NO_SOUND away");
+		else assert.ok(sounds.some((seconds) => Math.abs(seconds - 1.3) < 0.1), `The sound of the pack was not played: ${JSON.stringify(sounds)}`);
 		const over = player.see({ css: "body", part: "Игра окончена" }, 120000);
 		let ended = false;
 		over.finally(() => { ended = true; }).catch(() => {});

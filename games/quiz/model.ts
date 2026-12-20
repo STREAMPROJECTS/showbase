@@ -126,6 +126,8 @@ export interface LobbyView {
 	practice?: number;
 	packs?: (PackSummary & { source: string })[];
 	busy?: string | null;
+	/** Only for the organizer's own computer: pictures of the chosen pack that have no light copy yet. */
+	heavy?: string[];
 	engine?: boolean;
 	join?: { url: string; site: string; code: string };
 	showman?: string;

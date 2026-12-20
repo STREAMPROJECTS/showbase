@@ -3,6 +3,7 @@
 // where the organizer sits as the showman in the original SIGame client.
 import type { AppFrame, LobbyView, PackSummary, StorageView } from "../model.js";
 import type { Draft, DraftQuestion, DraftRound } from "../write.js";
+import { keepLight, post } from "./files.js";
 import { openSession } from "./session.js";
 import { defaultRules, defaultTimes, gameTypes, type RuleItem, type Rules, ruleGroups, timeItems } from "./rules.js";
 import { act, byId, calm, confirmDialog, count, h, present, rebuild, statusBanner, toast } from "./ui.js";
@@ -43,6 +44,7 @@ session.onFrame((frame: AppFrame) => {
 	if (frame.lobby) {
 		lobby = frame.lobby;
 		update();
+		void keepLight(session, lobby);
 	}
 	if (frame.storage) {
 		library = frame.storage;
@@ -439,7 +441,7 @@ async function upload(file: File) {
 	if (!ack.ok || !ack.token) return;
 	uploading = 0;
 	paintPacks();
-	const result = await post(ack.token, file, "application/octet-stream", (share) => {
+	const result = await post(ack.token, file, (share) => {
 		uploading = share;
 		const button = packsBox.querySelector<HTMLButtonElement>(".row-buttons button");
 		if (button) button.textContent = share >= 1 ? "Распаковываем…" : `Загружаем ${Math.round(share * 100)}%`;
@@ -448,27 +450,6 @@ async function upload(file: File) {
 	paintPacks();
 	if (result.ok && result.pack) toast(`Пак «${result.pack.name}» готов: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
 	else toast(result.message ?? "Не удалось загрузить пак.", "error");
-}
-
-function post(token: string, body: Blob, type: string, progress?: (share: number) => void) {
-	return new Promise<{ ok?: boolean; message?: string; pack?: { name: string; questions: number } }>((resolve) => {
-		const xhr = new XMLHttpRequest();
-		xhr.open("POST", "/app/upload");
-		xhr.setRequestHeader("X-Showbase-Upload", token);
-		xhr.setRequestHeader("Content-Type", type);
-		xhr.upload.onprogress = (event) => {
-			if (event.lengthComputable) progress?.(event.loaded / event.total);
-		};
-		xhr.onload = () => {
-			try {
-				resolve(JSON.parse(xhr.responseText));
-			} catch {
-				resolve({ ok: false });
-			}
-		};
-		xhr.onerror = () => resolve({ ok: false, message: "Связь с Showbase прервалась во время загрузки." });
-		xhr.send(body);
-	});
 }
 
 // ---------- the question library (SIStorage) ----------
@@ -862,7 +843,7 @@ function editorPanel(): (Node | null)[] {
 async function saveToLibrary() {
 	const ack = await act(session, "draft-token");
 	if (!ack.ok || !ack.token) return;
-	const result = await post(ack.token, new Blob([JSON.stringify(draft)], { type: "application/json" }), "application/json");
+	const result = await post(ack.token, new Blob([JSON.stringify(draft)]));
 	if (result.ok && result.pack) {
 		toast(`Пак «${result.pack.name}» сохранён и выбран: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
 		tab = "mine";

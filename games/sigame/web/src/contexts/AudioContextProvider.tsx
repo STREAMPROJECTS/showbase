@@ -23,20 +23,19 @@ export const AudioContextProvider: React.FC<{ children: React.ReactNode }> = ({ 
 			}
 		};
 
+		// Kept for the whole evening: a phone call or a locked screen silences the page again,
+		// and only a touch of the person brings the sound back
 		const clickListener = () => {
 			if (context.state !== 'running') {
-				context.resume();
+				context.resume().catch(() => { /* The next touch tries again */ });
 				context.createGain();
 			}
-			window.removeEventListener('click', clickListener);
 		};
 
 		context.addEventListener('statechange', stateChangeListener);
 		context.resume().then(stateChangeListener);
 
-		if (context.state !== 'running') {
-			window.addEventListener('click', clickListener);
-		}
+		window.addEventListener('click', clickListener);
 
 		return () => {
 			context.removeEventListener('statechange', stateChangeListener);

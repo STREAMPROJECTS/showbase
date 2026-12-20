@@ -32,12 +32,14 @@ jobs:
       - name: Rooms between home, mobile and closed networks
         run: sudo env "PATH=$PATH" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" node --test tests/field-net.mjs
   browsers:
-    name: ${{ matrix.engine }}
+    name: ${{ matrix.name || matrix.engine }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { engine: firefox, os: windows-latest, rid: win-x64, install: 'firefox' }
+          # GitHub's Windows has no sound device, and Firefox plays nothing without one: the sound is heard on the next line.
+          - { engine: firefox, os: windows-latest, rid: win-x64, install: 'firefox', silent: '1' }
+          - { name: firefox with sound, engine: firefox, os: ubuntu-24.04, rid: linux-x64, install: 'firefox' }
           - { engine: msedge, os: windows-latest, rid: win-x64 }
           # Intel Macs: GitHub drops a job that found no free ARM Mac in fifteen minutes, and on 18 December none did.
           - { engine: webkit, os: macos-15-intel, rid: osx-x64, install: 'webkit' }
@@ -46,7 +48,7 @@ jobs:
           - { engine: android, os: ubuntu-latest, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     concurrency:
-      group: field-${{ matrix.engine }}-${{ startsWith(matrix.os, 'macos') && github.sha || github.ref }}
+      group: field-${{ matrix.name || matrix.engine }}-${{ startsWith(matrix.os, 'macos') && github.sha || github.ref }}
       cancel-in-progress: true
     timeout-minutes: 40
     defaults:
@@ -54,6 +56,7 @@ jobs:
         shell: bash
     env:
       SHOWBASE_ENGINE: ${{ matrix.engine }}
+      SHOWBASE_NO_SOUND: ${{ matrix.silent }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -74,6 +77,12 @@ jobs:
       - name: Browser engine
         if: matrix.install
         run: pnpm exec playwright-core install --with-deps ${{ matrix.install }}
+      - name: A sound device
+        if: matrix.name == 'firefox with sound'
+        run: |
+          sudo apt-get install -y pulseaudio > /dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=quiet
       - name: Safari driver
         if: matrix.engine == 'safari' || matrix.engine == 'ios'
         run: sudo safaridriver --enable

@@ -119,7 +119,7 @@ async function savePack(app: QuizApp, host: ReturnType<typeof screen>, dir: stri
 const player = (id: string, name = id): QuizActor => ({ id, role: "player", name });
 
 /** A pack with one image question: one picture is the question, another the answer. */
-function imagePack() {
+function imagePack(picture = png) {
 	const answer = Buffer.concat([png, Buffer.from([7])]);
 	const xml = `<?xml version="1.0" encoding="utf-8"?>
 <package name="Картинки" version="5" date="2026-12-10" xmlns="https://github.com/VladimirKhil/SI/blob/master/assets/siq_5.xsd">
@@ -130,7 +130,7 @@ function imagePack() {
 </questions></theme></themes></round></rounds></package>`;
 	return zip([
 		{ name: "content.xml", data: xml },
-		{ name: `Images/${encodeURIComponent("кот.png")}`, data: png },
+		{ name: `Images/${encodeURIComponent("кот.png")}`, data: picture },
 		{ name: "Images/ответ.png", data: answer },
 	]);
 }
@@ -234,6 +234,75 @@ test("a game in the original engine: seats, the table, media only once shown, ch
 	expect([...anya.frames].reverse().find((f) => f.closed)?.closed).toBe("Ведущий закончил игру.");
 	await until("lobby", () => host.lobby()?.running === false);
 	expect(anya.media(question)).toMatchObject({ error: "denied" });
+}, 120_000);
+
+test("a heavy picture reaches the players as a light copy made on the organizer's own screen", async () => {
+	const dir = await temp();
+	const { app } = lobby(dir);
+	const host = screen(app, "local/owner", owner);
+	const admin = screen(app, "r1", { id: "admin", role: "admin", name: "Помощник" });
+	const anya = screen(app, "a1", player("a", "Аня"));
+	const heavy = Buffer.concat([png, Buffer.alloc(300_000, 5)]);
+	const file = join(dir, "heavy.siq");
+	await writeFile(file, imagePack(heavy));
+	const packed = statSync(file).size;
+	const uploaded = await app.upload((await host.send("upload-token")).token as string, file, packed);
+	const packId = (uploaded.body.pack as { id: string }).id;
+	await until("the chosen pack", () => host.lobby()?.packId === packId);
+	// Only the screen on this computer hears which pictures are heavy; it reads them before the game.
+	const [id = ""] = host.lobby()?.heavy ?? [];
+	expect(host.lobby()?.heavy).toEqual([id]);
+	expect(admin.lobby()).toMatchObject({ packId });
+	expect(admin.lobby()?.heavy).toBeUndefined();
+	expect(anya.lobby()?.heavy).toBeUndefined();
+	expect(app.media(id)).toMatchObject({ bytes: heavy.length });
+	expect(await admin.send("light-token", { id })).toMatchObject({ ok: false, code: "FORBIDDEN" });
+	expect(await anya.send("light-token", { id })).toMatchObject({ ok: false, code: "FORBIDDEN" });
+	expect(await host.send("light-token", { id: "a".repeat(64) })).toMatchObject({ ok: false, code: "BAD_COMMAND" });
+
+	expect(await host.send("settings", { players: 1 })).toMatchObject({ ok: true });
+	expect(await host.send("start")).toMatchObject({ ok: true });
+	await until("seats", () => [host, anya].every((s) => s.seat()?.result === "Success"));
+	expect(await host.send("si", { text: "START" })).toMatchObject({ ok: true });
+	await until(
+		"the question",
+		() => {
+			app.receive("local/owner", { op: "si", cid: `m${++counter}`, text: "MOVE\n1" });
+			return anya.texts().some((t) => t.includes(`https://sbm.invalid/${id}`));
+		},
+		60_000,
+	);
+	expect(anya.media(id)).toMatchObject({ total: heavy.length, mime: "image/png" });
+
+	const copy = join(dir, "copy.webp");
+	const put = async (body: Buffer) => {
+		await writeFile(copy, body);
+		return app.upload((await host.send("light-token", { id })).token as string, copy, body.length);
+	};
+	expect(await put(Buffer.from("<svg onload=…>"))).toMatchObject({ status: 400 });
+	const webp = Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBPVP8 ", "latin1"), Buffer.alloc(70_000, 9)]);
+	expect(await put(webp)).toMatchObject({ status: 200 });
+	// A download that has begun goes on with the same file; the next one takes the copy.
+	expect(anya.media(id, 65536)).toMatchObject({ offset: 65536, total: heavy.length, mime: "image/png" });
+	const first = anya.media(id), second = anya.media(id, 65536);
+	expect(first).toMatchObject({ total: webp.length, mime: "image/webp" });
+	expect(Buffer.concat([first, second].map((m) => Buffer.from(m?.data ?? "", "base64")))).toEqual(webp);
+	// The organizer's own table keeps the picture of the pack.
+	expect(app.media(id)).toMatchObject({ bytes: heavy.length, mime: "image/png" });
+	expect(await host.send("stop")).toMatchObject({ ok: true });
+	await until("no heavy pictures left", () => host.lobby()?.running === false && host.lobby()?.heavy?.length === 0);
+
+	// The copies leave the disk with the pack. A picture that a copy would not make lighter is not offered again.
+	const stored = () => readdirSync(join(dir, "library", "media"));
+	expect(stored()).toContain(`${id}.light`);
+	expect(await host.send("delete-pack", { pack: packId })).toMatchObject({ ok: true });
+	expect(stored()).toEqual([]);
+	await writeFile(file, imagePack(heavy));
+	await app.upload((await host.send("upload-token")).token as string, file, packed);
+	await until("the heavy picture again", () => host.lobby()?.heavy?.length === 1);
+	expect(await host.send("light-none", { id })).toMatchObject({ ok: true });
+	expect(await host.send("pack", { pack: packId })).toMatchObject({ ok: true });
+	expect(host.lobby()?.heavy).toEqual([]);
 }, 120_000);
 
 test("a person who drops out keeps the seat for a moment, then the seat is free", async () => {

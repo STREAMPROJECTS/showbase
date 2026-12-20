@@ -65,6 +65,7 @@ export const quizFiles: readonly (readonly [
 	["/quiz/mark.svg", "games/quiz/public/mark.svg", "image/svg+xml"],
 	script("session"),
 	script("ui"),
+	script("files"),
 	script("host"),
 	script("rules"),
 	script("sigame-session"),

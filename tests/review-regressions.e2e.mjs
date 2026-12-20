@@ -184,8 +184,10 @@ const smallPack = readFileSync("scripts/quiz-installed.mjs", "utf8").match(/<\?x
 async function choosePack(
 	owner,
 	picture = PNG.sync.write({ width: 2, height: 2, data: Buffer.alloc(16, 255) }),
-	{ content = smallPack, files = [{ name: "Images/флаг.png", data: picture }] } = {},
+	{ content = smallPack, files = [{ name: "Images/флаг.png", data: picture }], whole = false } = {},
 ) {
+	// `whole`: no light copy of the picture, as when it would not be lighter; the players take the one of the pack.
+	if (whole) await owner.evaluate(() => { HTMLCanvasElement.prototype.toBlob = (done) => done(null); });
 	await owner.locator('input[type=file][accept=".siq"]').setInputFiles({
 		name: "qa.siq",
 		mimeType: "application/octet-stream",
@@ -279,7 +281,7 @@ for (const [width, height] of [
 		const { links, open, owner, start } = await room(t, "quiz-board");
 		const player = await open(links.player, "PlayerQA", mediaMetrics);
 		await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
-		await choosePack(owner, img);
+		await choosePack(owner, img, { whole: true });
 		await start.click();
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 		await toTheBoard(player, owner);
@@ -317,12 +319,57 @@ function farAway() {
 	};
 }
 
+test("The organizer's screen saves a pack from the editor and makes a light copy of a heavy picture", async (t) => {
+	const { links, open, owner, start } = await room(t, "quiz-board");
+	await owner.getByRole("tab", { name: "Создать пак" }).click();
+	await owner.getByRole("textbox", { name: "Название пака" }).fill("Пак из редактора");
+	for (const field of await owner.locator("#packs input:visible, #packs textarea:visible").all())
+		if (!(await field.inputValue())) await field.fill("Столица", { timeout: 2000 });
+	await owner.getByRole("button", { name: "Сохранить пак" }).click();
+	await owner.getByText("Пак «Пак из редактора» сохранён и выбран").waitFor();
+	await owner.locator(".storage-card", { hasText: "Пак из редактора" }).getByText("Выбран").waitFor();
+
+	const player = await open(links.player, "PlayerQA", mediaMetrics);
+	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
+	const sent = () => owner.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith("/app/upload") && e.responseEnd).length);
+	const before = await sent();
+	const img = PNG.sync.write({ width: 1024, height: 720, data: randomFillSync(Buffer.alloc(4 * 1024 * 720)) });
+	await choosePack(owner, img);
+	// One for the pack, one for the copy.
+	for (let i = 0; i < 100 && (await sent()) < before + 2; i++) await sleep(200);
+	assert.equal(await sent(), before + 2);
+	await start.click();
+	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
+	await toTheBoard(player, owner);
+	await player.getByText("100", { exact: true }).first().click({ timeout: 60000 });
+	const picture = player.locator("img[src^='blob:']").first();
+	await picture.waitFor({ timeout: 30000 });
+	const { requests } = await player.evaluate(() => window.testInfo);
+	const size = await picture.evaluate(async (e) => {
+		await e.decode();
+		return { width: e.naturalWidth, height: e.naturalHeight };
+	});
+	t.diagnostic(`${img.length} bytes of the pack went to the player in ${requests} parts`);
+	assert.deepEqual(size, { width: 1024, height: 720 });
+	assert.ok(requests < 25, `The player took the picture in ${requests} parts`);
+	assert.equal(await owner.locator("img[src^='/app/media/']").count(), 1, "The organizer's own table shows the picture of the pack");
+	// A rule changed at the table is seen there at once.
+	await owner.getByRole("button", { name: "ℹ" }).click();
+	for (const rule of ["useApellations", "displayLabels", "validateEqualAnswersSeparately"]) {
+		const box = owner.locator(`#${rule}-input`);
+		const was = await box.isChecked();
+		await box.click();
+		for (let i = 0; i < 50 && (await box.isChecked()) === was; i++) await sleep(100);
+		assert.equal(await box.isChecked(), !was, `${rule} does not switch`);
+	}
+});
+
 test("A player far from the organizer reads the question at once and sees a 3 MB picture before the question is over", async (t) => {
 	const img = PNG.sync.write({ width: 1024, height: 720, data: randomFillSync(Buffer.alloc(4 * 1024 * 720)) });
 	const { links, open, owner, start } = await room(t, "quiz-board");
 	const player = await open(links.player, "PlayerQA", farAway);
 	await player.getByText("Ведущий ещё выбирает пак. Игра начнётся здесь сама.").waitFor();
-	await choosePack(owner, img);
+	await choosePack(owner, img, { whole: true });
 	await start.click();
 	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 	await toTheBoard(player, owner);
@@ -481,6 +528,8 @@ test("The friends panel keeps a friend code being typed", async (t) => {
 	browser = await chromium.launch({ headless: true, channel: "chrome" });
 	const page = await browser.newPage({ viewport: { width: 1440, height: 820 } });
 	await page.route("**/*", (r) => (new URL(r.request().url()).hostname === "127.0.0.1" ? r.continue() : r.abort()));
+	// On a busy machine the browser may start before the preview server does.
+	for (let i = 0; i < 150 && !(await fetch(`http://127.0.0.1:${port}/`).catch(() => undefined)); i++) await sleep(200);
 	await page.goto(`http://127.0.0.1:${port}/?scene=idle`);
 	await sleep(1250);
 	const input = page.locator("#social .add-friend input").first();
