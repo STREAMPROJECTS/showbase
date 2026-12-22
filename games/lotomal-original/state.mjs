@@ -32,7 +32,7 @@ const reads = new Set([
 	"subscribe_admin",
 	"subscribe_overlay",
 ]);
-const fail = (message) => ({ type: "error", code: "forbidden", message });
+const fail = (message, code = "forbidden") => ({ type: "error", code, message });
 
 class CommittedHub extends network.Hub {
 	sendRaw(session, data, bytes) {
@@ -104,9 +104,39 @@ export function originalState(file) {
 			}),
 		);
 	}
+	/** Takes a refused change back. SQLite may have done it already, e.g. on a full disk: a second ROLLBACK is an error of its own. */
+	function undo() {
+		if (db.isTransaction) db.exec("ROLLBACK");
+	}
+	/** One change of the game: on the disk first, then on the screens. */
+	function durable(change) {
+		db.exec("BEGIN IMMEDIATE");
+		let result;
+		try {
+			hub.pending = [];
+			result = change();
+			store.checkpoint();
+			persist();
+			db.exec("COMMIT");
+		} catch (error) {
+			hub.pending = null;
+			undo();
+			store.progressPending.clear();
+			store.dirtyUsers.clear();
+			store.dirtyLobbies.clear();
+			store.dirtyPlayers.clear();
+			restore(get.get());
+			throw error;
+		}
+		hub.publish();
+		return result;
+	}
 	const row = get.get();
-	if (row) restore(row);
-	else {
+	if (row) {
+		restore(row);
+		// While the program was closed nobody could be here: their absence is counted from now on.
+		for (const { players } of store.lobbies.values()) for (const p of players.values()) p.last_seen = Date.now();
+	} else {
 		store.claimUser(ids.owner, "Ведущий");
 		persist();
 	}
@@ -128,7 +158,7 @@ export function originalState(file) {
 			persist();
 			db.exec("COMMIT");
 		} catch (error) {
-			db.exec("ROLLBACK");
+			undo();
 			db.close();
 			lease.close();
 			throw error;
@@ -144,7 +174,7 @@ export function originalState(file) {
 		const actor = role === "operator" ? ids.owner : ids[role];
 		const current = lobby();
 		if (payload.userId && payload.userId !== actor)
-			return fail("Неверный участник");
+			return fail("Неверный участник", "wrong_player");
 		if (role === "overlay" || role === "operator") {
 			const subscribe =
 				role === "overlay" ? "subscribe_overlay" : "subscribe_admin";
@@ -176,9 +206,9 @@ export function originalState(file) {
 			["get_state", "resync", "chat_message"].includes(name) &&
 			(!current || !current.players.has(actor))
 		)
-			return fail("Сначала войдите в лобби");
+			return fail("Сначала войдите в лобби", current ? "not_in_lobby" : "lobby_not_found");
 		if (payload.lobbyId && current?.id !== payload.lobbyId)
-			return fail("Другая комната");
+			return fail("Другая комната", "lobby_not_found");
 		const command = { ...payload };
 		if (command.password)
 			command.password = createHmac("sha256", salt)
@@ -192,14 +222,9 @@ export function originalState(file) {
 		if (reads.has(name)) return run();
 		if (!/^[a-f0-9-]{36}$/.test(command.commandId ?? ""))
 			return fail("Нужен идентификатор команды");
-		db.exec("BEGIN IMMEDIATE");
-		try {
-			const previous = receipt.get(role, command.commandId);
-			if (previous) {
-				db.exec("COMMIT");
-				return deserialize(previous.result);
-			}
-			hub.pending = [];
+		const previous = receipt.get(role, command.commandId);
+		if (previous) return deserialize(previous.result);
+		return durable(() => {
 			let result =
 				name === "create_lobby" && current
 					? fail("Сначала закройте текущее лобби")
@@ -210,28 +235,53 @@ export function originalState(file) {
 			}
 			if (current && !lobby())
 				for (const role of Object.keys(ids)) retirePlayer(role);
-			store.checkpoint();
-			persist();
 			remember.run(role, command.commandId, serialize(result));
-			db.exec("COMMIT");
-			hub.publish();
 			return result;
-		} catch (error) {
-			db.exec("ROLLBACK");
-			hub.pending = null;
-			store.progressPending.clear();
-			store.dirtyUsers.clear();
-			store.dirtyLobbies.clear();
-			store.dirtyPlayers.clear();
-			restore(get.get());
-			throw error;
+		});
+	}
+	const accounts = new Map(db.prepare("SELECT role,ticket,person FROM accounts").all().map((row) => [row.role, { ticket: row.ticket, person: row.person ?? undefined }]));
+	/**
+	 * One account, one card: a tab that was closed and a link opened again, or a phone next to a computer, are the same
+	 * player. Returns the roles whose player has changed.
+	 */
+	function unite() {
+		const current = lobby();
+		const people = new Map();
+		for (const [role, { person, ticket }] of accounts) {
+			if (!role.startsWith("player") || !ids[role]) continue;
+			const known = people.get(person ?? ticket);
+			if (known) known.push(role);
+			else people.set(person ?? ticket, [role]);
 		}
+		const merges = [];
+		for (const roles of people.values()) {
+			const seats = [...new Set(roles.map((role) => ids[role]))];
+			if (seats.length < 2) continue;
+			const here = seats.map((id) => current?.players.get(id)).filter(Boolean);
+			// Both have a card of the running round: they are played to the end, the result counts once.
+			if (current?.status === "playing" && here.filter((p) => p.card).length > 1) continue;
+			here.sort((a, b) => Number(Boolean(b.card)) - Number(Boolean(a.card)) || a.joined_at - b.joined_at);
+			const keep = here[0]?.id ?? seats[0];
+			merges.push({ keep, extra: seats.filter((id) => id !== keep), roles: roles.filter((role) => ids[role] !== keep) });
+		}
+		if (!merges.length) return [];
+		return durable(() => {
+			for (const { keep, extra, roles } of merges) {
+				for (const id of extra) {
+					if (current?.players.has(id)) store.removePlayer(current, id, "same_player");
+					if (!store.getUser(id)?.games_played) store.users.delete(id);
+				}
+				for (const role of roles) ids[role] = keep;
+			}
+			return merges.flatMap((m) => m.roles);
+		});
 	}
 	return {
 		hub,
 		store,
 		/** Whose account sits where. It outlives a crash of the program like the cards do, and never leaves this file. */
-		accounts: new Map(db.prepare("SELECT role,ticket,person FROM accounts").all().map((row) => [row.role, { ticket: row.ticket, person: row.person ?? undefined }])),
+		accounts,
+		unite,
 		account(role, { ticket, person }) {
 			db.prepare("INSERT OR REPLACE INTO accounts VALUES(?,?,?)").run(role, ticket, person ?? null);
 			this.accounts.set(role, { ticket, person });
@@ -241,10 +291,25 @@ export function originalState(file) {
 		},
 		lobby,
 		action,
+		/** The organizer took this person out: the card and the place go too. */
+		removePlayer(role) {
+			const id = ids[role];
+			const current = lobby();
+			if (!role.startsWith("player") || !id) return;
+			durable(() => {
+				if (current?.players.has(id)) store.removePlayer(current, id, "Ведущий убрал вас из игры", true);
+				for (const other of Object.keys(ids)) if (ids[other] === id) retirePlayer(other);
+			});
+		},
+		releasePlayer(role) {
+			if (ids[role] && role.startsWith("player") && !lobby()?.players.has(ids[role])) durable(() => retirePlayer(role));
+		},
 		admitPlayer(role, nickname = "Игрок " + role.slice(6)) {
 			if (!ids[role]) {
-				ids[role] = randomUUID();
-				store.claimUser(ids[role], nickname);
+				const mine = accounts.get(role);
+				const twin = mine && [...accounts].find(([other, a]) => other !== role && ids[other] && (a.person ?? a.ticket) === (mine.person ?? mine.ticket));
+				ids[role] = twin ? ids[twin[0]] : randomUUID();
+				if (!twin) store.claimUser(ids[role], nickname);
 				try {
 					persist();
 				} catch (error) {
@@ -254,24 +319,7 @@ export function originalState(file) {
 			}
 			return ids[role];
 		},
-		releasePlayer(role) {
-			if (
-				ids[role] &&
-				role.startsWith("player") &&
-				!lobby()?.players.has(ids[role])
-			) {
-				db.exec("BEGIN IMMEDIATE");
-				try {
-					retirePlayer(role);
-					persist();
-					db.exec("COMMIT");
-				} catch (error) {
-					db.exec("ROLLBACK");
-					restore(get.get());
-					throw error;
-				}
-			}
-		},
+
 		// A platform account names its own seat; the change is saved before the reply.
 		profile(id, nickname, avatar) {
 			const user = store.getUser(id);

@@ -1,6 +1,6 @@
 {
   "host.mjs": "680c7dbfc2793e2780fde300cb510a6130bec948d8b8a65834186f818e226746",
-  "public/admin.html": "7d3374a68a1628af484cd297e38c6bdcbbb4d250af423716123ab47349dd042f",
+  "public/admin.html": "3d355e5587da072f610d2afb15d4154252c4937ff753876434ca01b0200b73ce",
   "public/appearance.html": "7e34ba349cb9fadbce60b4aa871d81edccce0f4978cc73132f8a31447981d4ea",
   "public/appearance.js": "9ff2caea81fc5c4867162bb302679e4a840a32b4cadfd70cd454767b69d061c9",
   "public/broadcast.webp": "65d80c69034b83ff79fc75d3808fde3beac0666d30eb73e7e27d1c7f0b4d42ea",
@@ -8,7 +8,7 @@
   "public/entry-felt.webp": "b5008d96379eae6e8aa03a82e2de4206608c05176101fe1dae2a12075b91def1",
   "public/entry-sticker.webp": "63b65a4c708f5c3bf43543c15d49c6c3f8bcf8dde9b0f31d87a64878a3197a4e",
   "public/icons.svg": "064f8231cf8ecd93cf244794203dd179142555567b7dcc9a0e614dd00e2a1758",
-  "public/index.html": "2c979f28ba2be3f63e16758fb5ef435e634cc6d50c1288e94ac6201444bd79aa",
+  "public/index.html": "6b672d55a49314d77cebdd37a75411652b3f6c5256f91997e111f03a91251311",
   "public/inter-cyr.woff2": "71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075",
   "public/inter-lat.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
   "public/Inter-OFL.txt": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
@@ -31,12 +31,12 @@
   "public/sticker-spruce.webp": "302f3a345064df27ddb8cc01a633babcb27961e6df317d42a0781557c1302ae9",
   "public/sticker-tickets.webp": "d6d372f90d1a85ee9aa3b19b1a1935c1756fa2b8ad5956de96805887566af555",
   "public/themes.css": "fa8ba7707a051205c32903ffe97707f2171b10020ecd711ae1e03d14f249ee76",
-  "rules/game.js": "d69816502f05cd7ec14251b4eed213d82d695fa247463e850421fd5943e3bc5b",
+  "rules/game.js": "fddc3e09dccd2d24dff3c7b74b2035d67ae3776eee17d388586bea29d29fe4f0",
   "rules/hub.js": "720690b28d695f6a900d70b7beca82ee094f6154422a0c75240339c0a3d782fb",
   "rules/package.json": "a7f9006b16f687ab9804b8e6d3299626ee5f8709ce5456c3f3f6b6839871464c",
   "rules/rows.js": "957a300cfac8d9336aea3fe8229e52c4d5ebd57d83fdf1e5fb8e94dc21a59645",
   "rules/util.js": "cf6a900108a0e1d6faba10ff374767338a6276117ff91c466ad2fbbc5b1225e4",
-  "showbase-session.js": "951ac2169882f8ae93a8bd2d23e7607e181d8a40043ac7cc891f3dfb2b56dc2a",
-  "showbase.mjs": "dd6417bc08b435868e09b0359cd2ae8dea6b7ee3041a826f4e7f4479e9764d1e",
-  "state.mjs": "ad99288cb3330c20e80f7b1c284a4b0c1bf9c06d2093599c22c9fc4337548e09"
+  "showbase-session.js": "f88d09f8095231b2f71e35e710eb62362e48ebf6c710fd0aacd6f4ee72653191",
+  "showbase.mjs": "c5ea62b73887c30397f48d7f51233f2ae1b2e4539755ddf2a3389425f361b293",
+  "state.mjs": "f96c713da82f6440a2822a15a6336fa2bc0aa56da2e904384abdd270beedaacb"
 }

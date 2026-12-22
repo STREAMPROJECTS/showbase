@@ -466,9 +466,10 @@
             const num = input.valueAsNumber;
             if (!Number.isInteger(num) || num < 1 || num > 90) { alert('Введите число от 1 до 90'); return; }
             if (drawnNumbers.has(num)) { alert('Это число уже выпало!'); return; }
-            await addNumberToDrawn(num);
+            // The field is free at once: the next barrel is often called before the Host has answered.
             input.value = '';
             input.focus();
+            await addNumberToDrawn(num);
         }
 
         function normalizeId(value) {
@@ -490,7 +491,8 @@
         const query = new URLSearchParams(window.location.search);
         let lobbyId = normalizeId(query.get('lobbyId')) || normalizeId(sessionStorage.getItem('currentLobbyId'));
         let userId = normalizeId(query.get('userId')) || normalizeId(sessionStorage.getItem('browserUserId')) || getBrowserUserId();
-        let adminMutating = false;
+        let actions = Promise.resolve(); // actions reach the Host one after another, in the order they were pressed
+        const onWay = [];                // numbers shown here that the Host has not confirmed yet
         let adminRevision = -1;          // integer revision of the admin view (progress included)
         let pollTimer = null;
         let pollPending = false;
@@ -559,7 +561,7 @@
                 case 'numbers_updated': setDrawn(msg.all || msg.drawnNumbers); break;
                 case 'player_progress': (msg.updates || []).forEach(updatePlayer); break;
                 case 'player_joined':
-                    if (msg.player) upsertPlayer({ id: msg.player.id, name: msg.player.nickname, progress: msg.player.progress || 0, online: true, isAdmin: !!msg.player.isAdmin });
+                    if (msg.player) upsertPlayer({ id: msg.player.id, name: msg.player.nickname, progress: msg.player.progress || 0, online: true, isAdmin: !!msg.player.isAdmin, next: lobbyStatus !== 'waiting' });
                     break;
                 case 'player_updated':
                     if (msg.player) upsertPlayer({ id: msg.player.id, name: msg.player.nickname, progress: msg.player.progress || 0, isAdmin: !!msg.player.isAdmin });
@@ -593,6 +595,8 @@
         }
         function applyAdminState(state) {
             setStatus(state.lobby?.status);
+            // The winner of the previous round leaves the heading with the start of the next one.
+            if (lobbyStatus === 'playing') document.getElementById('playersPanelTitle').textContent = '';
             if (state.revision !== undefined) adminRevision = state.revision;
             setDrawn(state.drawn || state.drawnNumbers || []);
             playersState.clear();
@@ -602,6 +606,7 @@
 
         function setDrawn(arr) {
             drawnOrder = (arr || []).map(Number);
+            for (const num of onWay) if (!drawnOrder.includes(num)) drawnOrder.push(num);
             drawnNumbers = new Set(drawnOrder);
             updateDisplay();
         }
@@ -654,65 +659,64 @@
                 alert('Ошибка: Отсутствует ID лобби или пользователя в URL. Перезайдите в админку из игры.');
                 return;
             }
-            if (adminMutating) return;
-            adminMutating = true;
+            if (drawnNumbers.has(num)) return;
             // OPTIMISTIC UPDATE — рисуем сразу
-            drawnOrder = [...drawnOrder, num];
-            drawnNumbers = new Set(drawnOrder);
-            updateDisplay();
+            onWay.push(num);
+            setDrawn(drawnOrder);
             showLastNumber(num);
-            try {
-                const data = await api({ action: 'draw_number', lobbyId, userId, number: num });
-                if (!data || data.type === 'error' || data.error) {
-                    drawnOrder = drawnOrder.filter(n => n !== num);
-                    drawnNumbers = new Set(drawnOrder);
-                    updateDisplay();
-                    alert('Ошибка: ' + ((data && (data.message || data.error)) || 'нет связи'));
-                } else {
-                    setDrawn(data.all || data.drawn || drawnOrder);
-                    if (data.type === 'number_drawn') drawAudio.play(lobbyId, num, data.revision);
+            await inOrder(async () => {
+                const settled = () => onWay.splice(onWay.indexOf(num), 1);
+                try {
+                    const data = await api({ action: 'draw_number', lobbyId, userId, number: num });
+                    settled();
+                    if (!data || data.type === 'error' || data.error) {
+                        setDrawn(drawnOrder.filter(n => n !== num));
+                        alert('Ошибка: ' + ((data && (data.message || data.error)) || 'нет связи'));
+                    } else {
+                        setDrawn(data.all || data.drawn || drawnOrder);
+                        if (data.type === 'number_drawn') drawAudio.play(lobbyId, num, data.revision);
+                    }
+                } catch (e) {
+                    settled();
+                    setDrawn(drawnOrder.filter(n => n !== num));
+                    await pollOnce();
+                    if (!drawnNumbers.has(num)) alert('Ошибка: нет связи с ведущим. Нажмите ещё раз.');
                 }
-            } catch (e) {
-                drawnOrder = drawnOrder.filter(n => n !== num);
-                drawnNumbers = new Set(drawnOrder);
-                updateDisplay();
-                await pollOnce();
-                if (!drawnNumbers.has(num)) alert('Ошибка: нет связи с ведущим. Нажмите ещё раз.');
-            } finally {
-                adminMutating = false;
-            }
+            });
+        }
+
+        function inOrder(action) {
+            const done = actions.then(action);
+            actions = done.catch(() => {});
+            return done;
         }
 
         async function removeNumber(num) {
             if (!lobbyId || !userId) return;
             if (!(await window.sbConfirm(`Убрать бочонок ${num}? Отметки игроков на нём тоже снимутся.`, 'Убрать'))) return;
-            if (adminMutating) return;
-            adminMutating = true;
-            try {
-                const data = await api({ action: 'undo_number', lobbyId, userId, number: num });
-                if (!data || data.type === 'error') alert(data?.message || 'Нет связи с сервером');
-                else setDrawn(data.all || data.drawn || []);
-            } catch (e) {
-                await pollOnce();
-            } finally {
-                adminMutating = false;
-            }
+            await inOrder(async () => {
+                try {
+                    const data = await api({ action: 'undo_number', lobbyId, userId, number: num });
+                    if (!data || data.type === 'error') alert(data?.message || 'Нет связи с сервером');
+                    else setDrawn(data.all || data.drawn || []);
+                } catch (e) {
+                    await pollOnce();
+                }
+            });
         }
 
         window.clearAll = async () => {
             if (!lobbyId || !userId) return;
             if (!(await window.sbConfirm('Убрать все выпавшие бочонки? Отметки игроков снимутся, раунд продолжится с чистого листа.', 'Убрать все'))) return;
-            if (adminMutating) return;
-            adminMutating = true;
-            try {
-                const data = await api({ action: 'reset_numbers', lobbyId, userId });
-                if (!data || data.type === 'error') alert(data?.message || 'Нет связи с сервером');
-                else setDrawn([]);
-            } catch (e) {
-                await pollOnce();
-            } finally {
-                adminMutating = false;
-            }
+            await inOrder(async () => {
+                try {
+                    const data = await api({ action: 'reset_numbers', lobbyId, userId });
+                    if (!data || data.type === 'error') alert(data?.message || 'Нет связи с сервером');
+                    else setDrawn([]);
+                } catch (e) {
+                    await pollOnce();
+                }
+            });
         }
 
         function showLastNumber(num) {
@@ -776,7 +780,7 @@
             const marked = parseInt(p.progress || 0);
             const pct = Math.round(marked / 15 * 100);
             row.querySelector('.pp-name').textContent = p.name || p.nickname || 'Игрок';
-            row.querySelector('.pp-count').textContent = marked + '/15';
+            row.querySelector('.pp-count').textContent = p.next ? 'со следующего раунда' : marked + '/15';
             row.querySelector('.pp-bar').style.width = pct + '%';
             row.style.opacity = p.online === false ? '0.55' : '1';
             row.title = p.online === false ? 'не в сети' : 'в сети';

@@ -298,3 +298,197 @@ test("a real lobby has no test players", async () => {
 		app.close();
 	}
 });
+
+const personOf = (letter: string) => letter.repeat(64);
+type Lab = Awaited<ReturnType<typeof lab>>;
+type Peer = ReturnType<Lab["peer"]>;
+const numbersOf = (card: unknown) => (card as (number | null)[][]).flat().filter((n): n is number => typeof n === "number");
+function opened(room: Lab) {
+	const owner = room.peer("owner", 1, "Ведущий");
+	const lobby = (owner.take((m) => "hello" in m).hello as { lobby: { id: string; code: string } }).lobby;
+	return { owner, lobby, api: owner.channel("o") };
+}
+function sit(p: Peer, code: string, ch = "c") {
+	const userId = p.http("GET", "/api/session").body.userId as string;
+	const api = p.channel(ch);
+	expect(api({ action: "join_lobby", userId, code }).type).toBe("lobby_joined");
+	return { userId, api };
+}
+/** The round goes on until this player has covered the whole card. */
+function win(owner: (payload: Body) => Body, p: Peer, seat: ReturnType<typeof sit>, lobbyId: string, ch = "c") {
+	for (const number of numbersOf(p.pushes(ch, "game_started").at(-1)?.card)) {
+		owner({ action: "draw_number", lobbyId, number });
+		expect(seat.api({ action: "mark_cell", userId: seat.userId, lobbyId, number }).type).toBe("mark_ack");
+	}
+}
+
+test("somebody who comes later waits in the lobby and plays from the next round", async () => {
+	const room = await lab();
+	try {
+		const { lobby, api } = opened(room);
+		const anna = room.peer("player", 2, "Анна");
+		const seat = sit(anna, lobby.code);
+		api({ action: "start_game", lobbyId: lobby.id });
+
+		const boris = room.peer("player", 3, "Борис");
+		const late = sit(boris, lobby.code);
+		const waiting = late.api({ action: "resync", userId: late.userId, lobbyId: lobby.id });
+		expect(waiting).toMatchObject({ type: "state_update", card: null, lobby: { status: "playing" } });
+		// The table of the running round shows only those who play it.
+		expect((waiting.leaderboard as Body[]).map((p) => p.id)).not.toContain(late.userId);
+		expect(late.api({ action: "mark_cell", userId: late.userId, lobbyId: lobby.id, number: 5 }).type).toBe("error");
+		win(api, anna, seat, lobby.id);
+		const names = () => (room.rounds.at(-1) as { players: { name: string }[] }).players.map((p) => p.name).sort();
+		expect(names()).toEqual(["Анна", "Ведущий"]);
+
+		const vika = room.peer("player", 4, "Вика");
+		sit(vika, lobby.code);
+		expect(api({ action: "start_game", lobbyId: lobby.id }).type).toBe("game_started");
+		for (const p of [anna, boris, vika]) expect(numbersOf(p.pushes("c", "game_started").at(-1)?.card)).toHaveLength(15);
+		// A minute later the channels take commands again: a new one for the second round.
+		const again = room.peer("player", 2, "Анна");
+		const seatAgain = { userId: seat.userId, api: again.channel("e") };
+		expect(seatAgain.api({ action: "resync", userId: seat.userId, lobbyId: lobby.id }).type).toBe("state_update");
+		const operator = room.peer("admin", 9, "Оператор").channel("x");
+		for (const number of numbersOf(anna.pushes("c", "game_started").at(-1)?.card)) {
+			operator({ action: "draw_number", lobbyId: lobby.id, number });
+			seatAgain.api({ action: "mark_cell", userId: seat.userId, lobbyId: lobby.id, number });
+		}
+		expect(names()).toEqual(["Анна", "Борис", "Ведущий", "Вика"]);
+	} finally {
+		room.app.close();
+	}
+});
+
+test("one account keeps one card: the link opened again brings it back in the middle of a round", async () => {
+	const room = await lab();
+	try {
+		const { lobby, api } = opened(room);
+		const ticket = randomUUID();
+		const who = { op: "identify", ticket, person: personOf("a"), name: "anna_tv" };
+		const first = room.peer("player", 2, "Анна");
+		first.send(who);
+		const seat = sit(first, lobby.code);
+		api({ action: "start_game", lobbyId: lobby.id });
+		const card = first.pushes("c", "game_started")[0]?.card;
+		// The tab is closed and the link is opened again: the browser brings another Showbase seat and the same account.
+		room.app.disconnect(first.key);
+		const second = room.peer("player", 3, "Анна");
+		second.send(who);
+		const back = second.http("GET", "/api/session").body;
+		expect(back).toMatchObject({ userId: seat.userId, activeLobby: lobby.id });
+		const again = sit(second, lobby.code, "d");
+		expect(again.api({ action: "resync", userId: again.userId, lobbyId: lobby.id }).card).toEqual(card);
+		for (const number of numbersOf(card)) {
+			api({ action: "draw_number", lobbyId: lobby.id, number });
+			again.api({ action: "mark_cell", userId: again.userId, lobbyId: lobby.id, number });
+		}
+		const own = (room.rounds[0] as { players: Body[] }).players.filter((p) => p.ticket === ticket);
+		expect(own).toMatchObject([{ won: true, rank: 1 }]);
+	} finally {
+		room.app.close();
+	}
+});
+
+test("the site named the account late: the second seat of one person joins the first, and a round has one result", async () => {
+	const room = await lab();
+	try {
+		const { lobby, api } = opened(room);
+		const ticket = randomUUID();
+		const who = { op: "identify", ticket, person: personOf("a"), name: "anna_tv" };
+		const phone = room.peer("player", 2, "Анна");
+		const computer = room.peer("player", 3, "Анна");
+		const one = sit(phone, lobby.code);
+		const two = sit(computer, lobby.code);
+		expect(one.userId).not.toBe(two.userId);
+		phone.send(who);
+		computer.send(who);
+		// The page that lost its number reads its session again.
+		const moved = [phone, computer].filter((p) => p.inbox.some((m) => m.moved === true));
+		expect(moved).toHaveLength(1);
+		const ids = [phone, computer].map((p) => p.http("GET", "/api/session").body.userId);
+		expect(ids[0]).toBe(ids[1]);
+		api({ action: "start_game", lobbyId: lobby.id });
+		const seen = room.peer("admin", 9, "Оператор").http("GET", `/api/admin-state?lobbyId=${lobby.id}`).body as { players: unknown[] };
+		expect(seen.players).toHaveLength(2);
+	} finally {
+		room.app.close();
+	}
+});
+
+test("a person the organizer removed leaves the game, and nobody plays for those who have left", async () => {
+	const room = await lab();
+	try {
+		const { lobby, api } = opened(room);
+		const [anna, boris, vika] = [2, 3, 4].map((id) => room.peer("player", id, `Игрок ${id}`)) as [Peer, Peer, Peer];
+		const seat = sit(anna, lobby.code);
+		sit(boris, lobby.code);
+		const third = sit(vika, lobby.code);
+		api({ action: "start_game", lobbyId: lobby.id });
+		room.app.remove?.("3");
+		expect(boris.pushes("c", "left_lobby")).toHaveLength(1);
+		// Vika leaves in the middle: the card waits for her in this round, and the next one goes without her.
+		expect(third.api({ action: "leave_lobby", userId: third.userId, lobbyId: lobby.id }).type).toBe("left_lobby");
+		win(api, anna, seat, lobby.id);
+		const names = () => (room.rounds.at(-1) as { players: { name: string }[] }).players.map((p) => p.name).sort();
+		expect(names()).toEqual(["Ведущий", "Игрок 2", "Игрок 4"]);
+		api({ action: "start_game", lobbyId: lobby.id });
+		const seen = room.peer("admin", 9, "Оператор").http("GET", `/api/admin-state?lobbyId=${lobby.id}`).body as { players: { name: string }[] };
+		expect(seen.players.map((p) => p.name).sort()).toEqual(["Ведущий", "Игрок 2"]);
+		// She may come back by the same link, for the round after this one.
+		const back = room.peer("player", 4, "Игрок 4");
+		const session = back.http("GET", "/api/session").body;
+		const line = back.channel("d");
+		expect(line({ action: "resync", userId: session.userId, lobbyId: lobby.id })).toMatchObject({ type: "error", code: "not_in_lobby" });
+		expect(line({ action: "join_lobby", userId: session.userId, code: lobby.code }).type).toBe("lobby_joined");
+	} finally {
+		room.app.close();
+	}
+});
+
+test("a full disk refuses one command and the room goes on", async () => {
+	const { DatabaseSync } = await import("node:sqlite");
+	const room = await lab();
+	const exec = DatabaseSync.prototype.exec;
+	try {
+		const { lobby, api } = opened(room);
+		const anna = room.peer("player", 2, "Анна");
+		const seat = sit(anna, lobby.code);
+		api({ action: "start_game", lobbyId: lobby.id });
+		// SQLite takes the whole transaction back by itself when the disk is full, and then a ROLLBACK is an error.
+		let full = true;
+		DatabaseSync.prototype.exec = function (this: InstanceType<typeof DatabaseSync>, sql: string) {
+			if (full && sql === "COMMIT") {
+				exec.call(this, "ROLLBACK");
+				throw Error("database or disk is full");
+			}
+			return exec.call(this, sql);
+		};
+		const owner = room.peer("owner", 1, "Ведущий");
+		expect(owner.http("POST", "/api/loto", { action: "draw_number", commandId: randomUUID(), lobbyId: lobby.id, number: 7 }).status).toBe(400);
+		full = false;
+		// The refused number is not on the table, the next one reaches everybody.
+		expect(owner.http("POST", "/api/loto", { action: "draw_number", commandId: randomUUID(), lobbyId: lobby.id, number: 8 }).body).toMatchObject({ type: "number_drawn", all: [8] });
+		expect(anna.pushes("c", "number_drawn").map((m) => m.number)).toEqual([8]);
+		expect(seat.api({ action: "resync", userId: seat.userId, lobbyId: lobby.id })).toMatchObject({ type: "state_update", all: [8] });
+	} finally {
+		DatabaseSync.prototype.exec = exec;
+		room.app.close();
+	}
+});
+
+test("the room code works in the page's own field, and numbers after the end are refused in true words", async () => {
+	const room = await lab();
+	try {
+		const { lobby, api } = opened(room);
+		const anna = room.peer("player", 2, "Анна");
+		const seat = sit(anna, "abcdef12");
+		expect(api({ action: "draw_number", lobbyId: lobby.id, number: 3 }).message).toMatch(/ещё не началась/);
+		api({ action: "start_game", lobbyId: lobby.id });
+		win(api, anna, seat, lobby.id);
+		const operator = room.peer("admin", 9, "Оператор").channel("x");
+		for (const action of ["draw_number", "undo_number", "reset_numbers"]) expect(operator({ action, lobbyId: lobby.id, number: 3 }).message).toMatch(/Раунд закончен/);
+	} finally {
+		room.app.close();
+	}
+});

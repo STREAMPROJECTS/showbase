@@ -31,6 +31,10 @@ function makePlayer(userId, status) {
   return { id: userId, status, card: null, cardSet: new Set(), marked: new Set(), joined_at: now(), last_seen: now() };
 }
 
+function notPlaying(lobby) {
+  return err('not_playing', lobby.status === 'finished' ? 'Раунд закончен. Следующий ведущий начинает кнопкой «Начать игру».' : 'Игра ещё не началась. Ведущий начинает её кнопкой «Начать игру».');
+}
+
 function setCard(player, card) {
   player.card = card;
   player.cardSet = new Set(flattenCard(card));
@@ -304,7 +308,8 @@ class GameStore {
 
   leaderboard(lobby) {
     const finishes = new Map((lobby.finishers || []).map(f => [f.userId, f]));
-    const rows = [...lobby.players.values()].map(p => {
+    // Showbase: somebody who came after the start waits for the next round and is not in the table of this one.
+    const rows = [...lobby.players.values()].filter(p => p.card || lobby.status === 'waiting').map(p => {
       const u = this.getUser(p.id), f = finishes.get(p.id);
       return { id: p.id, nickname: u ? u.nickname : 'Player', avatar: this.avatarRef(u),
         progress: p.marked.size, online: this.hub.isOnline(p.id), rank: f?.rank || null, finishedAt: f?.finishedAt || null };
@@ -370,7 +375,7 @@ class GameStore {
     const players = [];
     for (const p of lobby.players.values()) {
       const user = this.getUser(p.id);
-      players.push({ id: p.id, name: user ? user.nickname : 'Player', progress: p.marked.size, online: this.hub.isOnline(p.id), isAdmin: p.id === lobby.admin_id });
+      players.push({ id: p.id, name: user ? user.nickname : 'Player', progress: p.marked.size, online: this.hub.isOnline(p.id), isAdmin: p.id === lobby.admin_id, next: lobby.status !== 'waiting' && !p.card });
     }
     return {
       type: 'admin_state',
@@ -720,7 +725,7 @@ class GameStore {
         if (!lobby) return err('lobby_not_found', 'Lobby not found');
         const existing = lobby.players.get(user.id);
         if (!existing) {
-          if (lobby.status !== 'waiting') return err('already_started', 'Game already started');
+          // Showbase: one link serves the whole evening. Who comes after the start gets a card with the next round.
           if (lobby.password && lobby.password !== asString(payload.password)) return err('wrong_password', 'Wrong password');
           if (lobby.players.size >= lobby.max_players) return err('lobby_full', 'Lobby is full');
         }
@@ -736,6 +741,7 @@ class GameStore {
           this.hub.sendToOverlays(lobby.id, this.overlayState(lobby));
         }
         player.last_seen = now();
+        player.left = false;
         if (session) { this.hub.bindUser(session, user.id); this.hub.bindLobby(session, lobby.id); }
         return { type: 'lobby_joined', lobbyId: lobby.id, isAdmin: lobby.admin_id === user.id, revision: lobby.revision };
       }
@@ -743,10 +749,11 @@ class GameStore {
       case 'leave_lobby': {
         const lobby = this.lobbies.get(lobbyId);
         if (lobby && userId && lobby.players.has(userId)) {
-          if (lobby.status === 'playing' || lobby.status === 'finished') {
+          if (lobby.players.get(userId).card && (lobby.status === 'playing' || lobby.status === 'finished')) {
             // Keep the dealt card and marks so an authenticated participant can return.
             const player = lobby.players.get(userId);
             player.last_seen = now();
+            player.left = true;
             this.markPlayerDirty(lobby, player);
           } else {
             this.removePlayer(lobby, userId, 'left');
@@ -778,6 +785,11 @@ class GameStore {
         lobby.winner_id = null;
         lobby.drawn = [];
         lobby.drawnSet = new Set();
+        // Showbase: nobody plays for those who have left. A card of theirs would be a lost game in their profile.
+        for (const [uid, p] of [...lobby.players]) {
+          if (uid === lobby.admin_id || this.hub.hasActiveSocket(lobby.id, uid)) continue;
+          if (p.left || now() - (p.last_seen || 0) > this.opt.waitingPlayerStaleMs) this.removePlayer(lobby, uid, 'stale');
+        }
         for (const p of lobby.players.values()) {
           setCard(p, generateLotoCard());
           p.status = 'playing';
@@ -810,7 +822,7 @@ class GameStore {
         if (!lobby) return err('lobby_not_found', 'Lobby not found');
         if (lobby.admin_id !== userId) return err('forbidden', 'Only host can draw numbers');
         // Barrels are drawn only during a round: before «Начать игру» the panel is a preview.
-        if (lobby.status !== 'playing') return err('not_playing', 'Игра ещё не началась. Ведущий начинает её кнопкой «Начать игру».');
+        if (lobby.status !== 'playing') return notPlaying(lobby);
         const number = Number(payload.number);
         if (!Number.isInteger(number) || number < 1 || number > 90) return err('bad_number', 'Number must be between 1 and 90');
         if (!lobby.drawnSet.has(number)) {
@@ -831,7 +843,7 @@ class GameStore {
         const lobby = this.lobbies.get(lobbyId);
         if (!lobby) return err('lobby_not_found', 'Lobby not found');
         if (lobby.admin_id !== userId) return err('forbidden', 'Only host can change numbers');
-        if (lobby.status !== 'playing') return err('not_playing', 'Игра ещё не началась. Ведущий начинает её кнопкой «Начать игру».');
+        if (lobby.status !== 'playing') return notPlaying(lobby);
         if (action === 'reset_numbers') {
           lobby.drawn = [];
         } else {

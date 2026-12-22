@@ -592,7 +592,7 @@
           <h2>Войти <br>по коду</h2>
           <form class="code-entry" onsubmit="joinFromMenu(event)">
             <label for="menuCode">Код лобби</label>
-            <div><input id="menuCode" type="text" maxlength="6" minlength="6" pattern="[A-Za-z0-9]{6}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><button type="submit">Войти <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#arrow-right"></use></svg></button></div>
+            <div><input id="menuCode" type="text" maxlength="8" minlength="6" pattern="[A-Za-z0-9]{6}|[A-Fa-f0-9]{8}" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><button type="submit">Войти <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/lotomal/icons.svg?v=2#arrow-right"></use></svg></button></div>
           </form>
           <div class="menu-notice" id="menuNotice" role="status"></div>
         </div>
@@ -706,7 +706,7 @@
         <div class="join-heading"><h2>По коду</h2><div class="pre-sticker" aria-hidden="true"></div></div>
         <div class="pre-field">
           <label for="lobbyCodeInput">Код лобби</label>
-          <input id="lobbyCodeInput" class="input-field code-field" required pattern="[A-Za-z0-9]{6}" minlength="6" maxlength="6" placeholder="ABC123" autocapitalize="characters" autocomplete="off" spellcheck="false">
+          <input id="lobbyCodeInput" class="input-field code-field" required pattern="[A-Za-z0-9]{6}|[A-Fa-f0-9]{8}" minlength="6" maxlength="8" placeholder="ABC123" autocapitalize="characters" autocomplete="off" spellcheck="false">
         </div>
         <div class="pre-field">
           <label for="lobbyPasswordInput">Пароль <small>если нужен</small></label>
@@ -1239,6 +1239,16 @@
         showScreen('mainMenu');
         showToast('Лобби больше не существует');
         return true;
+      } else if (snap && snap.type === 'error' && snap.code === 'not_in_lobby') {
+        // Showbase: a round began while this player was away for long. The same lobby takes them again.
+        const code = currentLobby?.code || readLobbyInvite();
+        clearGameSession();
+        if (!code) { showScreen('mainMenu'); return true; }
+        setLobbyInviteAddress(code);
+        document.getElementById('lobbyCodeInput').value = code;
+        document.getElementById('lobbyPasswordInput').value = '';
+        joinLobby();
+        return true;
       }
       return false;
     }
@@ -1262,6 +1272,8 @@
           const lid = getActiveLobbyId();
           if (!alreadyAuthenticated) {
             const auth = await sendAPIRaw({ action: 'auth', userId, nickname: userProfile.nickname, avatar: wireAvatar(), lobbyId: lid || undefined });
+            // Showbase: the seat has got another player number, e.g. in a new lobby. The page reads its session again.
+            if (auth?.code === 'wrong_player') { location.reload(); return false; }
             if (auth?.type !== 'auth_success') throw new Error('auth');
           }
           if (!(await resyncLobby('reconnect'))) throw new Error('snapshot');
@@ -1535,6 +1547,12 @@
           if (msg.card && Array.isArray(msg.card) && msg.card.length === 3) {
             cardNumbers = msg.card;
             sessionStorage.setItem('cardNumbers', JSON.stringify(cardNumbers));
+          } else if (msg.card === null && msg.lobby && cardNumbers?.length) {
+            // Showbase: the card of an earlier round is not a card of this one.
+            cardNumbers = [];
+            gameScreenShown = false;
+            for (const key of ['cardNumbers', 'gameScreenShown']) sessionStorage.removeItem(key);
+            if (currentScreen === 'gameScreen') showScreen('lobbyWaitScreen');
           }
 
           // Server copy of MY marks. Snapshots arrive only on join/reconnect/resync. If a click is still
@@ -2251,7 +2269,7 @@
           scheduleRecovery();
         } else {
           pendingInviteCode = '';
-          const messages = { already_started: 'Игра уже идёт. Вернуться может её участник из прежнего браузера.', wrong_password: 'Введите пароль лобби.', lobby_not_found: 'Это лобби уже закрыто.', lobby_full: 'Лобби заполнено.' };
+          const messages = { already_started: 'Раунд уже идёт. Зайдите по ссылке ещё раз, когда он закончится.', wrong_password: 'Введите пароль лобби.', lobby_not_found: 'Это лобби уже закрыто.', lobby_full: 'Лобби заполнено.' };
           if (currentScreen === 'mainMenu') {
             showScreen('lobbiesScreen');
             if (response.code === 'wrong_password') document.getElementById('lobbyPasswordInput').focus();
@@ -2467,7 +2485,9 @@
     function updateLobbyDisplay() {
       updateChatClearButtons();
       if (!currentLobby) return;
-      document.getElementById('returnToCardBtn').hidden = currentLobby.status !== 'playing' && !gameScreenShown;
+      // Showbase: whoever comes in the middle of a round waits here for the next one and has no card yet.
+      const late = currentLobby.status === 'playing' && !cardNumbers?.length;
+      document.getElementById('returnToCardBtn').hidden = late || (currentLobby.status !== 'playing' && !gameScreenShown);
       document.getElementById('startLobbyGameBtn').hidden = currentLobby.status === 'playing' || (!currentLobby.status && gameScreenShown);
       setLobbyInviteAddress(currentLobby.code);
       document.getElementById('waitRoomName').textContent = currentLobby.name || 'Комната ожидания';
@@ -2507,6 +2527,7 @@
         adminControls.style.display = 'none';
       }
       document.getElementById('playerWaiting').style.display = isAdmin ? 'none' : 'block';
+      document.getElementById('playerWaiting').textContent = late ? 'Раунд уже идёт. Вы получите карточку в следующем.' : 'Ждём начала игры…';
     }
 
 

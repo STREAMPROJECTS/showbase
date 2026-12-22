@@ -72,6 +72,7 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 	const state = originalState(file);
 	// Uploaded avatars live on the site that serves the player page.
 	const site = new URL(link("player")).origin;
+	const roomCode = new URL(link("player")).searchParams.get("room")?.toUpperCase();
 	// The organizer plays under the signed-in Twitch name, not a generic "Ведущий".
 	const hostName = typeof host?.name === "string" ? host.name.trim().slice(0, 40) : "";
 	if (hostName) {
@@ -153,18 +154,36 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 		const seconds = Math.max(0, Math.min(14400, Math.round((lobby.finished_at - lobby.started_at) / 1000)));
 		const ranks = new Map((lobby.finishers ?? []).map((f) => [f.userId, f.rank]));
 		const tickets = new Map();
-		for (const [role, id] of Object.entries(state.ids)) if (accounts.has(role)) tickets.set(id, accounts.get(role).ticket);
+		const people = new Map();
+		for (const [role, id] of Object.entries(state.ids)) {
+			const account = accounts.get(role);
+			if (!account) continue;
+			tickets.set(id, account.ticket);
+			people.set(id, account.person ?? account.ticket);
+		}
 		const players = [];
+		const counted = new Map();
 		for (const p of lobby.players.values()) {
+			// Whoever came after the start has not played this round.
+			if (!p.card) continue;
 			const ticket = tickets.get(p.id);
-			players.push({
+			const entry = {
 				name: state.store.getUser(p.id)?.nickname ?? "",
 				// The organizer's seat is counted for the signed-in organizer: the client adds its own ticket.
 				...(ticket ? { ticket } : p.id === state.ids.owner ? { organizer: true } : {}),
 				won: p.id === lobby.winner_id,
 				rank: ranks.get(p.id) ?? null,
 				seconds,
-			});
+			};
+			// Two cards of one account are one player for the profile: the better of them counts.
+			const person = people.get(p.id);
+			const other = person && counted.get(person);
+			if (other) {
+				if ((entry.rank ?? Infinity) < (other.rank ?? Infinity)) Object.assign(other, entry);
+				continue;
+			}
+			if (person) counted.set(person, entry);
+			players.push(entry);
 		}
 		return { round: `${lobby.id}/${lobby.started_at}`, seconds, drawn: lobby.drawn.length, players };
 	}
@@ -202,11 +221,21 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 			hands.add(hand);
 		}
 	}
+	/** One account at two seats gets one player; the pages that had another one read their session again. */
+	function unite() {
+		const changed = state.unite();
+		if (!changed.length) return;
+		for (const peer of peers.values()) if (changed.includes(peer.role)) deliver(peer, { moved: true });
+	}
 	function dispatch(peer, command, session) {
 		// A closed lobby retires player seats; the next command of that player takes a fresh one.
 		if (peer.role.startsWith("player")) seat(peer);
 		const before = roundState();
 		const lobby = before?.id;
+		// People read and type the room's code: the lobby's own one is never shown to them.
+		if (command.action === "join_lobby" && before && typeof command.code === "string" && command.code.trim().toUpperCase() === roomCode)
+			command = { ...command, code: state.lobby().code };
+		if (command.action === "start_game" && peer.role === "owner") unite();
 		const result = state.action(peer.role, command, session);
 		finished(before);
 		if (lobby !== state.lobby()?.id) {
@@ -341,7 +370,9 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 		const name = typeof value.name === "string" ? value.name.trim().slice(0, 40) : "";
 		const avatar = profilePicture(value.avatar, site);
 		if (!prior || prior.ticket !== value.ticket || prior.person !== person) state.account(peer.role, { ticket: value.ticket, person: person ?? (same ? prior.person : undefined) });
-		if (name) state.profile(id, name, avatar ?? state.store.getUser(id)?.avatar);
+		unite();
+		const now = state.ids[peer.role] ?? id;
+		if (name) state.profile(now, name, avatar ?? state.store.getUser(now)?.avatar);
 	}
 
 	ensureLobby();
@@ -402,6 +433,9 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 			} catch {
 				if (text(payload.ch, 12)) closeChannel(peer, payload.ch, true);
 			}
+		},
+		remove(actorId) {
+			if (!closed) state.removePlayer("player" + actorId);
 		},
 		disconnect(key) {
 			const peer = peers.get(key);

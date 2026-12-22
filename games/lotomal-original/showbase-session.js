@@ -129,9 +129,10 @@
 	let tokens = burst;
 	let refill;
 	function flush() {
-		// A direct channel to the organizer's computer carries everything once it is open.
-		const direct = rtc?.open() === true;
-		const socket = !direct && (!rtc || rtc.path === "relay") && ws?.readyState === WebSocket.OPEN;
+		// A direct channel to the organizer's computer carries everything once it is open. The Host takes nothing
+		// before the page is in the room.
+		const direct = online && rtc?.open() === true;
+		const socket = online && !direct && (!rtc || rtc.path === "relay") && ws?.readyState === WebSocket.OPEN;
 		while (queue.length && tokens >= 1 && (direct || socket)) {
 			tokens--;
 			if (direct) rtc.send(queue.shift());
@@ -181,9 +182,15 @@
 			location.reload();
 			return;
 		}
-		if (body.hello) return lobbyChanged(body.hello.lobby, true);
-		if ("lobby" in body) return lobbyChanged(body.lobby, false);
+		// Two seats of one account became one player: a page that already knows its number asks for the new one.
+		if (body.moved) {
+			if (answered) location.reload();
+			return;
+		}
+		if (body.hello) return lobbyChanged(body.hello.lobby);
+		if ("lobby" in body) return lobbyChanged(body.lobby);
 		if (typeof body.res === "string") {
+			answered = true;
 			const request = pending.get(body.res);
 			if (request) {
 				pending.delete(body.res);
@@ -196,16 +203,25 @@
 		if (body.closed) return socket.drop();
 		socket.receive(body.m);
 	}
-	function lobbyChanged(lobby, first) {
+	/** The page has read something from the Host: its player number may be old after a change. */
+	let answered = false;
+	/** The lobby this page has seen last; null: it came when there was none. */
+	let seen;
+	function lobbyChanged(lobby) {
 		const url = new URL(location.href);
 		if (page === "game") {
 			// The original page opens a lobby from its ?join= code; members simply return to it.
-			if (!lobby) return;
-			const known = sessionStorage.getItem("currentLobbyId");
+			if (!lobby) {
+				seen ??= null;
+				return;
+			}
 			url.searchParams.set("join", lobby.code);
 			history.replaceState(null, "", url.href);
-			// A player whose lobby was replaced by the organizer goes to the new one.
-			if (!first && role === "player" && known && known !== lobby.id) location.reload();
+			// The organizer opened a new lobby instead of the old one, perhaps while this page was away: a player goes
+			// there and gets a new number. The page has forgotten the closed lobby by now, so it is remembered here.
+			const replaced = seen !== undefined && seen !== lobby.id;
+			seen = lobby.id;
+			if (replaced && role === "player") location.reload();
 			return;
 		}
 		if (page === "game" || !lobby || url.searchParams.get("lobbyId") === lobby.id) return;
@@ -316,9 +332,10 @@
 					if (again) location.reload();
 				});
 		}
-		rtc?.close();
-		ws?.close();
+		hangUp?.();
 	}
+	// Closes the connection of the moment; the next attempt follows unless the page has stopped.
+	let hangUp;
 
 	// ---- a direct channel to the organizer's computer ----
 	// Signaling goes over the room WebSocket; once the ordered Data Channel opens, game frames use it
@@ -544,6 +561,7 @@
 			end();
 			socket.close();
 		};
+		hangUp = disconnect;
 		// The game goes through the server now, or is about to.
 		const served = () => !local && (!channel || channel.path === "relay" || channel.path === "moving");
 		// The line went silent by itself: the server does not answer either. One that has carried a lot was an ordinary one.
