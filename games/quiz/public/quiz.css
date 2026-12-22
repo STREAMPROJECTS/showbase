@@ -645,6 +645,9 @@ a.button.primary {
 	font-size: 13px;
 	font-weight: 600;
 }
+.badge.warn {
+	border-color: var(--red);
+}
 .badge:empty {
 	display: none;
 }

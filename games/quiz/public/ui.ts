@@ -97,6 +97,21 @@ export const calm = (draw: () => void) => () => {
 	else draw();
 };
 
+// What was typed into a field and not yet taken by the page. A field drawn anew keeps the text, but the browser does not
+// see it as a change: when the person leaves the field, the page says so itself.
+const typed = new WeakSet<EventTarget>(), carried = new WeakSet<EventTarget>();
+addEventListener("input", (event) => {
+	if (event.target) typed.add(event.target);
+}, true);
+addEventListener("change", (event) => {
+	if (!event.target) return;
+	typed.delete(event.target);
+	carried.delete(event.target);
+}, true);
+addEventListener("focusout", (event) => {
+	if (event.target && carried.has(event.target)) event.target.dispatchEvent(new Event("change", { bubbles: true }));
+}, true);
+
 /**
  * The part marked `data-still` stays the same one while it looks the same: a phone closes its keyboard when the field is
  * replaced, whatever is written in the new one. Its handlers must use nothing of the moment it was drawn.
@@ -121,16 +136,31 @@ export function rebuild(root: HTMLElement, build: () => Child[]) {
 	const button = document.activeElement instanceof HTMLButtonElement && root.contains(document.activeElement) ? document.activeElement : undefined;
 	const place = button && same(button.textContent).indexOf(button);
 	let focused: string | undefined;
+	let writing = false;
+	let caret: [number, number] | undefined;
 	for (const input of root.querySelectorAll<HTMLInputElement>("[data-keep]")) {
 		kept.set(input.dataset.keep as string, input.value);
-		if (document.activeElement === input) focused = input.dataset.keep;
+		if (document.activeElement !== input) continue;
+		focused = input.dataset.keep;
+		writing = input instanceof HTMLInputElement && typed.has(input);
+		// A number field has no caret to read.
+		if (input.selectionStart !== null && input.selectionStart !== undefined) caret = [input.selectionStart, input.selectionEnd ?? input.selectionStart];
+		// It goes away with its text: the new one speaks for it.
+		carried.delete(input);
 	}
 	const next = build().filter((c) => c !== null && c !== undefined && c !== false) as (Node | string)[];
 	if (!still(root, next)) root.replaceChildren(...next);
 	for (const input of root.querySelectorAll<HTMLInputElement>("[data-keep]")) {
 		const value = kept.get(input.dataset.keep as string);
-		if (value !== undefined && !input.value) input.value = value;
-		if (focused === input.dataset.keep) input.focus();
+		const here = focused === input.dataset.keep;
+		if (value !== undefined && (!input.value || (here && writing))) input.value = value;
+		if (!here || input === document.activeElement) continue;
+		input.focus({ preventScroll: true });
+		if (caret) input.setSelectionRange(...caret);
+		if (writing) {
+			typed.add(input);
+			carried.add(input);
+		}
 	}
 	// The keyboard stays on the button it was on.
 	if (button && place !== undefined) same(button.textContent)[place]?.focus({ preventScroll: true });

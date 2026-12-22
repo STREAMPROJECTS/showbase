@@ -30,6 +30,7 @@ let seatWaiters: Listener<SeatView>[] = [];
 let backlog: EngineMessage[] = [];
 let lastStatus: ShowbaseStatus = { state: "connecting" };
 let ended = false;
+let removed = false;
 
 // ---- the waiting screen, until the engine seats this person ----
 const screen = document.createElement("div");
@@ -191,9 +192,11 @@ session.onFrame((frame: AppFrame) => {
 		seat = undefined;
 		for (const listener of closedListeners) listener(frame.closed);
 		paint(frame.closed, "Следующая игра откроется здесь же.");
-		// The client keeps the old table: the next game starts from a clean page.
-		setTimeout(() => location.reload(), 4000);
-	}
+		// The client keeps the old table: the next game starts from a clean page. Who was sent away waits for the end
+		// of this game, or for the organizer to change their mind.
+		removed = frame.removed === true;
+		if (!removed) setTimeout(() => location.reload(), 4000);
+	} else if (removed && (frame.seat || frame.lobby?.running === false)) location.reload();
 });
 
 function gameInfo() {
@@ -228,7 +231,8 @@ const api = {
 	},
 	async send(text: string) {
 		if (typeof text !== "string" || !text) return false;
-		return (await session.send("si", { text })).ok;
+		// A press of the button is for this very moment: a late one would count as a false start.
+		return (await session.send("si", { text }, text === "I" || text.startsWith("I\n") ? 4000 : undefined)).ok;
 	},
 	async say(text: string) {
 		if (typeof text !== "string" || !text.trim()) return false;

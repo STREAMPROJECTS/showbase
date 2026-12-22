@@ -190,7 +190,13 @@ const mediaQueue: string[] = [];
 const burst = 6;
 let tokens = burst;
 let refill: ReturnType<typeof setInterval> | undefined;
-const pending = new Map<string, (ack: Ack) => void>();
+interface Sent {
+	payload: Record<string, unknown>;
+	/** The line broke before the Host answered: nobody knows whether the command arrived. */
+	unsure: boolean;
+	done: (ack: Ack) => void;
+}
+const pending = new Map<string, Sent>();
 const assembling = new Map<string, string[]>();
 const mediaWaiters = new Map<
 	string,
@@ -201,8 +207,9 @@ const mediaWaiters = new Map<
 >();
 
 function flush() {
-	const direct = rtc?.open() === true;
-	const socket = !direct && (!rtc || rtc.path === "relay") && ws?.readyState === WebSocket.OPEN;
+	// The Host takes nothing before the page is in the room: a file asked too early used to end the visit.
+	const direct = online && rtc?.open() === true;
+	const socket = online && !direct && (!rtc || rtc.path === "relay") && ws?.readyState === WebSocket.OPEN;
 	while ((queue.length || mediaQueue.length) && tokens >= 1 && (direct || socket)) {
 		tokens--;
 		const frame = (queue.length ? queue.shift() : mediaQueue.shift()) as string;
@@ -248,10 +255,10 @@ function onApp(frame: AppFrame) {
 	}
 	if (typeof frame.now === "number") clockOffset = frame.now - Date.now();
 	if (typeof frame.ack === "string") {
-		const done = pending.get(frame.ack);
-		if (done) {
+		const sent = pending.get(frame.ack);
+		if (sent) {
 			pending.delete(frame.ack);
-			done({
+			sent.done({
 				ok: frame.ok === true,
 				...(frame.code ? { code: frame.code } : {}),
 				...(frame.message ? { message: frame.message } : {}),
@@ -356,7 +363,15 @@ async function joined() {
 	await accountReady;
 	identify();
 	command({ op: "hello" });
+	// What the break caught on its way goes once more under the same number: the Host does it once.
+	for (const sent of pending.values()) {
+		if (!sent.unsure || !online) continue;
+		sent.unsure = false;
+		command(sent.payload);
+	}
 }
+/** Closes the connection of the moment; the next attempt follows unless the page has stopped. */
+let hangUp: (() => void) | undefined;
 const messages: Record<string, string> = {
 	FORBIDDEN:
 		"Ссылка устарела или уже использована. Попросите ведущего прислать новую.",
@@ -385,8 +400,7 @@ function fail(code: string) {
 		stopped = true;
 		status({ state: "failed", text: cause, again: code === "DIRECT_UNAVAILABLE" || code === "ROOM_FULL" });
 	}
-	rtc?.close();
-	ws?.close();
+	hangUp?.();
 }
 
 // ---- a direct channel to the organizer's computer ----
@@ -654,6 +668,7 @@ function connect() {
 		end();
 		socket.close();
 	};
+	hangUp = disconnect;
 	/** The game goes through the server now, or is about to. */
 	const served = () => !isLocal && (!channel || channel.path === "relay" || channel.path === "moving");
 	/** The line went silent by itself: the server does not answer either. One that has carried a lot was an ordinary one. */
@@ -843,8 +858,10 @@ function connect() {
 		probe = undefined;
 		queue.length = 0;
 		mediaQueue.length = 0;
-		for (const done of pending.values()) done({ ok: false, code: "OFFLINE" });
-		pending.clear();
+		for (const sent of [...pending.values()])
+			if (stopped) sent.done({ ok: false, code: "OFFLINE" });
+			else sent.unsure = true;
+		if (stopped) pending.clear();
 		for (const waiter of mediaWaiters.values()) waiter.reject(Error("offline"));
 		mediaWaiters.clear();
 		if (stopped) return;
@@ -988,7 +1005,10 @@ export interface Session {
 	onStatus(listener: (status: Status) => void): void;
 	/** A short word to the player about their profile. */
 	onNote(listener: (text: string) => void): void;
-	/** `wait`: how long to wait for the Host's answer (15 s; starting a game waits for the engine's table). */
+	/**
+	 * `wait`: how long to wait for the Host's answer (15 s; starting a game waits for the engine's table). A command
+	 * caught by a break is sent again within this time, so a press that is of no use later gets a short one.
+	 */
 	send(op: string, data?: Record<string, unknown>, wait?: number): Promise<Ack>;
 	media(id: string, mime: string): Promise<string>;
 	now(): number;
@@ -1029,11 +1049,16 @@ export function openSession(): Session {
 					pending.delete(cid);
 					resolve({ ok: false, code: "TIMEOUT" });
 				}, wait);
-				pending.set(cid, (ack) => {
-					clearTimeout(timer);
-					resolve(ack);
+				const payload = { ...data, op, cid };
+				pending.set(cid, {
+					payload,
+					unsure: false,
+					done: (ack) => {
+						clearTimeout(timer);
+						resolve(ack);
+					},
 				});
-				command({ ...data, op, cid });
+				command(payload);
 			});
 		},
 		media(id, mime) {

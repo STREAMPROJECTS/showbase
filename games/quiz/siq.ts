@@ -1,7 +1,7 @@
 // Packs in the open SIQ format (a ZIP with content.xml and media folders), versions 4 and 5.
 // Our own reader: it keeps only what «Своя игра» plays and refuses anything oversized.
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
@@ -32,6 +32,8 @@ export const packLimits = {
 	packBytes: 500 * 1024 * 1024,
 	contentBytes: 20 * 1024 * 1024,
 	mediaBytes: 100 * 1024 * 1024,
+	/** All the files of a pack together, unpacked: a small archive must not fill the organizer's disk. */
+	unpackedBytes: 1024 * 1024 * 1024,
 	entries: 20000,
 	questions: 5000,
 	rounds: 20,
@@ -502,6 +504,18 @@ function counts(parsed: ReturnType<typeof parseContent>) {
 	return { rounds: parsed.rounds.length, questions };
 }
 
+/** The pictures, sounds and videos the questions name and the archive does not hold (or holds in a format no browser opens). */
+function missing(parsed: ReturnType<typeof parseContent>, kept: ZipEntry[]) {
+	const find = mediaIndex(kept);
+	const lost = new Set<string>();
+	for (const round of parsed.rounds)
+		for (const theme of round.themes)
+			for (const q of theme.questions)
+				for (const item of [...q.content, ...q.answer])
+					if (item.kind !== "text" && item.ref && !find(item.kind, item.ref)) lost.add(`${item.kind}/${item.ref}`);
+	return lost.size ? { missing: lost.size } : {};
+}
+
 async function writeNew(path: string, data: Buffer | string) {
 	const temp = `${path}.${randomUUID()}.part`;
 	await writeFile(temp, data);
@@ -537,55 +551,77 @@ export async function unpackPack(
 		throw new PackError(error instanceof ZipError ? error.message : "Не удалось прочитать content.xml");
 	}
 	const parsed = parseContent(xml.toString("utf8"));
+	if (directory.entries.reduce((sum, entry) => sum + entry.size, 0) > packLimits.unpackedBytes)
+		throw new PackError("Файлы пака после распаковки больше 1 ГБ");
 	const id = await fileHash(path);
 	const folder = join(packsDir, id);
-	await mkdir(join(folder, "Texts"), { recursive: true });
-	await mkdir(mediaDir, { recursive: true });
-	await writeNew(join(folder, "content.xml"), xml);
-	for (const entry of directory.entries) {
-		const name = entry.name.toLowerCase();
-		if ((name === "texts/authors.xml" || name === "texts/sources.xml") && entry.size <= 1024 * 1024)
-			await writeNew(join(folder, "Texts", name === "texts/authors.xml" ? "authors.xml" : "sources.xml"), await readEntry(path, entry, 1024 * 1024));
+	// What this call creates goes away with it when the pack is refused; what other packs use stays.
+	const created: string[] = existsSync(folder) ? [] : [folder];
+	try {
+		return await store();
+	} catch (error) {
+		for (const file of created) await rm(file, { recursive: true, force: true }).catch(() => {});
+		throw error;
 	}
-	const files: Record<string, string> = {};
-	const media: StoredPack["media"] = {};
-	for (const entry of directory.entries) {
-		const slash = entry.name.indexOf("/");
-		if (slash < 1 || entry.name.endsWith("/")) continue;
-		const folderName = entry.name.slice(0, slash).toLowerCase();
-		const kind = (Object.keys(folders) as MediaKind[]).find((k) => folders[k] === folderName);
-		const file = entry.name.slice(slash + 1);
-		if (!kind || !file || file.includes("/") || entry.size > packLimits.mediaBytes) continue;
-		const mime = mimeOf(kind, file) ?? mimeOf(kind, safeDecode(file));
-		if (!mime) continue;
-		const temp = join(mediaDir, `.${randomUUID()}.part`);
-		const handle = await open(temp, "wx");
-		try {
-			const { sha256, bytes } = await streamEntry(path, entry, packLimits.mediaBytes, async (chunk) => {
-				await handle.write(chunk);
-			});
-			await handle.close();
-			await rename(temp, join(mediaDir, sha256)).catch(async () => rm(temp, { force: true }));
-			const canonical = { image: "Images", audio: "Audio", video: "Video" }[kind];
-			files[`${canonical}/${file}`] = sha256;
-			media[sha256] = { kind, mime, bytes };
-		} catch (error) {
-			await handle.close().catch(() => {});
-			await rm(temp, { force: true });
-			throw new PackError(error instanceof ZipError ? error.message : "Не удалось распаковать файл пака");
+
+	async function store(): Promise<StoredPack> {
+		await mkdir(join(folder, "Texts"), { recursive: true });
+		await mkdir(mediaDir, { recursive: true });
+		await writeNew(join(folder, "content.xml"), xml);
+		for (const entry of directory.entries) {
+			const name = entry.name.toLowerCase();
+			if ((name === "texts/authors.xml" || name === "texts/sources.xml") && entry.size <= 1024 * 1024)
+				await writeNew(join(folder, "Texts", name === "texts/authors.xml" ? "authors.xml" : "sources.xml"), await readEntry(path, entry, 1024 * 1024));
 		}
+		const files: Record<string, string> = {};
+		const media: StoredPack["media"] = {};
+		const kept: ZipEntry[] = [];
+		for (const entry of directory.entries) {
+			const slash = entry.name.indexOf("/");
+			if (slash < 1 || entry.name.endsWith("/")) continue;
+			const folderName = entry.name.slice(0, slash).toLowerCase();
+			const kind = (Object.keys(folders) as MediaKind[]).find((k) => folders[k] === folderName);
+			const file = entry.name.slice(slash + 1);
+			if (!kind || !file || file.includes("/") || entry.size > packLimits.mediaBytes) continue;
+			const mime = mimeOf(kind, file) ?? mimeOf(kind, safeDecode(file));
+			if (!mime) continue;
+			const temp = join(mediaDir, `.${randomUUID()}.part`);
+			const handle = await open(temp, "wx");
+			try {
+				const { sha256, bytes } = await streamEntry(path, entry, packLimits.mediaBytes, async (chunk) => {
+					await handle.write(chunk);
+				});
+				await handle.close();
+				const target = join(mediaDir, sha256);
+				if (!existsSync(target)) created.push(target);
+				await rename(temp, target).catch(async (error) => {
+					await rm(temp, { force: true });
+					// The same file of another pack may be open in a game: it is already there.
+					if (!existsSync(target)) throw error;
+				});
+				const canonical = { image: "Images", audio: "Audio", video: "Video" }[kind];
+				files[`${canonical}/${file}`] = sha256;
+				media[sha256] = { kind, mime, bytes };
+				kept.push(entry);
+			} catch (error) {
+				await handle.close().catch(() => {});
+				await rm(temp, { force: true });
+				throw new PackError(error instanceof ZipError ? error.message : "Не удалось распаковать файл пака");
+			}
+		}
+		return {
+			id,
+			name: parsed.name,
+			authors: parsed.authors,
+			date: parsed.date,
+			publisher: parsed.publisher,
+			...counts(parsed),
+			...missing(parsed, kept),
+			bytes: info.size,
+			files,
+			media,
+		};
 	}
-	return {
-		id,
-		name: parsed.name,
-		authors: parsed.authors,
-		date: parsed.date,
-		publisher: parsed.publisher,
-		...counts(parsed),
-		bytes: info.size,
-		files,
-		media,
-	};
 }
 
 /** Stores a pack written in the lobby (content.xml only) under `<packsDir>/<sha256 of the text>/`. */

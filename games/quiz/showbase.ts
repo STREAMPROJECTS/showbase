@@ -66,6 +66,7 @@ export interface QuizApp {
 	): void;
 	receive(peer: string, payload: unknown): void;
 	disconnect(peer: string): void;
+	remove(actor: string): void;
 	close(): void;
 	/** Kept for the Host interface: every lobby change is written before its answer. */
 	settle(): void;
@@ -126,6 +127,8 @@ interface Member {
 	/** Which copy of a file this person is taking: parts of two different copies would not make a picture. */
 	copies: Map<string, number>;
 	outbox: Message[];
+	/** The place asked from the engine, while it answers. */
+	place?: number | undefined;
 	leave?: ReturnType<typeof setTimeout> | undefined;
 }
 interface Peer {
@@ -148,6 +151,10 @@ interface Running {
 	persons: { IsOnline: boolean; Name: string; Role: Seat }[];
 	/** Player names of this game → Showbase tickets, for the stats after the game. */
 	tickets: Map<string, string>;
+	/** Players who were away too long → their place at the table, the longest away first. The score is the place's. */
+	away: Map<string, number>;
+	/** Those the organizer sent away, by the number the table knows them by. */
+	removed: Map<string, { key: string; name: string }>;
 	reported: boolean;
 	/** Settles the start command: the engine's table is ready, or the engine refused or quit first. */
 	starting?: { resolve: () => void; reject: (error: Error) => void } | undefined;
@@ -182,7 +189,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	const storage = options.storage ?? sharedStorage;
 	const peers = new Map<string, Peer>();
 	const members = new Map<string, Member>();
-	const tokens = new Map<string, { expires: number; kind: "pack" | "draft" | "light"; picture?: string }>();
+	const tokens = new Map<string, { expires: number; kind: "pack" | "draft" | "light"; picture?: string; replaces?: string }>();
 	let busy: string | undefined;
 	let closed = false;
 	let game: Running | undefined;
@@ -212,6 +219,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			questions: p.questions,
 			bytes: p.bytes,
 			media: Object.keys(p.media).length,
+			...(p.missing ? { missing: p.missing } : {}),
 			source: p.source?.kind ?? "upload",
 		};
 	}
@@ -381,6 +389,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 	function attach(peer: Peer) {
 		if (!game) return;
 		const key = memberKey(peer.actor);
+		for (const gone of game.removed.values())
+			if (gone.key === key) return send(peer, { type: "app", closed: removedText, removed: true });
 		let member = members.get(key);
 		if (!member) {
 			const seat: Seat =
@@ -411,15 +421,37 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		if (!game?.ready) return;
 		member.state = "joining";
 		member.attempts++;
-		game.helper.send({ op: "join", peer: member.id, name: member.name, role: member.seat, male: true });
+		const seat = member.seat === "Player" ? placeFor(member.key, game) : undefined;
+		member.place = seat?.seat;
+		game.helper.send({ op: "join", peer: member.id, name: member.name, role: member.seat, male: true, ...seat });
 	}
-	function joined(id: string, result: string) {
+	const places = (running: Running) => running.persons.filter((p) => p.Role === "Player");
+	/**
+	 * Who comes back after a long absence sits at their own place, with their own score. A newcomer takes a place
+	 * nobody is expected at, and only then the place of the one who has been away the longest.
+	 */
+	function placeFor(key: string, running: Running): { seat: number; back?: true } | undefined {
+		if (!running.away.size) return undefined;
+		const asked = new Set([...members.values()].filter((m) => m.state === "joining").map((m) => m.place));
+		const free = places(running).flatMap((p, i) => (!p.IsOnline && !p.Name.trim() && !asked.has(i) ? [i] : []));
+		const own = running.away.get(key);
+		if (own !== undefined && free.includes(own)) return { seat: own, back: true };
+		const expected = [...running.away.values()];
+		const seat = free.find((i) => !expected.includes(i)) ?? expected.find((i) => free.includes(i));
+		return seat === undefined ? undefined : { seat };
+	}
+	function joined(id: string, result: string, role?: string | null) {
 		const member = [...members.values()].find((m) => m.id === id);
 		if (!member || !game) return;
+		member.place = undefined;
 		if (result === "Ok") {
 			member.state = "joined";
 			member.result = undefined;
+			if (role === "Player" || role === "Viewer") member.seat = role;
 			if (member.seat === "Player") {
+				// The place is taken: whoever was expected at it will be a newcomer.
+				const place = places(game).findIndex((p) => p.Name === member.name);
+				for (const [key, seat] of game.away) if (seat === place || key === member.key) game.away.delete(key);
 				const ticket = [...member.peers].map((p) => accounts.get(p.actor.id)?.ticket).find(Boolean);
 				if (ticket) game.tickets.set(member.name, ticket);
 			}
@@ -436,10 +468,31 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		}
 		for (const peer of member.peers) send(peer, seatFrame(member));
 	}
-	function release(member: Member) {
+	function release(member: Member, back = false) {
 		if (member.leave) clearTimeout(member.leave);
 		members.delete(member.key);
+		if (back && game && member.state === "joined") {
+			const place = places(game).findIndex((p) => p.Name === member.name);
+			if (place >= 0) game.away.set(member.key, place);
+		}
 		if (game && (member.state === "joined" || member.state === "joining")) game.helper.send({ op: "leave", peer: member.id });
+	}
+
+	const removedText = "Ведущий убрал вас из игры.";
+	/**
+	 * The engine tells people apart by their network address and knows nobody's here, so the room itself keeps the
+	 * list of those sent away. The table shows it to the showman as in the original, «Снять бан» included.
+	 */
+	function tellShowman(text: string) {
+		const showman = members.get("showman");
+		if (showman?.state === "joined") queue(showman, { IsSystem: true, Sender: "@", Text: text });
+	}
+	function pardon(id: string) {
+		const gone = game?.removed.get(id);
+		if (!gone) return;
+		game?.removed.delete(id);
+		tellShowman(`UNBANNED\n${id}`);
+		for (const peer of peers.values()) if (memberKey(peer.actor) === gone.key) attach(peer);
 	}
 
 	// ---- the game ----
@@ -457,12 +510,18 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				if (!running.ready) running.starting?.reject(new QuizError("START_FAILED", `Игра не запустилась: ${event.message}`));
 				return;
 			case "joined":
-				return joined(event.peer, event.result);
+				return joined(event.peer, event.result, event.role);
 			case "receive": {
 				const member = [...members.values()].find((m) => m.id === event.peer);
-				if (member && typeof event.text === "string")
-					queue(member, { IsSystem: event.system !== false, Sender: String(event.sender ?? "@"), Text: event.text });
-				return;
+				if (!member || typeof event.text !== "string") return;
+				// The organizer took a place away from the table: the places after it moved up by one.
+				if (member.key === "showman" && event.system !== false && event.text.startsWith("CONFIG\nDELETETABLE\n")) {
+					const gone = Number(event.text.split("\n")[2]);
+					for (const [key, seat] of running.away)
+						if (seat === gone) running.away.delete(key);
+						else if (seat > gone) running.away.set(key, seat - 1);
+				}
+				return queue(member, { IsSystem: event.system !== false, Sender: String(event.sender ?? "@"), Text: event.text });
 			}
 			case "persons":
 				running.persons = (event.persons ?? []).map((p) => ({
@@ -486,11 +545,13 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			case "kick": {
 				const member = [...members.values()].find((m) => m.name === event.name && m.key !== "showman");
 				if (!member) return;
+				running.removed.set(member.id, { key: member.key, name: member.name });
 				for (const peer of member.peers) {
 					peer.member = undefined;
-					send(peer, { type: "app", closed: "Ведущий убрал вас из игры." });
+					send(peer, { type: "app", closed: removedText, removed: true });
 				}
 				member.peers.clear();
+				tellShowman(`BANNED\n${member.id}\n${member.name}`);
 				return release(member);
 			}
 			default:
@@ -533,6 +594,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			started: Date.now(),
 			persons: [],
 			tickets: new Map(),
+			away: new Map(),
+			removed: new Map(),
 			reported: false,
 		};
 		running.helper = new Helper(
@@ -599,7 +662,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		await running.helper.stop();
 	}
 	function report(running: Running, results: Record<string, number>, seconds: number) {
-		const scores = Object.entries(results ?? {}).filter(([, s]) => Number.isFinite(s));
+		// A place nobody sits at has no name and no result.
+		const scores = Object.entries(results ?? {}).filter(([name, s]) => name.trim() && Number.isFinite(s));
 		const ordered = scores.map(([, s]) => s).sort((a, b) => b - a);
 		const players: Record<string, unknown>[] = [];
 		for (const [name, score] of scores) {
@@ -718,7 +782,10 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					const member = peer.member;
 					if (!game || member?.state !== "joined") throw new QuizError("NOT_SEATED");
 					if (typeof payload.text !== "string" || !payload.text || payload.text.length > 16000) throw new QuizError("BAD_COMMAND");
-					game.helper.send({ op: "send", peer: member.id, text: payload.text });
+					if (member.key === "showman" && payload.text.startsWith("UNBAN\n")) pardon(payload.text.split("\n")[1] as string);
+					else game.helper.send({ op: "send", peer: member.id, text: payload.text });
+					if (member.key === "showman" && payload.text === "INFO" && game.removed.size)
+						tellShowman(["BANNEDLIST", ...[...game.removed].flatMap(([id, gone]) => [id, gone.name])].join("\n"));
 					return answer(peer, cid, { ok: true });
 				}
 				case "say":
@@ -756,6 +823,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				case "delete-pack": {
 					if (typeof payload.pack !== "string" || !packOf(payload.pack)) throw new QuizError("BAD_PACK");
 					if (payload.pack === lobby.packId && game) throw new QuizError("PACK_IN_USE");
+					// The pack that is being unpacked may count on the pictures of this one.
+					if (busy) throw new QuizError("BUSY");
 					removePack(payload.pack);
 					if (payload.pack === lobby.packId) save({ ...lobby, packId: "" });
 					break;
@@ -764,7 +833,11 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				case "draft-token": {
 					const token = randomBytes(32).toString("hex");
 					for (const [key, t] of tokens) if (t.expires < Date.now()) tokens.delete(key);
-					tokens.set(token, { expires: Date.now() + 10 * 60 * 1000, kind: payload.op === "draft-token" ? "draft" : "pack" });
+					tokens.set(token, {
+						expires: Date.now() + 10 * 60 * 1000,
+						kind: payload.op === "draft-token" ? "draft" : "pack",
+						...(payload.op === "draft-token" && typeof payload.pack === "string" ? { replaces: payload.pack } : {}),
+					});
 					return answer(peer, cid, { ok: true, token });
 				}
 				case "light-token":
@@ -882,8 +955,15 @@ export function openQuiz(options: QuizOptions): QuizApp {
 			const member = peer?.member;
 			if (!member) return;
 			member.peers.delete(peer);
-			// A person who reconnects soon keeps the seat and the score.
-			if (!member.peers.size) member.leave = setTimeout(() => release(member), options.grace ?? graceMs);
+			// A person who reconnects soon keeps the seat; later the table goes on without them and their place waits.
+			// The organizer's seat waits for as long as the game runs: the engine would hand the table to a player.
+			if (!member.peers.size && member.key !== "showman")
+				member.leave = setTimeout(() => release(member, true), options.grace ?? graceMs);
+		},
+		/** The organizer sent this person out of the room. */
+		remove(actor) {
+			for (const member of [...members.values()]) if (member.key.endsWith(`:${actor}`)) release(member);
+			for (const key of game?.away.keys() ?? []) if (key.endsWith(`:${actor}`)) game?.away.delete(key);
 		},
 		settle() {},
 		ready() {
@@ -949,6 +1029,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				if (closed) return { status: 503, body: { ok: false, message: "Лобби закрыто." } };
 				library.add(pack);
 				choose(pack.id);
+				// «Изменить» changes the pack: the version before it does not stay beside it.
+				if (t.replaces && t.replaces !== pack.id && t.replaces !== game?.pack.id && packOf(t.replaces)?.source?.kind === "editor") removePack(t.replaces);
 				return { status: 200, body: { ok: true, pack: summary(pack) } };
 			} catch (error) {
 				const message =

@@ -7,7 +7,7 @@ import type { Session } from "./session.js";
 export interface Accepted {
 	ok?: boolean;
 	message?: string;
-	pack?: { name: string; questions: number };
+	pack?: { id: string; name: string; questions: number; missing?: number };
 }
 /** `token`: one use, given by the program over the room's connection. */
 export function post(token: string, body: Blob, progress?: (share: number) => void) {

@@ -6,7 +6,7 @@ import type { Draft, DraftQuestion, DraftRound } from "../write.js";
 import { keepLight, post } from "./files.js";
 import { openSession } from "./session.js";
 import { defaultRules, defaultTimes, gameTypes, type RuleItem, type Rules, ruleGroups, timeItems } from "./rules.js";
-import { act, byId, calm, confirmDialog, count, h, present, rebuild, statusBanner, toast } from "./ui.js";
+import { act, byId, calm, confirmDialog, count, h, rebuild, statusBanner, toast } from "./ui.js";
 
 const session = openSession();
 const params = new URLSearchParams(location.search);
@@ -53,8 +53,9 @@ session.onFrame((frame: AppFrame) => {
 	}
 	if (frame.draft) {
 		if (frame.draft.draft) {
-			draft = frame.draft.draft as Draft;
+			draft = { ...(frame.draft.draft as Draft), from: frame.draft.pack };
 			saveDraft();
+			keepSaved();
 			tab = "editor";
 			paintPacks(true);
 		} else toast("Этот пак можно только заменить новым: исходник не сохранился.", "error");
@@ -65,7 +66,7 @@ const update = calm(paint), updatePacks = calm(() => paintPacks());
 function paint() {
 	paintGame();
 	paintPeople();
-	if (tab !== "editor") paintPacks();
+	paintPacks();
 	const pack = lobby?.pack;
 	packLine.textContent = pack ? pack.name : "";
 	const join = lobby?.join;
@@ -340,7 +341,12 @@ function paintPeople() {
 
 function paintPacks(force = false) {
 	if (!lobby) return;
-	if (tab === "editor" && !force) return;
+	if (tab === "editor" && !force) {
+		// The editor is not drawn anew under the hands; only its button learns that the room is ready again.
+		const save = packsBox.querySelector<HTMLButtonElement>("[data-save]");
+		if (save) save.disabled = Boolean(lobby.busy);
+		return;
+	}
 	const tabs = h(
 		"div",
 		{ class: "tabs", role: "tablist" },
@@ -367,7 +373,7 @@ function paintPacks(force = false) {
 	);
 	const busy = lobby.busy ? h("p", { class: "quiet loading", text: lobby.busy }) : null;
 	const body = tab === "mine" ? minePanel() : tab === "storage" ? storagePanel() : editorPanel();
-	packsBox.replaceChildren(...([tabs, busy, ...body].filter(present) as Node[]));
+	rebuild(packsBox, () => [tabs, busy, ...body]);
 }
 
 function minePanel(): (Node | null)[] {
@@ -411,6 +417,7 @@ function packCard(p: Pack, l: LobbyView) {
 			h("span", { class: "badge", text: count(p.rounds, "раунд", "раунда", "раундов") }),
 			h("span", { class: "badge", text: count(p.questions, "вопрос", "вопроса", "вопросов") }),
 			p.media ? h("span", { class: "badge", text: count(p.media, "файл", "файла", "файлов") }) : null,
+			p.missing ? h("span", { class: "badge warn", title: "Вопросы называют эти картинки, звуки или видео, а в архиве их нет", text: `Нет в паке: ${count(p.missing, "файл", "файла", "файлов")}` }) : null,
 			h("span", { class: "badge", text: megabytes(p.bytes) }),
 		),
 		h(
@@ -419,7 +426,7 @@ function packCard(p: Pack, l: LobbyView) {
 			chosen
 				? h("span", { class: "chip good", text: "Выбран" })
 				: h("button", { type: "button", text: "Выбрать", disabled: l.running, onclick: () => void act(session, "pack", { pack: p.id }) }),
-			p.source === "editor" && session.local ? h("button", { type: "button", text: "Изменить", onclick: () => void act(session, "draft", { pack: p.id }) }) : null,
+			p.source === "editor" && session.local ? h("button", { type: "button", text: "Изменить", onclick: () => void edit(p) }) : null,
 			h("button", {
 				type: "button",
 				class: "ghost",
@@ -448,8 +455,10 @@ async function upload(file: File) {
 	});
 	uploading = undefined;
 	paintPacks();
-	if (result.ok && result.pack) toast(`Пак «${result.pack.name}» готов: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
-	else toast(result.message ?? "Не удалось загрузить пак.", "error");
+	if (result.ok && result.pack) {
+		toast(`Пак «${result.pack.name}» готов: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
+		if (result.pack.missing) toast(`В архиве нет ${count(result.pack.missing, "файла", "файлов", "файлов")}, которые называют вопросы. Проверьте пак до игры.`, "error");
+	} else toast(result.message ?? "Не удалось загрузить пак.", "error");
 }
 
 // ---------- the question library (SIStorage) ----------
@@ -687,10 +696,34 @@ const blankRound = (n: number): DraftRound => ({
 	name: `Раунд ${n}`,
 	themes: [{ name: "", questions: [1, 2, 3, 4, 5].map((i) => blankQuestion(i * 100 * n)) }],
 });
-let draft: Draft = loadDraft();
-function loadDraft(): Draft {
+/** `from` is the pack of the library this one was opened from: saving changes it. */
+type OpenDraft = Draft & { from?: string };
+let draft: OpenDraft = loadDraft();
+/** The text as the library has it: another pack may be opened over it without a question. */
+function keepSaved() {
 	try {
-		const saved = JSON.parse(localStorage.getItem(editorKey) ?? "null") as Draft | null;
+		localStorage.setItem(`${editorKey}/saved`, JSON.stringify(draft));
+	} catch {}
+}
+function unsaved() {
+	const written = draft.name || draft.rounds.some((r) => r.themes.some((t) => t.name || t.questions.some((q) => q.text || q.right.some(Boolean))));
+	try {
+		return Boolean(written) && localStorage.getItem(`${editorKey}/saved`) !== JSON.stringify(draft);
+	} catch {
+		return Boolean(written);
+	}
+}
+async function edit(p: Pack) {
+	if (draft.from === p.id || !unsaved() || (await confirmDialog({ title: `Открыть «${p.name}»?`, text: "В редакторе остался несохранённый пак. Он пропадёт.", action: "Открыть", danger: true }))) {
+		if (draft.from === p.id && unsaved()) {
+			tab = "editor";
+			paintPacks(true);
+		} else await act(session, "draft", { pack: p.id });
+	}
+}
+function loadDraft(): OpenDraft {
+	try {
+		const saved = JSON.parse(localStorage.getItem(editorKey) ?? "null") as OpenDraft | null;
 		if (saved && Array.isArray(saved.rounds)) return saved;
 	} catch {}
 	return { name: "", authors: [], rounds: [blankRound(1)] };
@@ -823,7 +856,7 @@ function editorPanel(): (Node | null)[] {
 			draft.rounds.length < 10
 				? h("button", { type: "button", text: "+ раунд", onclick: () => { draft.rounds.push(blankRound(draft.rounds.length + 1)); saveDraft(); paintPacks(true); } })
 				: null,
-			h("button", { type: "button", class: "primary", text: "Сохранить пак", disabled: Boolean(lobby?.busy), onclick: () => void saveToLibrary() }),
+			h("button", { type: "button", class: "primary", "data-save": true, text: "Сохранить пак", disabled: Boolean(lobby?.busy), onclick: () => void saveToLibrary() }),
 			h("button", {
 				type: "button",
 				class: "ghost",
@@ -841,10 +874,14 @@ function editorPanel(): (Node | null)[] {
 }
 
 async function saveToLibrary() {
-	const ack = await act(session, "draft-token");
+	const ack = await act(session, "draft-token", draft.from ? { pack: draft.from } : {});
 	if (!ack.ok || !ack.token) return;
-	const result = await post(ack.token, new Blob([JSON.stringify(draft)]));
+	const { from: _from, ...sent } = draft;
+	const result = await post(ack.token, new Blob([JSON.stringify(sent)]));
 	if (result.ok && result.pack) {
+		draft.from = result.pack.id;
+		saveDraft();
+		keepSaved();
 		toast(`Пак «${result.pack.name}» сохранён и выбран: ${count(result.pack.questions, "вопрос", "вопроса", "вопросов")}.`);
 		tab = "mine";
 		paintPacks(true);

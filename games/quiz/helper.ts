@@ -12,7 +12,7 @@ export interface HelperCommand {
 
 export type HelperEvent =
 	| { op: "ready" }
-	| { op: "joined"; peer: string; result: string }
+	| { op: "joined"; peer: string; result: string; role?: string | null }
 	| { op: "receive"; peer: string; text: string; system: boolean; sender: string }
 	| { op: "persons"; persons: { name: string; role: string; online: boolean }[] }
 	| { op: "stage"; stage: string; name: string; current: number; total: number }

@@ -1,8 +1,8 @@
 // One Showbase lobby of the original SIGame («Своя игра»). The Host's Node room starts this process,
 // writes one JSON command per line to stdin and reads one JSON event per line from stdout:
 //   in:  start {folder, media, mediaDir, name, language, showman, players, computers, rules, time}
-//        join {peer, name, role: Player|Showman|Viewer, male}   send {peer, text}   leave {peer}   stop
-//   out: ready, joined {peer, result}, receive {peer, text, system, sender}, persons {persons},
+//        join {peer, name, role: Player|Showman|Viewer, male, seat, back}   send {peer, text}   leave {peer}   stop
+//   out: ready, joined {peer, result, role}, receive {peer, text, system, sender}, persons {persons},
 //        stage {stage, name, current, total}, report {results, completed, seconds, package}, kick {name},
 //        error {message}
 // The engine (games/sigame/engine) is unchanged; this file is the Showbase side of the bridge, written
@@ -88,8 +88,8 @@ namespace Showbase.SIGame
 
         public void Error(string message) => Emit(new JsonObject { ["op"] = "error", ["message"] = message });
 
-        public void Joined(string peer, string result) =>
-            Emit(new JsonObject { ["op"] = "joined", ["peer"] = peer, ["result"] = result });
+        public void Joined(string peer, string result, SIData.GameRole? role = null) =>
+            Emit(new JsonObject { ["op"] = "joined", ["peer"] = peer, ["result"] = result, ["role"] = role?.ToString() });
     }
 
     public static class Json

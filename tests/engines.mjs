@@ -6,7 +6,7 @@ import { zip } from "../dist/tests/fixtures/quiz-zip.js";
 import { png } from "../dist/tests/fixtures/quiz-packs.js";
 import { findHelper } from "../dist/games/quiz/helper.js";
 import { browsers } from "./engines/drivers.mjs";
-import { stand, tone } from "./stand.mjs";
+import { sleep, stand, tone } from "./stand.mjs";
 
 const engine = process.env.SHOWBASE_ENGINE ?? "chrome";
 const wide = { width: 1280, height: 800 };
@@ -228,8 +228,16 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await player.click({ css: ".roundTable.selectable .questHeader.active > *", text: "100" });
 		// The picture travels to the player over the same direct channel.
 		await player.see({ css: "img[src^='blob:']" });
-		await player.click({ css: "button.can-press" });
-		await owner.see({ css: "button.validationButton.acceptButton" });
+		// The button lights up a moment before it may be pressed, and a slow phone presses late: a person presses until it counts.
+		const heard = owner.see({ css: "button.validationButton.acceptButton" });
+		let answers = false, presses = 0;
+		heard.finally(() => { answers = true; }).catch(() => {});
+		while (!answers) {
+			if (await player.click({ css: "button.can-press", enabled: true }, 1500).then(() => true, () => false)) presses++;
+			await Promise.race([heard, sleep(2500)]).catch(() => {});
+		}
+		t.diagnostic(`presses of the button: ${presses}`);
+		await heard;
 		// In the narrow side panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
 		await owner.read(() => [...document.querySelectorAll("button.validationButton.acceptButton")].find((e) => e.getClientRects().length).click());
 		await owner.see({ css: "body", part: "Игрок: +100" });

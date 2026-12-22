@@ -1248,11 +1248,20 @@ export const sendChatMessage = createAsyncThunk(
 		const dataContext = thunkAPI.extra as DataContext;
 		const text = state.room2.chat.message;
 
-		if (text.length > 0) {
-			dataContext.game.say(text);
+		if (!text.trim()) {
+			return;
 		}
 
 		thunkAPI.dispatch(room2Slice.actions.setChatMessage(''));
+
+		// A line that did not leave (the connection broke) comes back to the field, unless the person writes another one.
+		if (!(await dataContext.game.say(text).catch(() => false))) {
+			if (!(thunkAPI.getState() as State).room2.chat.message) {
+				thunkAPI.dispatch(room2Slice.actions.setChatMessage(text));
+			}
+
+			return;
+		}
 
 		// Temporarily
 		thunkAPI.dispatch(addToChat({

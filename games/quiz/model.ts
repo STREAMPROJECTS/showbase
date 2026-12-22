@@ -79,6 +79,8 @@ export interface StoredPack {
 	/** Archive path of a media file ("Images/cat.jpg") → sha256 of the file in the media store. */
 	files: Record<string, string>;
 	media: Record<string, PackMedia>;
+	/** How many files the questions name and the archive did not give. */
+	missing?: number | undefined;
 	/** Where the pack came from, shown in the library. */
 	source?: { kind: "demo" | "upload" | "editor" | "storage"; url?: string } | undefined;
 }
@@ -91,6 +93,7 @@ export interface PackSummary {
 	questions: number;
 	bytes: number;
 	media: number;
+	missing?: number | undefined;
 }
 
 /** A person at the table, as the original web client expects it. */
@@ -176,6 +179,8 @@ export interface AppFrame {
 	persons?: PersonInfo[];
 	/** The game ended for this person: the reason to show. */
 	closed?: string;
+	/** With `closed`: the organizer sent this person away, the game itself goes on. */
+	removed?: boolean;
 	storage?: StorageView[];
 	draft?: { pack: string; draft: unknown };
 	ack?: string;

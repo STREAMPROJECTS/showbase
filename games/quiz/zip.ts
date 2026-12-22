@@ -22,6 +22,21 @@ export interface ZipLimits {
 	directoryBytes: number;
 }
 
+/**
+ * Bit 11 says UTF-8, and many programs forget to set it: a name that reads as UTF-8 is UTF-8. Otherwise it is the DOS
+ * code page, which Windows and the older archivers use for Russian names.
+ */
+function entryName(raw: Buffer, utf8: boolean) {
+	let name: string;
+	try {
+		name = new TextDecoder("utf-8", { fatal: !utf8 }).decode(raw);
+	} catch {
+		name = new TextDecoder("ibm866").decode(raw);
+	}
+	// Some Windows programs write their own slash.
+	return name.replaceAll("\\", "/");
+}
+
 async function readAt(file: FileHandle, position: number, length: number) {
 	const buffer = Buffer.alloc(length);
 	let done = 0;
@@ -98,11 +113,8 @@ export async function readDirectory(
 			)
 				throw new ZipError("Архивы ZIP64 не поддерживаются");
 			const raw = directory.subarray(at + 46, at + 46 + nameLength);
-			// Bit 11 says UTF-8; older tools write ASCII (packs escape other names as %XX).
-			const name =
-				flags & 0x800 ? raw.toString("utf8") : raw.toString("latin1");
 			entries.push({
-				name,
+				name: entryName(raw, (flags & 0x800) !== 0),
 				method,
 				crc,
 				compressed,

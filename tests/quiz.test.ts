@@ -67,6 +67,52 @@ test("a v5 pack: the counts for the library and the media of every kind", async 
 	expect(parsed.rounds[0]?.themes[0]?.questions[1]).toMatchObject({ type: "secret", theme: "Секретная тема" });
 });
 
+const oneQuestion = (...items: string[]) =>
+	`<package name="Пак" version="5"><rounds><round name="Р"><themes><theme name="Т"><questions><question price="100"><params><param name="question" type="content">${items
+		.map((name) => `<item type="image" isRef="True">${name}</item>`)
+		.join("")}</param></params><right><answer>да</answer></right></question></questions></theme></themes></round></rounds></package>`;
+test("names written by old archivers keep their pictures; what the archive does not hold is counted", async () => {
+	const content = { name: "content.xml", data: oneQuestion("кот.png", "нет такого.png", "схема.svg") };
+	const raw = (bytes: Buffer) => bytes.toString("latin1");
+	const cat866 = Buffer.concat([Buffer.from("Images/"), Buffer.from([0xaa, 0xae, 0xe2]), Buffer.from(".png")]);
+	for (const [title, name] of [
+		["UTF-8 without its flag", raw(Buffer.from("Images/кот.png"))],
+		["the DOS code page", raw(cat866)],
+		["the slash of Windows", raw(Buffer.from("Images\\кот.png"))],
+	] as const) {
+		const { dir, file, media } = await packFile(zip([content, { name, data: png, flags: 0 }, { name: "Images/схема.svg", data: "<svg/>" }]));
+		const pack = await unpackPack(file, media, join(dir, "packs"));
+		expect(Object.keys(pack.files), title).toEqual(["Images/кот.png"]);
+		expect(pack.missing, title).toBe(2);
+	}
+	const { dir, file, media } = await packFile(v5Pack());
+	expect(await unpackPack(file, media, join(dir, "packs"))).not.toHaveProperty("missing");
+});
+
+test("a refused pack leaves nothing behind and takes nothing from the others", async () => {
+	const good = await packFile(zip([{ name: "content.xml", data: oneQuestion("a.png") }, { name: "Images/a.png", data: png }]));
+	const packs = join(good.dir, "packs");
+	await unpackPack(good.file, good.media, packs);
+	const before = [readdirSync(good.media), readdirSync(packs)];
+	const bytes = zip([
+		{ name: "content.xml", data: oneQuestion("a.png", "b.png", "c.png") },
+		{ name: "Images/a.png", data: png },
+		{ name: "Images/b.png", data: "BBBB", store: true },
+		{ name: "Images/c.png", data: "CCCC", store: true },
+	]);
+	bytes[bytes.indexOf("CCCC")] = 0x44;
+	const bad = join(good.dir, "bad.siq");
+	await writeFile(bad, bytes);
+	await expect(unpackPack(bad, good.media, packs)).rejects.toThrow(PackError);
+	expect([readdirSync(good.media), readdirSync(packs)]).toEqual(before);
+	// Fifty small files that promise more than a disk gives.
+	const { file, media, dir } = await packFile(
+		zip([{ name: "content.xml", data: oneQuestion("0.png") }, ...Array.from({ length: 11 }, (_, i) => ({ name: `Images/${i}.png`, data: "x", size: 100 * 1024 * 1024 }))]),
+	);
+	await expect(unpackPack(file, media, join(dir, "packs"))).rejects.toThrow(/больше 1 ГБ/);
+	expect(existsSync(media)).toBe(false);
+});
+
 test("the same media in two packs is stored once", async () => {
 	const dir = await temp();
 	const media = join(dir, "media");

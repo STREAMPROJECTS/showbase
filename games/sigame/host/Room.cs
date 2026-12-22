@@ -43,6 +43,8 @@ public sealed class Room : IAsyncDisposable
     private readonly SemaphoreSlim gate = new(1);
     private readonly Dictionary<string, Client> peers = new();
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
+    // Who runs the table now: the engine takes table changes only from this person.
+    private volatile string host;
     private bool disposed;
 
     // The engine's own computer players: the table's «Сделать ботом» picks from these, as in SIGame, and a
@@ -65,6 +67,7 @@ public sealed class Room : IAsyncDisposable
     {
         this.document = document;
         this.events = events;
+        host = room.HostName ?? "";
         node.Error += (error, warning) => Console.Error.WriteLine(error);
         game = GameRunner.CreateGame(node, room, time, rules, language, document, new EngineHost(this),
             new NoShare(), Computers(ComputerNames), Computers(["Бот-ведущий"]), [], new NoAvatars(), new NoPin(), null, room.Name);
@@ -142,9 +145,16 @@ public sealed class Room : IAsyncDisposable
                 return;
             }
             if (node.Contains(name)) { events.Joined(peer, "NameIsOccupied"); return; }
+            // «seat» is the place to sit at and «back» says it was theirs: the score belongs to the place, so a
+            // player who was away sits down exactly where they sat. Who is coming back joins beside the table
+            // first — the engine itself would put them on the first free place.
+            var seat = role == GameRole.Player && (int?)command["seat"] is { } wanted && IsFree(wanted) ? wanted : -1;
+            var back = seat >= 0 && (bool?)command["back"] == true;
             var client = new Client(name);
             client.MessageReceived += message =>
             {
+                if (message.IsSystem && message.Text.StartsWith("HOSTNAME\n", StringComparison.Ordinal))
+                    host = message.Text.Split('\n')[1];
                 events.Emit(new JsonObject
                 {
                     ["op"] = "receive", ["peer"] = peer, ["text"] = message.Text, ["system"] = message.IsSystem,
@@ -153,7 +163,7 @@ public sealed class Room : IAsyncDisposable
                 return ValueTask.CompletedTask;
             };
             client.ConnectTo(node);
-            var result = await game.AuthenticateAsync(name, (bool?)command["male"] ?? true, role, null);
+            var result = await game.AuthenticateAsync(name, (bool?)command["male"] ?? true, back ? GameRole.Viewer : role, null);
             if (result != AuthenticationResult.Ok)
             {
                 node.DeleteClient(name);
@@ -161,10 +171,19 @@ public sealed class Room : IAsyncDisposable
                 return;
             }
             peers.Add(peer, client);
-            events.Joined(peer, "Ok");
+            if (seat >= 0 && SeatOf(name) != seat && IsFree(seat))
+                await game.OnMessageReceivedAsync(new Message($"CONFIG\nSET\nplayer\n{seat}\n{name}", host,
+                    NetworkConstants.GameName));
+            events.Joined(peer, "Ok", role == GameRole.Showman ? role : SeatOf(name) >= 0 ? GameRole.Player : GameRole.Viewer);
         }
         finally { gate.Release(); }
     }
+
+    private int SeatOf(string name) =>
+        Array.FindIndex(game.GetInfo().Where(p => p.Role == GameRole.Player).ToArray(), p => p.Name == name);
+
+    private bool IsFree(int seat) =>
+        game.GetInfo().Where(p => p.Role == GameRole.Player).ElementAtOrDefault(seat) is { IsOnline: false, Name: Constants.FreePlace };
 
     public async Task SendAsync(JsonObject command)
     {

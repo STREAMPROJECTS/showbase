@@ -1,123 +1,19 @@
 // «Своя игра» inside a room: the lobby, the pack library, the SIGame library, and a real game in the
 // original SIGame engine (games/sigame/host, built with `dotnet build games/sigame/host -c Release`).
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, test } from "vitest";
-import type { AppFrame } from "../games/quiz/model.js";
-import { openQuiz, type QuizActor, type QuizApp, type QuizOptions } from "../games/quiz/showbase.js";
+import { expect, test } from "vitest";
+import { openQuiz } from "../games/quiz/showbase.js";
 import { Storage } from "../games/quiz/storage.js";
 import { parts } from "../packages/sdk/room-app.js";
-import { testPack } from "./fixtures/quiz-draft.js";
 import { png } from "./fixtures/quiz-packs.js";
+import { apps, engine, link, lobby, owner, player, savePack, screen, temp, until, wait } from "./fixtures/quiz-room.js";
 import { zip } from "./fixtures/quiz-zip.js";
 
-const engine = join(process.cwd(), "games/sigame/host/bin/Release/net10.0/win-x64/sigame-host.exe");
-const dirs: string[] = [];
-const apps: QuizApp[] = [];
-afterEach(async () => {
-	for (const app of apps.splice(0)) app.close();
-	await new Promise((done) => setTimeout(done, 300));
-	for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
-});
-async function temp() {
-	const dir = await mkdtemp(join(tmpdir(), "showbase-sigame-room-"));
-	dirs.push(dir);
-	return dir;
-}
-const site = "https://showbase.example";
-const link = (kind: "player" | "admin" | "overlay") =>
-	kind === "player" ? `${site}/quiz/?room=ABC123` : `http://127.0.0.1:47000/quiz/${kind}`;
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-function lobby(dir: string, extra: Partial<QuizOptions> = {}) {
-	const rounds: Record<string, unknown>[] = [];
-	const app = openQuiz({
-		data: join(dir, "room"),
-		library: join(dir, "library"),
-		link,
-		round: (event) => rounds.push(event),
-		host: { name: "Ведущий" },
-		helper: { command: engine, args: [] },
-		grace: 200,
-		...extra,
-	});
-	apps.push(app);
-	return { app, rounds };
-}
 
 let counter = 0;
-function screen(app: QuizApp, peer: string, actor: QuizActor) {
-	const frames: AppFrame[] = [];
-	const oversize: number[] = [];
-	const pending = new Map<string, string[]>();
-	app.connect(
-		peer,
-		actor,
-		(body) => {
-			const size = Buffer.byteLength(JSON.stringify(body));
-			if (size > 15000) oversize.push(size);
-			// Pages drop frames without the protocol version.
-			if (body.v !== 1) oversize.push(-1);
-			if (body.type === "app-part") {
-				const list = pending.get(String(body.id)) ?? [];
-				list[Number(body.i)] = String(body.s);
-				pending.set(String(body.id), list);
-				if (list.filter((x) => x !== undefined).length === Number(body.n)) {
-					pending.delete(String(body.id));
-					frames.push(JSON.parse(list.join("")) as AppFrame);
-				}
-			} else frames.push(body as unknown as AppFrame);
-		},
-		!peer.startsWith("local/"),
-	);
-	const texts = () => frames.flatMap((f) => (f.si ?? []).map((m) => m.Text));
-	return {
-		frames,
-		oversize,
-		texts,
-		lobby: () => [...frames].reverse().find((f) => f.lobby)?.lobby,
-		seat: () => [...frames].reverse().find((f) => f.seat)?.seat,
-		async send(op: string, data: Record<string, unknown> = {}, cid = `c${++counter}`) {
-			app.receive(peer, { op, cid, ...data });
-			for (let i = 0; i < 600; i++) {
-				const ack = [...frames].reverse().find((m) => m.ack === cid);
-				if (ack) return ack;
-				await wait(20);
-			}
-			throw Error(`no answer to ${op}`);
-		},
-		media(id: string, offset = 0) {
-			const before = frames.length;
-			app.receive(peer, { op: "media", id, offset });
-			return frames.slice(before).find((m) => m.media)?.media;
-		},
-	};
-}
-async function until<T>(what: string, check: () => T | undefined | false, ms = 30_000): Promise<T> {
-	const end = Date.now() + ms;
-	for (;;) {
-		const value = check();
-		if (value) return value;
-		if (Date.now() > end) throw Error(`timed out waiting for ${what}`);
-		await wait(50);
-	}
-}
-const owner: QuizActor = { id: "owner-seat", role: "owner", name: "Ведущий" };
-/** The organizer saves a pack from the editor (there is no built-in pack); it becomes the chosen one. */
-async function savePack(app: QuizApp, host: ReturnType<typeof screen>, dir: string) {
-	const file = join(dir, `pack-${++counter}.json`);
-	await writeFile(file, JSON.stringify(testPack));
-	const token = (await host.send("draft-token")).token as string;
-	const saved = await app.upload(token, file, statSync(file).size);
-	const id = (saved.body.pack as { id: string }).id;
-	await until("the chosen pack", () => host.lobby()?.packId === id);
-	return id;
-}
-const player = (id: string, name = id): QuizActor => ({ id, role: "player", name });
-
 /** A pack with one image question: one picture is the question, another the answer. */
 function imagePack(picture = png) {
 	const answer = Buffer.concat([png, Buffer.from([7])]);
@@ -397,7 +293,7 @@ test("the pack library: an own pack from the editor, choosing, deleting with its
 	expect(app.uploadAllowed(token)).toBe(4 * 1024 * 1024);
 	const saved = await app.upload(token, draftFile, statSync(draftFile).size);
 	expect(saved).toMatchObject({ status: 200, body: { ok: true, pack: { name: "Мой пак", questions: 1, source: "editor" } } });
-	const mine = (saved.body.pack as { id: string }).id;
+	let mine = (saved.body.pack as { id: string }).id;
 	await until("the chosen pack", () => host.lobby()?.packId === mine);
 	await host.send("draft", { pack: mine });
 	expect(host.frames.find((f) => f.draft)?.draft).toMatchObject({ pack: mine, draft: { name: "Мой пак" } });
@@ -410,6 +306,17 @@ test("the pack library: an own pack from the editor, choosing, deleting with its
 	await writeFile(bad, JSON.stringify({ name: "x", rounds: [{ themes: [{ name: "t", questions: [{ text: "q", right: [] }] }] }] }));
 	const token3 = (await host.send("draft-token")).token as string;
 	expect(await app.upload(token3, bad, statSync(bad).size)).toMatchObject({ status: 400, body: { message: expect.stringMatching(/Нет ответа/) } });
+
+	// «Изменить» changes the pack: the old version does not stay beside the new one. A pack is not deleted while another is being stored.
+	await writeFile(draftFile, JSON.stringify({ name: "Мой пак", rounds: [{ themes: [{ name: "Т", questions: [{ price: 100, text: "Вопрос получше?", right: ["Ответ"] }] }] }] }));
+	const change = (await host.send("draft-token", { pack: mine })).token as string;
+	const storing = app.upload(change, draftFile, statSync(draftFile).size);
+	expect(await host.send("delete-pack", { pack: mine })).toMatchObject({ ok: false, code: "BUSY" });
+	const old = mine;
+	mine = ((await storing).body.pack as { id: string }).id;
+	expect(mine).not.toBe(old);
+	await until("one pack of the two", () => host.lobby()?.packId === mine && host.lobby()?.packs?.filter((p) => p.source === "editor").length === 1);
+	expect(existsSync(join(dir, "library", "packs", old))).toBe(false);
 
 	// An uploaded pack with media; deleting the chosen pack removes its files and leaves nothing chosen.
 	const file = join(dir, "pictures.siq");
