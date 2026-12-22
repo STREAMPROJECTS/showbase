@@ -8,6 +8,11 @@ on:
       rooms:
         description: Links of the three lobbies, as rooms.json has them
         required: true
+      pages:
+        description: Pages of the site as published, or those of this branch before a release
+        type: choice
+        options: [published, checkout]
+        default: published
   # GitHub starts by hand only what it has seen once: a change of this file shows it.
   push:
     branches: ['codex/**']
@@ -45,6 +50,11 @@ jobs:
       - run: npm install --global pnpm@11.15.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: The pages of this branch
+        if: inputs.pages == 'checkout'
+        run: pnpm run build:site
+        env:
+          SHOWBASE_RELAY_ORIGIN: wss://showbase-relay.showbase-streamprojects.workers.dev
       - name: Browser engine
         if: matrix.install
         run: pnpm exec playwright-core install --with-deps ${{ matrix.install }}

@@ -4,7 +4,8 @@
 // Only the account is a stand-in: the page asks the site for a ticket and gets a name of its own instead.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { browsers } from "../engines/drivers.mjs";
 import { sleep } from "../stand.mjs";
 import { order, quiet, site, words } from "./evening.mjs";
@@ -16,11 +17,20 @@ const rooms = JSON.parse(event?.inputs?.rooms ?? process.env.SHOWBASE_ROOMS ?? "
 assert.ok(rooms, "No lobbies to go to");
 if (!process.env.SHOWBASE_LIVE_LOCAL) for (const link of Object.values(rooms)) assert.equal(new URL(link).origin, site, "A guest goes to the public site only");
 
+// An evening before a release: the pages come from this checkout (dist/site) under the address of the site, everything
+// else (the site's own answers, the server, the organizer's program) is the real thing.
+const pages = event?.inputs?.pages === "checkout" || process.env.SHOWBASE_PAGES === "checkout" ? "dist/site" : "";
+function ownPage(route) {
+	const { pathname } = new URL(route.request().url());
+	const file = join(pages, pathname.endsWith("/") ? `${pathname}index.html` : pathname);
+	return pathname.startsWith("/api/") || pathname.includes("..") || !existsSync(file) ? route.fallback() : route.fulfill({ path: file });
+}
+
 const began = Date.now();
 const say = (text) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${quiet(text)}`);
 const failures = [];
 const use = await browsers(engine, []);
-say(`${engine}: ${use.player.version}`);
+say(`${engine}: ${use.player.version}; pages: ${pages ? "of this checkout" : "of the site"}`);
 
 const over = /Ведущий убрал вас из лобби|Ссылка устарела|Не удалось подключиться к лобби/;
 const letters = [..."ОАЕИНТСРВЛКМДПУЯЫЬГЗБЧЙХЖШЮЦЩЭФЪ"];
@@ -112,6 +122,7 @@ try {
 		const { page } = await use.player.open();
 		const errors = [];
 		page.on("pageerror", (error) => errors.push(quiet(error.message)));
+		if (pages) await page.route(`${site}/**`, ownPage);
 		const ticket = randomUUID();
 		await page.route("**/api/play-ticket", (route) => route.fulfill({ json: { name, ticket } }));
 		const from = Date.now();
