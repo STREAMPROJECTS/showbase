@@ -37,7 +37,7 @@ function controls() {
 	const list = [];
 	const count = new Map();
 	// An open question or a waiting screen lies over the page: only what is on it can be pressed.
-	const over = [...document.querySelectorAll("dialog[open],[aria-modal=true],.gate.dialog,.sb-dialog,.si-wait")].filter((el) => !el.hidden && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+	const over = [...document.querySelectorAll("dialog[open],[aria-modal=true],.gate.dialog,.sb-dialog,section.dialog:has(> .dialog_closeButton),.si-wait")].filter((el) => !el.hidden && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
 	for (const old of document.querySelectorAll("[data-press]")) old.removeAttribute("data-press");
 	for (const el of (over.at(-1) ?? document).querySelectorAll("button,a[href],summary,select,input:not([type=hidden]),[role=button],[role=tab],[role=switch],[role=menuitem]")) {
 		if (el.disabled || el.closest("[inert],[aria-hidden=true]") || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
@@ -184,7 +184,7 @@ async function live(page, name, seconds) {
 	page.on("dialog", (d) => { effects.count++; d.accept(d.defaultValue()).catch(() => {}); });
 	page.on("popup", (p) => { effects.count++; p.close().catch(() => {}); });
 	for (const event of ["request", "download", "filechooser", "framenavigated", "websocket"]) page.on(event, () => effects.count++);
-	const leaves = (c) => /выйти|закрыть лобби|удалить|исключ|заблок|забан|покинуть|на сайт|главн/i.test(c.label);
+	const leaves = (c) => /^закрыть$|выйти|закрыть лобби|удалить|исключ|заблок|забан|покинуть|на сайт|главн/i.test(c.label);
 	const id = (c) => c.key.replace(/\|\d+$/, "");
 	let fresh = 0;
 	let failure = "";
