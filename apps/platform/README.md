@@ -22,6 +22,8 @@
 
 Профиль открыт всем, как в Steam. `POST /api/profile-public` `{"user":"<uuid>"}` не требует входа и отдаёт имя, картинку, оформление, клан, игры и достижения. Друзья, статус в сети, код друга, библиотека и сведения о входе в ответ не попадают. Неизвестный id получает 404. Запрос идёт методом POST, чтобы id не попадал в адреса и журналы. На Vercel его ограничивает общая квота «read». На сайте профиль открывается по адресу `/#user/<uuid>`. Для размещённого режима нужен `profile-public.sql`, его применяют после `profile-view.sql`. До этого маршрут отвечает 503.
 
+Человек удаляет свой аккаунт сам: `POST /api/account-delete` `{"confirm":true}` с сессией. Для размещённого режима нужен `account-delete.sql`, его применяют после `profile-public.sql` и до публикации сайта с этой кнопкой. До этого маршрут отвечает 503. Проверка на настоящей базе: `SHOWBASE_DB_ONLY=account node tests/platform-supabase.mjs`, около минуты. Решение: [ADR 0042](../../docs/adr/0042-first-visit.md).
+
 ## Подготовка к Supabase и Vercel
 
 `api/[action].ts` — Node.js Function для Vercel со строгой проверкой HTTPS origin. Площадки, проекты и ресурсы этим кодом не создаются. Для согласованного будущего стенда нужны переменные `SHOWBASE_PLATFORM_ORIGIN` (точный HTTPS origin сайта), `SUPABASE_URL` (HTTPS origin проекта) и `SUPABASE_PUBLISHABLE_KEY` (ключ вида `sb_publishable_…`). Административный ключ API не требуется. На локальном сайте выбор Supabase выполняется явным аргументом `supabase: {url, publishableKey}`. До такой настройки запросы к Supabase отсутствуют.

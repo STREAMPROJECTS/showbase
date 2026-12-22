@@ -410,6 +410,16 @@ export class SupabasePlatform implements PlatformStore {
 		ctx.setTokens({ access: "" });
 		return loggedOut();
 	}
+	// account-delete.sql
+	async deleteAccount(ctx: Context) {
+		await this.requireUser(ctx);
+		// account-delete.sql is not applied yet: 404, as with the other additive functions.
+		await this.call("/rest/v1/rpc/sb_delete_account", "POST", {}, ctx.tokens.access, undefined, (status) =>
+			status === 404 ? new PlatformError(503, "Удаление аккаунта появится после обновления сервера.") : undefined,
+		);
+		ctx.setTokens({ access: "" });
+		return loggedOut();
+	}
 	private async requireUser(ctx: Context) {
 		const user = await this.user(ctx);
 		if (!user) throw new PlatformError(401, "Войдите в аккаунт.");

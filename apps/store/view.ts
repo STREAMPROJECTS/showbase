@@ -118,17 +118,20 @@ export function gameTokens(games: Game[]) {
 		`<a class="game-token" data-tone="${tone(game)}" href="${gameLink(game)}" aria-label="${html(game.title)}" title="${html(game.title)}"><img width="88" height="88" src="${sticker(game)}" alt=""></a>`
 	).join('<span class="token-or" aria-hidden="true">или</span>');
 }
-// Facts the page can prove: the catalogue count, plus live counts filled in from the lobby and stream feeds.
+// Facts the page can prove. The live counts come from the lobby and stream feeds and are shown once there is something to count.
 export function ticker(games: Game[]) {
 	const facts = [
 		["Игр в каталоге", '<b data-stat="games">' + games.length + "</b>"],
-		["Открытых лобби", '<b data-stat="lobbies">—</b>'],
-		["В эфире", '<b data-stat="streams">—</b>'],
-		["Игрокам не нужна установка", ""],
-		["Вход по коду или ссылке", ""],
+		["Открытых лобби", '<b data-stat="lobbies"></b>', "hidden"],
+		["В эфире", '<b data-stat="streams"></b>', "hidden"],
+		["Игрокам не нужна установка"],
+		["Вход по коду или ссылке"],
+		["Готовая сцена для OBS"],
+		["Все игры бесплатны"],
 	];
-	const row = facts.map(([label, value]) => `<span class="fact">${label}${value}</span>`).join('<i aria-hidden="true"></i>');
-	return `<section class="ticker" aria-label="Showbase сейчас"><div class="ticker-track"><div class="ticker-row">${row}</div><div class="ticker-row" aria-hidden="true">${row}</div></div></section>`;
+	// Four rows: the band moves by two of them, and two must cover a wide screen, or its end stays empty.
+	const row = facts.map(([label, value = "", hidden = ""]) => `<span class="fact" ${hidden}>${label}${value}</span><i aria-hidden="true"></i>`).join("");
+	return `<section class="ticker" aria-label="Showbase сейчас"><div class="ticker-track"><div class="ticker-row">${row}</div>${`<div class="ticker-row" aria-hidden="true">${row}</div>`.repeat(3)}</div></section>`;
 }
 export function home(games: Game[]) {
 	return `<section class="playbar">
@@ -137,9 +140,14 @@ export function home(games: Game[]) {
 		<div class="join-strip">${joinForm()}</div></section>
 	${ticker(games)}
 	<section class="discovery" aria-label="Игры">${homeShelf(games)}</section>
-	<div class="community"><section>${section("Публичные лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
-	<section>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>`;
+	<div class="community"><section hidden>${section("Публичные лобби","#lobbies","Все лобби")}${lobbyRegion()}</section>
+	<section hidden>${section("Сейчас в эфире","#streams","Все эфиры")}${liveRegion()}</section></div>
+	<section class="home-how">${section("Как провести игру","#download","Скачать для Windows")}${hostSteps()}</section>`;
 }
+// The way of an organizer, on the home page and beside the download.
+const hostSteps = () => `<ol class="steps"><li><b>Установите Showbase Host</b><p>Это программа для Windows 10 и 11. Она нужна только ведущему.</p></li>
+	<li><b>Выберите игру</b><p>Войдите через Twitch, откройте игру в программе и нажмите «Установить». Все игры уже внутри, ждать загрузки не придётся.</p></li>
+	<li><b>Создайте лобби</b><p>Отправьте ссылку или код в чат. Игроки входят в браузере с телефона или компьютера.</p></li></ol>`;
 const guides: Record<string, {intro: string; steps: string[]}> = {
 	"quiz-board": {
 		intro: "Оригинальная «Своя игра». На табло темы и цены: ведущий открывает вопрос, кто первым нажал кнопку, тот и отвечает.",
@@ -201,21 +209,39 @@ export function auth(twitch: boolean, returnTo: string, message: string) {
 		(twitch
 			? `<a class="button twitch" href="/api/twitch/start?returnTo=${encodeURIComponent(returnTo)}">Войти через Twitch ${icon("arrow")}</a>`
 			: '<p class="notice" role="status">Вход через Twitch временно недоступен. Попробуйте позже.</p><button type="button" class="button secondary retry" data-retry>Проверить ещё раз</button>') +
-		"</div>";
+		'<a class="textlink" href="#data">Какие данные хранит Showbase</a></div>';
 }
-export function download(url: string) {
+export function download(url: string, bytes = 0) {
+	const version = /\/v(\d+\.\d+\.\d+)\//.exec(url)?.[1];
+	const facts = [version && `Версия ${version}`, bytes > 0 && `${Math.round(bytes / 1048576)} МБ`].filter(Boolean).join(" · ");
 	return (
-		heading("Скачать клиент") +
-		'<section class="download-panel"><div class="big-mark"><img src="/brand.webp" alt=""></div><div><p class="kicker">WINDOWS x64</p><h2>Showbase Host</h2><p class="lead">Ваша библиотека игр, приглашения и управление лобби в одном приложении.</p>' +
+		heading("Скачать Showbase Host", "Программа нужна только ведущему. Игроки и зрители открывают ссылку в браузере.") +
+		'<section class="download-panel"><div class="big-mark"><img src="/brand.webp" alt=""></div><div><p class="kicker">WINDOWS 10 И 11</p><h2>Showbase Host</h2><p class="lead">Игры, приглашения и управление лобби в одном приложении.</p>' +
 		(url
 			? '<a class="button primary" href="' +
 				html(url) +
 				'">' +
 				icon("download") +
-				' Скачать для Windows</a>'
+				' Скачать для Windows</a>' +
+				(facts ? `<p class="download-facts">${html(facts)}</p>` : "")
 			: '<p class="notice">Установщик ещё не опубликован на этом стенде.</p>') +
-		'</div></section><div class="section-title"><h2>Как провести игру</h2></div><ol class="steps"><li><b>Установите Host</b><p>Откройте установщик на компьютере организатора.</p></li><li><b>Выберите игру</b><p>Откройте магазин Host и нажмите «Установить» у доступного модуля.</p></li><li><b>Создайте лобби</b><p>Отправьте участникам ссылку. Они играют в браузере.</p></li></ol>'
+		'</div></section><div class="section-title"><h2>Как провести игру</h2></div>' + hostSteps()
 	);
+}
+// What is written here is what the database (apps/platform/*.sql) and the programs do; change them together.
+const issues = "https://github.com/STREAMPROJECTS/showbase/issues";
+export function dataPage() {
+	const blocks: [string, string][] = [
+		["Что даёт Twitch", "При входе Twitch передаёт номер вашего аккаунта, имя, картинку и почту. Пароль остаётся у Twitch. Почту мы никому не показываем и писем не присылаем."],
+		["Что хранит Showbase", "Имя и оформление профиля, загруженную картинку, библиотеку, друзей и клан, статистику игр и достижения, список ваших компьютеров с Showbase Host. Пока открыто лобби, хранятся его код и игра."],
+		["Что видят другие", "Профиль открыт всем: имя, картинка, оформление, клан, игры и достижения. Код друга, список друзей, почта и компьютеры не показываются. Открытое лобби видно в списке, только если ведущий сделал его публичным."],
+		["Где идёт игра", "На компьютере ведущего. Браузер игрока соединяется с ним напрямую или через сервер связи Showbase. Ответы, карточки и чат хранятся у ведущего. На Showbase приходит только итог партии для статистики: игра, место, победа и время."],
+		["Файлы cookie и реклама", "Cookie нужны только для входа. Рекламы, счётчиков посещений и чужих скриптов на сайте нет. Сетевой адрес, как у любого сайта, видят площадки, на которых он работает: Vercel, Supabase и Cloudflare."],
+		["Как удалить аккаунт", 'В <a href="#profile">профиле</a> внизу есть кнопка «Удалить аккаунт». Аккаунт и всё, что с ним связано, исчезнут сразу. Записи партий на компьютерах ведущих остаются у них.'],
+	];
+	return heading("Данные и связь", "Что Showbase знает о вас и куда написать.") +
+		`<div class="data-list">${blocks.map(([title, text]) => `<section><h2>${title}</h2><p>${text}</p></section>`).join("")}</div>
+		<section class="dev-intro"><h2>Нашли ошибку или есть вопрос?</h2><p>Напишите на GitHub. Обращения видны всем, поэтому не указывайте в них личные данные и ссылки ведущего.</p><a class="button secondary" href="${issues}" target="_blank" rel="noopener">Написать на GitHub ${icon("external")}</a></section>`;
 }
 export function developers() {
 	return (

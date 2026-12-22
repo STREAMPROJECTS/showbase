@@ -936,9 +936,36 @@
 .sb-dialog-actions button{flex:1;margin-top:0}
 .sb-dialog-actions .sb-primary{background:#f5c542;color:#1c1830}`;
 	document.head.append(style);
+	/** Is the lobby of this link away? Asked at the door, so that nobody signs in for a lobby that is over. No answer is no «yes». */
+	function away() {
+		return new Promise((resolve) => {
+			const target = new URL("/room", relay);
+			if (target.hostname.endsWith(".workers.dev")) target.searchParams.set("room", room);
+			const socket = new WebSocket(target);
+			const done = (answer) => {
+				clearTimeout(timer);
+				socket.onclose = null;
+				socket.close();
+				resolve(answer);
+			};
+			const timer = setTimeout(done, 6000, false);
+			socket.onopen = () => socket.send(JSON.stringify({ v: 1, type: "join", room, role, name: roles[role], proof: hex(), resume: false }));
+			socket.onmessage = (event) => {
+				let said;
+				try {
+					said = JSON.parse(event.data);
+				} catch {
+					return;
+				}
+				// The grant is not used: nobody enters.
+				if (said?.type === "reject" || said?.type === "grant") done(["HOST_OFFLINE", "ROOM_NOT_FOUND"].includes(said.code));
+			};
+			socket.onclose = () => done(false);
+		});
+	}
 	async function choose() {
 		// Players join an internet lobby with their Twitch account only.
-		if (local || role !== "player" || page !== "game") return;
+		if (local || role !== "player" || page !== "game" || !/^[A-F0-9]{8}$/.test(room)) return;
 		await accountReady;
 		if (account || !signedOut) return;
 		await new Promise(() => {
@@ -949,6 +976,17 @@
 				gate.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="sb-gate-title"><img src="/lotomal/lotomal-mark.svg" alt=""><h2 id="sb-gate-title">Лотомаль</h2><p>Играем по Twitch: войдите, и ведущий увидит ваш ник и аватар, а победы и достижения попадут в профиль Showbase.</p><a href="/api/twitch/start?returnTo=${back}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0 1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z"/></svg>Войти через Twitch</a></section>`;
 				document.body.append(gate);
 				gate.querySelector("a").focus();
+				const title = gate.querySelector("h2"), text = gate.querySelector("p");
+				const usual = [title.textContent, text.textContent];
+				// The organizer may come later: the words change by themselves.
+				void (async () => {
+					for (let n = 0; n < 60 && gate.isConnected; n++) {
+						const closed = !document.hidden && (await away());
+						[title.textContent, text.textContent] = closed ? ["Лобби сейчас закрыто", `Проверьте код ${room}: ведущий не в сети или игра уже закончилась. Можно войти заранее — игра откроется сама, когда лобби появится.`] : usual;
+						if (!closed && !document.hidden) return;
+						await new Promise((next) => setTimeout(next, 15000));
+					}
+				})();
 			};
 			if (document.body) show();
 			else document.addEventListener("DOMContentLoaded", show, { once: true });

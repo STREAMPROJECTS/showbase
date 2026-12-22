@@ -87,6 +87,7 @@ run(csc, [
 	buildInfo,
 	resolve("apps/desktop/Host.cs"),
 	resolve("apps/desktop/ClientShell.cs"),
+	resolve("apps/desktop/Look.cs"),
 	resolve("apps/desktop/HostDesign.cs"),
 	`/resource:${resolve("apps/desktop/assets/showbase-control.ttf")},showbase-control.ttf`,
 	`/resource:${resolve("apps/desktop/assets/showbase-display.ttf")},showbase-display.ttf`,
@@ -94,10 +95,24 @@ run(csc, [
 	`/resource:${resolve("apps/store/identity/licenses/geist.txt")},geist-OFL.txt`,
 	`/resource:${resolve("apps/desktop/assets/showbase-text.ttf")},showbase-text.ttf`,
 	`/resource:${resolve("apps/desktop/assets/navigation.png")},navigation.png`,
+	`/resource:${resolve("apps/desktop/assets/brand.png")},brand.png`,
 	resolve("apps/desktop/Updates.cs"),
 	resolve("apps/desktop/RoundReports.cs"),
 	`/resource:${resolve("apps/desktop/assets/release-public.xml")},release-public.xml`,
 ]);
+// The installer and Uninstall.exe are one source (Setup.cs): the second has no packed application inside.
+const setup = (output, ...more) => run(csc, [
+	...base,
+	"/r:System.IO.Compression.dll",
+	"/r:Microsoft.CSharp.dll",
+	...["showbase-control.ttf", "showbase-display.ttf", "showbase-text.ttf", "brand.png"].map((name) => `/resource:${resolve("apps/desktop/assets", name)},${name}`),
+	`/out:${output}`,
+	...more,
+	buildInfo,
+	resolve("apps/desktop/Setup.cs"),
+	resolve("apps/desktop/Look.cs"),
+]);
+setup(join(payload, "Uninstall.exe"));
 const copy = (from, to) => {
 	mkdirSync(dirname(to), { recursive: true });
 	cpSync(from, to, { recursive: true, dereference: true });
@@ -309,15 +324,7 @@ const installer = join(
 		? `Showbase-${deployment.scope}-Setup.exe`
 		: "Showbase-Alpha-Setup.exe",
 );
-run(csc, [
-	...base,
-	"/r:System.IO.Compression.dll",
-	"/r:Microsoft.CSharp.dll",
-	`/resource:${zip},payload.zip`,
-	`/out:${installer}`,
-	buildInfo,
-	resolve("apps/desktop/Setup.cs"),
-]);
+setup(installer, `/resource:${zip},payload.zip`);
 if (!deployment.scope || fieldPilot) copy(join(payload, "build-manifest.json"), join(out, "build-manifest.json"));
 if (fieldPilot) {
 	const checksums = readdirSync(out).filter(name => name === "build-manifest.json" ||

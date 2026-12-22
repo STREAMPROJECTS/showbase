@@ -139,7 +139,10 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		await input.fill("A1B2");
 		await input.evaluate(el => el.setSelectionRange(2, 2));
 		releaseScript();
-		await cold.getByText("Публичных лобби пока нет").waitFor();
+		// Nobody plays now: the home page keeps quiet about it, the page of lobbies says so.
+		await cold.locator("#live-list .empty").waitFor({ state: "attached" });
+		assert.equal(await cold.locator(".community").isVisible(), false);
+		assert.deepEqual(await cold.locator(".ticker-row").first().locator(".fact:visible b").allTextContents(), ["3"]);
 		assert.equal(await input.inputValue(), "A1B2");
 		assert.ok(await input.evaluate(el => document.activeElement === el && el.selectionStart === 2));
 	} finally {
@@ -178,7 +181,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByText(/Чтобы провести игру, скачайте/).waitFor();
 	assert.equal(await p.getByText(/Установка (станет доступна|откроется)/).count(), 0);
 	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).click();
-	await p.getByRole("heading", { name: "Скачать клиент" }).waitFor();
+	await p.getByRole("heading", { name: "Скачать Showbase Host", level: 1 }).waitFor();
 	await page("catalog", "Каталог игр");
 	// Every game is out: there is nothing to choose from, so there are no buttons for it.
 	assert.equal(await p.locator(".game-card").count(), 3);
@@ -192,7 +195,17 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("searchbox").fill("неизвестное название");
 	await p.getByText("Игры не найдены").waitFor();
 	await p.getByRole("button", { name: "Сбросить фильтры" }).click();
-	await page("download", "Скачать клиент", "web-download");
+	await page("data", "Данные и связь", "web-data");
+	assert.equal(await p.getByRole("link", { name: "Написать на GitHub" }).getAttribute("href"), "https://github.com/STREAMPROJECTS/showbase/issues");
+	// A messenger reads the tags and the picture, never the scripts.
+	for (const [path, picture] of [["/", "showbase"], ["/lotomal/", "lotomal"], ["/quiz/", "quiz"], ["/wheel/", "wheel"]]) {
+		const source = await (await p.request.get(origin + path + "index.html")).text();
+		assert.equal(source.split('property="og:image" content="').length, 2, path);
+		assert.match(source, new RegExp(`property="og:image" content="https://[^"]+/share/${picture}\\.png"`));
+		assert.equal((await p.request.get(`${origin}/share/${picture}.png`)).headers()["content-type"], "image/png");
+	}
+	for (const path of ["/robots.txt", "/sitemap.xml", "/favicon.ico"]) assert.equal((await p.request.get(origin + path)).status(), 200, path);
+	await page("download", "Скачать Showbase Host", "web-download");
 	const link = p.getByRole("link", { name: "Скачать для Windows" });
 	if (await link.count()) {
 		const head = await ctx.request.head(
@@ -324,6 +337,19 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.reload();
 	await p.getByRole("heading", { name: "Счётчик" }).waitFor();
 	await page("profile", "Профиль");
+	// Somebody else leaves for good: asked once more, «Отмена» changes nothing.
+	const leaving = await b.newContext();
+	await leaving.addCookies([existingLocalSession(files, origin, "Уходящий")]);
+	const last = await leaving.newPage();
+	await last.goto(origin + "/#profile");
+	const answers = [false, true];
+	last.on("dialog", (dialog) => (answers.shift() ? dialog.accept() : dialog.dismiss()));
+	await last.getByRole("button", { name: "Удалить аккаунт" }).click();
+	assert.equal((await (await last.request.get(origin + "/api/session")).json()).user.name, "Уходящий");
+	await last.getByRole("button", { name: "Удалить аккаунт" }).click();
+	await last.getByRole("heading", { name: "Игровая площадка", level: 1 }).waitFor();
+	assert.equal((await (await last.request.get(origin + "/api/session")).json()).user, null);
+	await leaving.close();
 	await p.getByRole("button", { name: "Выйти из аккаунта" }).click();
 	await p
 		.getByRole("heading", { name: "Игровая площадка", level: 1 })
@@ -427,11 +453,11 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("heading", { name: "Каталог игр", exact: true }).waitFor();
 	await p.getByText("Аккаунт недоступен", { exact: true }).waitFor();
 	await page("profile", "Аккаунт временно недоступен");
-	await page("download", "Скачать клиент");
+	await page("download", "Скачать Showbase Host");
 	await p.route("**/api/catalog", (r) => r.fulfill({ json: { games: null } }));
 	await p.reload();
 	await p
-		.getByRole("heading", { name: "Скачать клиент", exact: true })
+		.getByRole("heading", { name: "Скачать Showbase Host", level: 1, exact: true })
 		.waitFor();
 	await page("catalog", "Нет связи с платформой");
 	await p.unroute("**/api/session");

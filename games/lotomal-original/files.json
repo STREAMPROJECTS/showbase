@@ -31,12 +31,12 @@
   "public/sticker-spruce.webp": "302f3a345064df27ddb8cc01a633babcb27961e6df317d42a0781557c1302ae9",
   "public/sticker-tickets.webp": "d6d372f90d1a85ee9aa3b19b1a1935c1756fa2b8ad5956de96805887566af555",
   "public/themes.css": "52c044a9d21ed39905f601993601abd3c7dd7e4857a4a263dbd4d05d6424210b",
-  "rules/game.js": "fddc3e09dccd2d24dff3c7b74b2035d67ae3776eee17d388586bea29d29fe4f0",
+  "rules/game.js": "f3c0c5fb864d417800ab5285de4509bb1d89e2f7da2b48d8b0de43888740ee43",
   "rules/hub.js": "720690b28d695f6a900d70b7beca82ee094f6154422a0c75240339c0a3d782fb",
   "rules/package.json": "a7f9006b16f687ab9804b8e6d3299626ee5f8709ce5456c3f3f6b6839871464c",
   "rules/rows.js": "957a300cfac8d9336aea3fe8229e52c4d5ebd57d83fdf1e5fb8e94dc21a59645",
   "rules/util.js": "cf6a900108a0e1d6faba10ff374767338a6276117ff91c466ad2fbbc5b1225e4",
-  "showbase-session.js": "3c946e1ac3754cebe8f622c5e7fd8d9324e827b44548776b6244b97a5674b758",
+  "showbase-session.js": "5d591dfd2a3fc457a92125b350f6867f2e010296613c46a9e89b80fa2ab99431",
   "showbase.mjs": "58f11ac7a6ad530b3f91ac76ef3eec1bf6ecbec52fb0ff0e31a210ccd5d38d70",
   "state.mjs": "f96c713da82f6440a2822a15a6336fa2bc0aa56da2e904384abdd270beedaacb"
 }

@@ -3,6 +3,7 @@ import {
 	auth,
 	cards,
 	categoryLabel,
+	dataPage,
 	developers,
 	download,
 	empty,
@@ -193,7 +194,7 @@ function route() {
 }
 function updateAccountLink(path: string) {
 	const guest = !accountError && !session.user;
-	const destination = /^(?:home|catalog|library|lobbies|streams|download|developers|settings|game\/[\w.-]+|streamer\/[\w.-]+|user\/[0-9a-f-]{36})$/.test(path) ? "#" + path : afterLogin || "#profile";
+	const destination = /^(?:home|catalog|library|lobbies|streams|download|data|developers|settings|game\/[\w.-]+|streamer\/[\w.-]+|user\/[0-9a-f-]{36})$/.test(path) ? "#" + path : afterLogin || "#profile";
 	profile.href = guest ? (twitchAvailable ? "/api/twitch/start?returnTo=" + encodeURIComponent(destination) : "#login") : "#profile";
 	profile.classList.toggle("twitch-entry", guest);
 	if (guest) {
@@ -314,18 +315,23 @@ async function destination(code: string) {
 		return player(code);
 	}
 }
-// The home ticker only shows counts that a feed has just confirmed; otherwise it keeps a dash.
-function stat(name: "games" | "lobbies" | "streams", value: number | undefined) {
-	for (const node of main.querySelectorAll<HTMLElement>(`[data-stat="${name}"]`))
-		node.textContent = value === undefined ? "—" : String(value);
+// The home ticker only shows counts that a feed has just confirmed; nothing to count, nothing to show.
+function stat(name: "games" | "lobbies" | "streams", value = 0) {
+	for (const node of main.querySelectorAll<HTMLElement>(`[data-stat="${name}"]`)) {
+		node.textContent = String(value);
+		const fact = node.closest<HTMLElement>(".fact");
+		if (fact) fact.hidden = !value;
+	}
 }
+// The game page and the home page show lobbies and streams only while there are some; their own pages say that there are none.
+const activity = (id: string) => byId(id).closest<HTMLElement>(".community > section");
 async function loadLobbies(id: number, gameId?: string) {
 	try {
 		const feed = await request(lobbyList, "lobbies");
 		const lobbies = feed.lobbies.filter(l => games.some(g => g.id === l.gameId) && (!gameId || l.gameId === gameId));
 		if (id !== epoch) return;
 		stat("lobbies", lobbies.length);
-		const group = byId("live-list").closest<HTMLElement>(".game-activity > section");
+		const group = activity("live-list");
 		if (group) group.hidden = lobbies.length === 0;
 		byId("live-list").innerHTML = lobbies.length
 			? '<div class="list">' +
@@ -541,8 +547,8 @@ async function loadStreams(id: number, gameId?: string) {
  } else {
   const feed = await request(streamFeed, "streams").catch(() => ({ status: "unavailable" as const, streams: [] }));
   if (id !== epoch || serial !== streamRequestId) return;
-  const group = byId("streams-list").closest<HTMLElement>(".game-activity > section");
-  if (group) group.hidden = feed.status !== "ok" || !feed.streams.some(stream => stream.gameId === gameId);
+  const group = activity("streams-list");
+  if (group) group.hidden = feed.status !== "ok" || !feed.streams.some(stream => !gameId || stream.gameId === gameId);
   updateStreamsRegion(streamCards(feed, games, streamRoom, gameId, screen === "home" ? 3 : 100));
   stat("streams", feed.status === "ok" ? feed.streams.length : undefined);
  }
@@ -633,7 +639,7 @@ function render() {
 				: library.length
 					? '<div class="section-title"><p>Ваши игры · ' +
 						library.length +
-						'</p><a href="#download">Скачать Host</a></div>' +
+						'</p><a href="#download">Скачать Showbase Host</a></div>' +
 						cards(library)
 					: empty(
 							"В библиотеке пока пусто",
@@ -668,7 +674,7 @@ function render() {
 						: twitchAvailable
 							? '<button id="link-twitch" class="button twitch">Привязать Twitch</button>'
 							: "<p>Подключение Twitch на этом стенде недоступно.</p>") +
-					'</section><section class="privacy"><h2>Устройства</h2><div id="device-list" aria-live="polite">Загружаем устройства…</div><p class="field-message" role="status"></p></section><button id="logout" class="textlink">Выйти из аккаунта</button></section>'
+					'</section><section class="privacy"><h2>Устройства</h2><div id="device-list" aria-live="polite">Загружаем устройства…</div><p class="field-message" role="status"></p></section><div class="account-end"><button id="logout" class="textlink">Выйти из аккаунта</button><button id="delete-account" class="textlink danger">Удалить аккаунт</button></div></section>'
 				: empty(
 						"Вы ещё не вошли",
 						"Войдите, чтобы изменить имя и открыть библиотеку.",
@@ -693,7 +699,8 @@ function render() {
 		);
 	} else if (path === "developers") page = developers();
 	else if (path === "settings") page = heading("О сборке") + `<p class="panel">${html(meta("showbase-build") || "Данные сборки недоступны")}</p><a class="textlink" href="/build-manifest.json">Манифест сборки</a>`;
-	else if (path === "download") page = download(meta("alpha-installer"));
+	else if (path === "download") page = download(meta("alpha-installer"), Number(meta("alpha-installer-bytes")));
+	else if (path === "data") page = dataPage();
 	else
 		page = missing(
 			"Страница не найдена",
@@ -859,6 +866,18 @@ main.addEventListener("click", (e) => {
 			});
 			render();
 			announce("Игра добавлена в библиотеку.");
+		}, b);
+	}
+	if (b.id === "delete-account") {
+		if (
+			!window.confirm(
+				"Удалить аккаунт Showbase навсегда?\n\nИсчезнут профиль, библиотека, друзья, статистика и достижения. Вернуть их нельзя. Клан останется, его возглавит другой участник.",
+			)
+		)
+			return;
+		void run(async () => {
+			session = await request(sessionData, "account-delete", { confirm: true });
+			location.assign("/");
 		}, b);
 	}
 	if (b.id === "logout")

@@ -6,6 +6,8 @@ on:
       - '.github/workflows/platform-integration.yml'
       - 'apps/platform/**'
       - 'tests/platform-supabase.mjs'
+      - 'tests/fixtures/*-database.mjs'
+      - 'tests/fixtures/account-delete.mjs'
       - 'tests/fixtures/platform-directory.mjs'
       - 'tests/fixtures/twitch-directory.mjs'
   pull_request:

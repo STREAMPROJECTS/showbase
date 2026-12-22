@@ -321,6 +321,13 @@ class GameStore {
     return rows.sort((a,b) => (a.rank || Infinity)-(b.rank || Infinity) || b.progress-a.progress || a.id.localeCompare(b.id));
   }
 
+  // Showbase: pages draw ten rows, and every update of a full hall brings only them. With all of the rows in the first
+  // message and in every snapshot, 300 players got 15 MB at the start of a round.
+  shownLeaderboard(lobby) {
+    const rows = this.leaderboard(lobby);
+    return lobby.players.size > TOP_SIZE ? rows.slice(0, TOP_SIZE) : rows;
+  }
+
   recordFinish(lobby, player) {
     if (!Array.isArray(lobby.finishers) || lobby.finishers.some(f => f.userId === player.id)) return;
     const user = this.getUser(player.id);
@@ -348,7 +355,7 @@ class GameStore {
     this.stats.snapshots += 1;
     return {
       type: 'state_update',
-      leaderboard: this.leaderboard(lobby),
+      leaderboard: this.shownLeaderboard(lobby),
       roundStartedAt: lobby.started_at,
       rankingAvailable: Array.isArray(lobby.finishers),
       revision: lobby.revision,
@@ -803,8 +810,8 @@ class GameStore {
         // Both role-specific start messages already contain current progress for every player.
         this.progressPending.delete(lobby.id);
         const start = { type: 'game_started', lobbyId: lobby.id, revision: lobby.revision,
-          roundStartedAt: lobby.started_at, rankingAvailable: true, leaderboard: this.leaderboard(lobby) };
-        lobby.publishedTop = lobby.players.size > TOP_SIZE ? JSON.stringify(start.leaderboard.slice(0, TOP_SIZE)) : null;
+          roundStartedAt: lobby.started_at, rankingAvailable: true, leaderboard: this.shownLeaderboard(lobby) };
+        lobby.publishedTop = lobby.players.size > TOP_SIZE ? JSON.stringify(start.leaderboard) : null;
         // Every connected player receives only their own card.
         for (const s of this.hub.lobbySessionList(lobby.id)) {
           if (s === session) continue;

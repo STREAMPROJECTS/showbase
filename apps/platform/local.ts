@@ -185,6 +185,19 @@ export class LocalPlatform implements PlatformStore {
 		ctx.setTokens({ access: "" });
 		return loggedOut();
 	}
+	async deleteAccount(ctx: Context) {
+		const { id } = await this.requireUser(ctx);
+		this.transaction(() => {
+			const squad = optionalText(this.get("SELECT squad_id FROM squad_members WHERE user_id=?", id)?.squad_id);
+			if (squad) this.leaveSquad(id, squad);
+			// These two were made before «ON DELETE CASCADE» was used here.
+			this.run("DELETE FROM sessions WHERE user_id=?", id);
+			this.run("DELETE FROM library WHERE user_id=?", id);
+			this.run("DELETE FROM accounts WHERE id=?", id);
+		});
+		ctx.setTokens({ access: "" });
+		return loggedOut();
+	}
 	private async requireUser(ctx: Context) {
 		const { user } = await this.session(ctx);
 		if (!user) throw new PlatformError(401, "Войдите в аккаунт.");

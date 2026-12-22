@@ -186,6 +186,21 @@ test("A signed-out player gets a working Twitch button on the quiz invitation", 
 	assert.match(href.searchParams.get("returnTo") ?? "", /^\/quiz\/\?room=[A-F0-9]{8}$/);
 });
 
+// Whoever opens yesterday's link used to be sent to Twitch first and learned only then that nobody plays.
+for (const id of ["quiz-board", "lotomal"]) {
+	test(`A signed-out player of ${id} reads that the lobby is closed before signing in, and sees it open again`, async (t) => {
+		const { links, open, host, again } = await room(t, id);
+		host.child.kill("SIGKILL");
+		await host.done;
+		const guest = await open(links.player, null);
+		await guest.getByRole("heading", { name: "Лобби сейчас закрыто" }).waitFor();
+		// Signing in beforehand stays possible.
+		await guest.getByRole("link", { name: "Войти через Twitch" }).click({ trial: true });
+		await (await again()).ready("room_online");
+		await guest.getByText("Играем по Twitch").waitFor({ timeout: 30000 });
+	});
+}
+
 // The small pack of the installed check, uploaded on the organizer's screen as an organizer would: since 0.5.9
 // there is no built-in pack.
 const smallPack = readFileSync("scripts/quiz-installed.mjs", "utf8").match(/<\?xml[^\n]*<\/package>/)[0];

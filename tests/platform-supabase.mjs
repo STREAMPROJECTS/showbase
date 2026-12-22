@@ -11,6 +11,7 @@ import { directoryScenario } from "./fixtures/platform-directory.mjs";
 import { twitchDatabaseScenario } from "./fixtures/twitch-directory.mjs";
 import { socialDatabaseScenario } from "./fixtures/social-database.mjs";
 import { statsDatabaseScenario } from "./fixtures/stats-database.mjs";
+import { accountDeletionAlone } from "./fixtures/account-delete.mjs";
 
 // The isolated adapter must never call an external revocation gateway.
 delete process.env.SHOWBASE_REVOCATION_KEY;
@@ -128,6 +129,14 @@ function context() {
 	};
 }
 docker(["network", "create", "--internal", network]);
+function cleanUp() {
+	for (const name of containers.splice(0).reverse()) {
+		try {
+			docker(["rm", "-fv", name]);
+		} catch {}
+	}
+	docker(["network", "rm", network]);
+}
 try {
 	start(client, [], "node:24-alpine", [
 		"node",
@@ -280,6 +289,11 @@ ${sql("select pid,usename,state,wait_event_type,wait_event,left(query,120) from 
 		};
 	assert.equal((await adapter.games()).length, 4);
 	assert.deepEqual(await adapter.lobbies(), []);
+	if (process.env.SHOWBASE_DB_ONLY === "account") {
+		await accountDeletionAlone({ sql, adapter, fixtureAccount, context });
+		cleanUp();
+		process.exit(0);
+	}
 	const signup = await fixtureAccount(account, a, true);
 	assert.equal(signup.user.name, account.name);
 	assert.equal((await adapter.editProfile({ name: "Анна" }, a)).user.name, "Анна");
@@ -371,10 +385,5 @@ ${sql("select pid,usename,state,wait_event_type,wait_event,left(query,120) from 
 		"PASS Host and relay directory RPC with consent, renew, expiry, withdrawal, reconnection and device revocation",
 	);
 } finally {
-	for (const name of containers.reverse()) {
-		try {
-			docker(["rm", "-fv", name]);
-		} catch {}
-	}
-	docker(["network", "rm", network]);
+	cleanUp();
 }

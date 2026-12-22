@@ -36,6 +36,7 @@ namespace Showbase
         static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar", "/api/profile-view" };
         WebView2 shell;
         bool shellReady;
+        Splash splash;
         CoreWebView2Environment shellEnvironment;
         bool shellDeveloper;
         readonly Dictionary<string, RoomWindow> roomWindows = new Dictionary<string, RoomWindow>();
@@ -75,6 +76,9 @@ namespace Showbase
                 classicControls.Add(control);
                 control.Visible = false;
             }
+            var area = Screen.FromControl(this).WorkingArea;
+            ClientSize = new Size(Math.Min(D(1360), area.Width - D(22)), Math.Min(D(840), area.Height - D(44)));
+            MinimumSize = new Size(Math.Min(D(1000), area.Width), Math.Min(D(620), area.Height));
             shell = new WebView2
             {
                 Dock = DockStyle.Fill,
@@ -83,9 +87,10 @@ namespace Showbase
             };
             Controls.Add(shell);
             shell.BringToFront();
-            var area = Screen.FromControl(this).WorkingArea;
-            ClientSize = new Size(Math.Min(D(1360), area.Width - D(22)), Math.Min(D(840), area.Height - D(44)));
-            MinimumSize = new Size(Math.Min(D(1000), area.Width), Math.Min(D(620), area.Height));
+            // The browser needs seconds for its first picture, on a slow computer ten and more: until then a word, not a black window.
+            splash = new Splash { Dock = DockStyle.Fill };
+            Controls.Add(splash);
+            splash.BringToFront();
         }
 
         async void StartShell()
@@ -157,6 +162,17 @@ namespace Showbase
             }
         }
 
+        /// <summary>The first picture is there: the curtain goes up.</summary>
+        void Raise()
+        {
+            if (splash == null)
+                return;
+            var curtain = splash;
+            splash = null;
+            Controls.Remove(curtain);
+            curtain.Dispose();
+        }
+
         void LeaveShell(string message)
         {
             if (shell == null || closing)
@@ -164,6 +180,7 @@ namespace Showbase
             var view = shell;
             shell = null;
             shellReady = false;
+            Raise();
             Controls.Remove(view);
             view.Dispose();
             foreach (var control in classicControls)
@@ -318,7 +335,7 @@ namespace Showbase
         void RequireRuntime()
         {
             if (broker == null || !acknowledged || broker.HasExited)
-                throw new ShellRefusal("Runtime Host недоступен.");
+                throw new ShellRefusal("Программа ещё не готова или перестала отвечать. Закройте и снова откройте Showbase Host.");
             if (busy)
                 throw new ShellRefusal("Подождите завершения предыдущего действия.");
         }
@@ -329,6 +346,7 @@ namespace Showbase
             {
                 case "hello":
                     shellReady = true;
+                    Raise();
                     return Model();
                 case "broker":
                     Broker(args);

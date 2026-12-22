@@ -740,6 +740,31 @@ test("a profile opens to its owner, friends and clan members only, without priva
 	expect((await view(eve, ann.id)).status).toBe(403);
 });
 
+test("a person deletes the own account with everything kept about it, the clan and the friends stay", async () => {
+	const { call, account, sql } = await launch();
+	const leader = account("Лидер"),
+		friend = account("Друг");
+	await leader.friends({ action: "request", code: await friend.code() });
+	await friend.friends({ action: "accept", userId: leader.id });
+	const clan = snapshot(await leader.squads({ action: "create", name: "Клан" })).squad?.id as string;
+	await leader.squads({ action: "invite", userId: friend.id });
+	await friend.squads({ action: "join", squadId: clan });
+	sql("INSERT INTO library(user_id,game_id) VALUES(?,?)", leader.id, "lotomal");
+	const gone = (cookie: string, data: unknown = { confirm: true }) => call("account-delete", { data, cookie });
+	// Not by a stray request, not without a session.
+	expect((await gone(leader.cookie, {})).status).toBe(400);
+	expect((await call("account-delete", { data: { confirm: true } })).status).toBe(401);
+	expect((await leader.social()).friends).toHaveLength(1);
+	expect(await gone(leader.cookie)).toMatchObject({ status: 200, body: { user: null, library: [] } });
+	expect((await call("session", { cookie: leader.cookie })).body.user).toBeNull();
+	expect((await call("profile-public", { data: { user: leader.id } })).status).toBe(404);
+	expect((await gone(leader.cookie)).status).toBe(401);
+	const left = await friend.social();
+	expect(left.friends).toEqual([]);
+	expect(left.squad).toMatchObject({ id: clan, leaderId: friend.id });
+	expect(left.squad?.members.map((m) => m.id)).toEqual([friend.id]);
+});
+
 test("a public profile opens to anyone without signing in, without friends, presence or private details", async () => {
 	const app = await launch();
 	const ann = app.account("Аня");

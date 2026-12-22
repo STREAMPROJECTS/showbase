@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -598,8 +598,18 @@ namespace Showbase
             {
                 Event("Открыт Showbase Host");
                 Render();
-                StartShell();
-                StartBroker();
+                // Starting takes the thread of the window for a second. A timer message comes after every drawing one,
+                // so the splash is whole on the screen by then.
+                var start = new System.Windows.Forms.Timer { Interval = 40 };
+                start.Tick += delegate
+                {
+                    start.Stop();
+                    start.Dispose();
+                    if (closing) return;
+                    StartShell();
+                    StartBroker();
+                };
+                start.Start();
                 // Check for a new version right after launch, before the organizer starts a lobby.
                 var firstCheck = new System.Windows.Forms.Timer { Interval = 3000 };
                 firstCheck.Tick += delegate
@@ -624,6 +634,9 @@ namespace Showbase
             }, null, -1, false);
             if (ShellAvailable())
                 CreateShell();
+            // Asking for the resolution above has already created the window, 300 × 300 in the middle of the screen,
+            // and it grew from there to the right and down, past the edges.
+            CenterToScreen();
         }
 
         void Restore()
@@ -934,7 +947,7 @@ namespace Showbase
             // Untagged trial builds can still open the first published Lotomal package.
             string tag = ReleaseInfo.Build.StartsWith("release", StringComparison.Ordinal) ? "v" + ReleaseInfo.Version
                 : Value("version") == "0.1.1" ? "v0.4.0" : "";
-            return Button(tag.Length == 0 ? "Выпуски Showbase" : "Выпуск модуля", 165, delegate {
+            return Button(tag.Length == 0 ? "Выпуски Showbase" : "Выпуск игры", 165, delegate {
                 Process.Start(new ProcessStartInfo(tag.Length == 0 ? releases : releases + "/tag/" + tag) { UseShellExecute = true });
             });
         }
@@ -1026,7 +1039,7 @@ namespace Showbase
                     body.Controls.Add(seat);
                     Row(Button("Вернуть игрока по месту", 218, delegate { Send(new { cmd = "original-lotomal", role = "player" + ((int)seat.Value).ToString(), open = false }); }));
                     Row(OriginalScreen("Панель ведущего", "operator", true, 180), OriginalScreen("Ссылка OBS", "overlay", false, 145));
-                    Line("Модуль " + Value("version") + " · прежние комнаты", 12, 32, Muted);
+                    Line("Версия " + Value("version") + " · прежние комнаты", 12, 32, Muted);
                 }
                 Hero();
                 if (!acknowledged)
@@ -1088,7 +1101,7 @@ namespace Showbase
                     if (Value("gameId") == "lotomal" && FieldValue(listing, "id") == "lotomal" && !Flag("running"))
                     {
                         if (Flag("installed"))
-                            Row(Button("В библиотеку", 165, delegate { Jump("library"); }), Cmd("Удалить модуль", 155, "remove", true));
+                            Row(Button("В библиотеку", 165, delegate { Jump("library"); }), Cmd("Удалить игру", 155, "remove", true));
                         else
                             Row(InstallAction());
                     }
@@ -1105,9 +1118,9 @@ namespace Showbase
                         Row(Button("В библиотеку", 135, delegate
                         {
                             Jump("library");
-                        }, true), Cmd("Проверить пакет", 146, "install", !Flag("running")), Button("Удалить модуль", 145, delegate
+                        }, true), Cmd("Проверить пакет", 146, "install", !Flag("running")), Button("Удалить игру", 145, delegate
                         {
-                            if (!Flag("running") && MessageBox.Show(this, "Удалить файлы модуля? Сохранённые комнаты останутся в хранилище.", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                            if (!Flag("running") && MessageBox.Show(this, "Удалить игру с компьютера? Сохранённые лобби останутся.", "Showbase", MessageBoxButtons.YesNo) == DialogResult.Yes)
                                 Send("remove");
                         }));
                     }
@@ -2280,7 +2293,7 @@ namespace Showbase
             catch
             {
                 busy = false;
-                notice = "Не удалось запустить встроенный runtime. Проверьте установку.";
+                notice = "Не удалось запустить программу целиком. Установите Showbase Host ещё раз: лобби и паки сохранятся.";
                 Render();
             }
         }
@@ -2296,7 +2309,7 @@ namespace Showbase
         {
             if (broker == null || !acknowledged || broker.HasExited)
             {
-                notice = "Runtime недоступен.";
+                notice = "Программа ещё не готова или перестала отвечать. Закройте и снова откройте Showbase Host.";
                 Render();
                 return;
             }

@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { roundResults } from "../../dist/apps/platform/contracts.js";
+import { accountDeletionScenario } from "./account-delete.mjs";
 
 // Player statistics against real GoTrue, PostgREST and PostgreSQL in the isolated
 // Docker network. stats.sql is applied here first, after a fail-closed check.
@@ -411,7 +412,9 @@ export async function statsDatabaseScenario({
 		"0",
 	);
 	assert.equal((await adapter.profileStats(anna.ctx)).total.games, 12);
+
 	console.log(
 		"PASS real GoTrue/PostgREST/PostgreSQL player statistics: fail-closed before migration, ticket reuse and cap, idempotent and concurrent results, foreign device and ticket refusal, achievements, organizer cap, retention and grants",
 	);
+	await accountDeletionScenario({ sql, adapter, person: anna, friend: boris, lone: rival, least: 5 });
 }

@@ -304,7 +304,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 			await broker("stop");
 	},
 	remove: async () => {
-		if (await confirmAction({ title: "Удалить файлы модуля?", text: "Сохранённые комнаты останутся в хранилище. Модуль можно установить снова.", action: "Удалить", danger: true }))
+		if (await confirmAction({ title: "Удалить игру с компьютера?", text: "Сохранённые лобби останутся. Игру можно поставить снова в любой момент.", action: "Удалить", danger: true }))
 			await broker("remove");
 	},
 	link: (el) => broker("link", { role: el.dataset.role ?? "", open: el.dataset.open === "true" }),

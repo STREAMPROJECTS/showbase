@@ -20,9 +20,12 @@ mkdirSync(releases, { recursive: true });
 const out = mkdtempSync(join(releases, `.v${version}-`));
 const setup = "Showbase-Alpha-Setup.exe";
 copyFileSync(join("artifacts", setup), join(out, setup));
+// The same file for people: programs that are already installed look for the first name, visitors of the site see this one.
+const download = "Showbase-Setup.exe";
+copyFileSync(join("artifacts", setup), join(out, download));
 copyFileSync(join("artifacts", "build-manifest.json"), join(out, "build-manifest.json"));
 // Lotomal ships inside the Host installer; a release has no separate game package.
-const sums = [setup, "build-manifest.json"].map(
+const sums = [setup, download, "build-manifest.json"].map(
 	(file) =>
 		createHash("sha256")
 			.update(readFileSync(join(out, file)))

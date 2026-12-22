@@ -182,7 +182,7 @@ if(!$LiveDemo){
     Respond-Yes
     [void](Find-HostElement 'Продолжить лобби')
     Click-HostButton 'Магазин'
-    Click-HostButton 'Удалить модуль'
+    Click-HostButton 'Удалить игру'
     Respond-Yes
     [void](Find-HostElement 'Установить Счётчик')
     if(!(Test-Path (Join-Path $game 'room.sqlite'))){throw 'Module removal affected the room'}

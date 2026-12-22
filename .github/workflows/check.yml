@@ -47,6 +47,7 @@ jobs:
       - run: node scripts/show-installed.mjs
       - run: node scripts/desktop-restore-test.mjs
       - run: node scripts/desktop-repair-test.mjs
+      - run: node scripts/desktop-remove-test.mjs
       - name: Verify the installed native callback and DPAPI persistence
         shell: powershell
         run: |

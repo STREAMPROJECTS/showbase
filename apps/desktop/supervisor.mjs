@@ -179,7 +179,7 @@ async function install(packageFile) {
 	}
 	for (const dir of [modulePath,modulePath+".previous"])
 		if (lstatSync(dir,{throwIfNoEntry:false}) && !recognizedDirectory(dir))
-			throw Error("В папке модуля есть посторонние файлы. Установка сохранена без изменений.");
+			throw Error("В папке игры есть посторонние файлы. Установка сохранена без изменений.");
 	const parent = dirname(modulePath);
 	mkdirSync(parent, { recursive: true });
 	const old = `${modulePath}.previous`,
@@ -213,7 +213,7 @@ function remove() {
 	mayChange();
 	remember(game.id, false);
 	if (!lstatSync(modulePath,{throwIfNoEntry:false})) return;
-	if (!recognizedDirectory(modulePath)) throw Error("В папке модуля есть посторонние файлы");
+	if (!recognizedDirectory(modulePath)) throw Error("В папке игры есть посторонние файлы");
 	clearModule(modulePath, true);
 }
 // Games live next to the Host program, and every Host update is a new program folder.
@@ -674,7 +674,7 @@ async function startRelay(env) {
 // Every lobby starts fresh: a lobby that stopped, or whose computer restarted, is not resumed.
 async function start(practice = false) {
 	mayChange();
-	if (!installed()) throw Error("Установите проверенный модуль из магазина");
+	if (!installed()) throw Error("Сначала установите игру из магазина");
 	const id = randomUUID(),
 		dir = roomDir(id);
 	rehearsal = practice;
@@ -848,7 +848,7 @@ async function action(m) {
 		case "select": {
 			mayChange();
 			const pick = library.find((entry) => entry.id === m.value);
-			if (!pick) throw Error("Недоступный игровой модуль");
+			if (!pick) throw Error("Этой игры нет в программе");
 			game = pick;
 			modulePath = join(bundle, "dist", "games", game.directory);
 			restoreInterruptedInstall();

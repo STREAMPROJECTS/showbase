@@ -460,6 +460,8 @@ export interface PlatformStore {
 	lobbies(): Promise<Lobby[]>;
 	session(ctx: Context): Promise<Session>;
 	logout(ctx: Context): Promise<Session>;
+	// The person's own account and everything kept about it; there is no way back.
+	deleteAccount(ctx: Context): Promise<Session>;
 	editProfile(changes: ProfileEdit, ctx: Context): Promise<Session>;
 	// Stores a checked picture (see avatar.ts) and makes it the profile's avatar.
 	setAvatar(image: { type: (typeof avatarTypes)[number]; bytes: Buffer }, ctx: Context): Promise<Session>;

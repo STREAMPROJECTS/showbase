@@ -975,6 +975,34 @@ async function download(id: string, mime: string) {
 }
 
 // ---- the account gate ----
+/** Is the lobby of this link away? Asked at the door, so that nobody signs in for a lobby that is over. No answer is no «yes». */
+function lobbyAway(): Promise<boolean> {
+	return new Promise((resolve) => {
+		const target = new URL("/room", relay);
+		if (target.hostname.endsWith(".workers.dev")) target.searchParams.set("room", room);
+		const socket = new WebSocket(target);
+		const done = (answer: boolean) => {
+			clearTimeout(timer);
+			socket.onclose = null;
+			socket.close();
+			resolve(answer);
+		};
+		const timer = setTimeout(done, 6000, false);
+		socket.onopen = () =>
+			socket.send(JSON.stringify({ v: 1, type: "join", room, role, name: roleNames[role], proof: hex(), resume: false }));
+		socket.onmessage = (event) => {
+			let said: { type?: string; code?: string } | null;
+			try {
+				said = JSON.parse(String(event.data));
+			} catch {
+				return;
+			}
+			// The grant is not used: nobody enters.
+			if (said?.type === "reject" || said?.type === "grant") done(["HOST_OFFLINE", "ROOM_NOT_FOUND"].includes(said.code ?? ""));
+		};
+		socket.onclose = () => done(false);
+	});
+}
 function gate() {
 	const layer = document.createElement("div");
 	layer.className = "gate";
@@ -997,6 +1025,20 @@ function gate() {
 	layer.append(card);
 	document.body.append(layer);
 	link.focus();
+	const usual = [title.textContent, text.textContent];
+	// The organizer may come later: the words change by themselves.
+	void (async () => {
+		for (let n = 0; n < 60 && layer.isConnected; n++) {
+			const closed = !document.hidden && (await lobbyAway());
+			[title.textContent, text.textContent] = (
+				closed
+					? ["Лобби сейчас закрыто", `Проверьте код ${room}: ведущий не в сети или игра уже закончилась. Можно войти заранее — игра откроется сама, когда лобби появится.`]
+					: usual
+			) as [string, string];
+			if (!closed && !document.hidden) return;
+			await new Promise((next) => setTimeout(next, 15000));
+		}
+	})();
 }
 
 export interface Session {
@@ -1023,7 +1065,7 @@ export function openSession(): Session {
 		void accountReady.then(async () => {
 			if (account?.name && !saved.joined)
 				saved.name = account.name.slice(0, 40);
-			if (role === "player" && !isLocal && !account && signedOut) {
+			if (role === "player" && !isLocal && !account && signedOut && /^[A-F0-9]{8}$/.test(room)) {
 				status({ state: "signin" });
 				if (document.readyState === "loading")
 					document.addEventListener("DOMContentLoaded", gate, { once: true });

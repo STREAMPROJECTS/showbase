@@ -176,6 +176,9 @@ try {
 	page.on("pageerror", (e) => problems.push(e.message));
 	page.on("requestfailed", (r) => problems.push(`${r.url()} ${r.failure()?.errorText}`));
 	assert.equal(new URL(page.url()).origin, "https://client.showbase.invalid");
+	// The whole window is on the screen: it used to open with its right and bottom part past the edges.
+	const place = await page.evaluate(() => ({ left: screenX - screen.availLeft, top: screenY - screen.availTop, right: screen.availLeft + screen.availWidth - screenX - innerWidth, bottom: screen.availTop + screen.availHeight - screenY - innerHeight }));
+	assert.ok(Object.values(place).every((n) => n >= -12), `The window is not on the screen: ${JSON.stringify(place)}`);
 
 	// A second launch (the desktop shortcut while Showbase sits in the tray) brings the open window forward
 	// and quits at once: no «уже открыт» message box waiting for a click.

@@ -67,6 +67,7 @@ jobs:
       - run: node scripts/show-installed.mjs
       - run: node scripts/desktop-restore-test.mjs
       - run: node scripts/desktop-repair-test.mjs
+      - run: node scripts/desktop-remove-test.mjs
       - run: node scripts/release-files.mjs
       - name: Scan released history, installed Host and packages
         run: ./scripts/audit-release.ps1 -Assets "artifacts/releases/${{ github.ref_name }}" -Commit (git rev-parse HEAD)

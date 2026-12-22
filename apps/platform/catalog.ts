@@ -45,7 +45,7 @@ export const catalog = gameSchema.array().parse([
 		version: "0.3.0",
 		cover: "/art/lotomal.webp",
 		developer: "Showbase",
-		players: "До 1000 игроков",
+		players: "До 500 игроков",
 	},
 	{
 		id: "wheel-show",

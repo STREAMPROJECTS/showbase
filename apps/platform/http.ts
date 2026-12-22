@@ -31,6 +31,7 @@ const defaultBody = 8192;
 // An uploaded avatar: up to 64 KB as base64 inside JSON.
 const avatarBody = 96 * 1024;
 const noBody = z.strictObject({});
+const goodbye = z.strictObject({ confirm: z.literal(true) });
 async function body(req: IncomingMessage, maxBody = defaultBody) {
 	if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")
 		throw new PlatformError(415, "Требуется JSON.");
@@ -326,6 +327,11 @@ export function createPlatform(options: Options) {
 							putCookie(attemptName, "", 0, "Lax");
 							validate(noBody, data, "Запрос выхода содержит лишние поля.");
 							result = await store.logout(ctx);
+							break;
+						case "/api/account-delete":
+							validate(goodbye, data, "Подтвердите удаление аккаунта.");
+							result = await store.deleteAccount(ctx);
+							putCookie(attemptName, "", 0, "Lax");
 							break;
 						case "/api/profile":
 							result = await store.editProfile(

@@ -1,45 +1,134 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
+using Showbase;
 
+// Two programs come out of this file (scripts/desktop-build.mjs). With the packed application inside it is the installer;
+// without it, it is Uninstall.exe, which lies next to the program and which Windows starts from its list of applications.
 namespace Showbase.Setup
 {
-    class SetupForm : Form
+    /// <summary>One window for both: the mark, a line about the version, one action.</summary>
+    class SetupWindow : Form
     {
-        readonly Button install = new Button();
-        readonly Label status = new Label();
-        bool installing;
-        string executable;
-        public SetupForm()
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        static readonly Color ground = Color.FromArgb(8, 8, 8), soft = Color.FromArgb(200, 200, 204);
+        readonly float scale;
+        readonly Image mark;
+        readonly string subtitle;
+        protected readonly Label status = new Label();
+        protected readonly ActionButton action = new ActionButton();
+        protected bool busy;
+        int percent = -1;
+
+        internal static void Prepare()
         {
-            Text = "Установка Showbase Host" + (Showbase.ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
-            ClientSize = new Size(560, 278);
+            SetProcessDPIAware();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+        }
+        protected int D(int pixels) { return (int)Math.Round(pixels * scale); }
+
+        protected SetupWindow(string title, string subtitle, string about, string button)
+        {
+            using (var graphics = Graphics.FromHwnd(IntPtr.Zero)) scale = graphics.DpiX / 96;
+            this.subtitle = subtitle;
+            Text = title + (ReleaseInfo.Scope.Length == 0 ? "" : " · Preview");
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(D(560), D(312));
             MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(16, 19, 24);
-            ForeColor = Color.FromArgb(241, 241, 234);
-            Font = new Font("Segoe UI", 10);
-            Controls.Add(new Label { Text = "▰   SHOWBASE", Left = 28, Top = 22, Width = 500, Height = 34, ForeColor = Color.FromArgb(194, 249, 114), Font = new Font("Segoe UI", 15, FontStyle.Bold) });
-            Controls.Add(new Label { Text = "Showbase Host", Left = 26, Top = 68, Width = 500, Height = 48, Font = new Font("Segoe UI", 24, FontStyle.Bold) });
-            status.SetBounds(29, 129, 504, 66);
-            status.Text = (Showbase.ReleaseInfo.Scope.Length == 0 ? "Версия " : "Preview " + Showbase.ReleaseInfo.Site + " · ") + Showbase.ReleaseInfo.Version + " для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
+            BackColor = ground;
+            ForeColor = Color.White;
+            DoubleBuffered = true;
+            Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+            Font = new Font(HostDesign.TextFace, 10.5f);
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("brand.png")) mark = new Bitmap(stream);
+            status.SetBounds(D(32), D(136), D(496), D(74));
+            status.ForeColor = soft;
+            status.Text = about;
             Controls.Add(status);
-            install.SetBounds(29, 209, 205, 42);
-            install.Text = "Установить";
-            install.AccessibleName = "Установить";
-            install.FlatStyle = FlatStyle.Flat;
-            install.FlatAppearance.BorderSize = 0;
-            install.BackColor = Color.FromArgb(194, 249, 114);
-            install.ForeColor = BackColor;
-            install.Click += async delegate
+            action.SetBounds(D(32), D(242), D(250), D(46));
+            action.Text = action.AccessibleName = button;
+            Controls.Add(action);
+            AcceptButton = action;
+            FormClosing += (s, e) => { if (busy) e.Cancel = true; };
+        }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            DarkChrome.Caption(Handle);
+        }
+        /// <summary>How much is done, 0–100; a negative number takes the bar away. May be called from any thread.</summary>
+        protected void Progress(int done)
+        {
+            if (IsHandleCreated && InvokeRequired) { BeginInvoke((Action)delegate { Progress(done); }); return; }
+            if (percent == done) return;
+            percent = done;
+            Invalidate();
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.DrawImage(mark, new Rectangle(D(28), D(28), D(80), D(80)));
+            HostDesign.Title(g, "Showbase Host", new Rectangle(D(124), D(30), D(420), D(46)), D(34), Color.White);
+            TextRenderer.DrawText(g, subtitle, Font, new Rectangle(D(124), D(78), D(410), D(28)), Color.FromArgb(150, 150, 156), TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+            if (percent < 0) return;
+            var bar = new Rectangle(D(32), D(214), D(496), D(8));
+            using (var path = HostDesign.Rounded(bar, D(4)))
+            using (var fill = new SolidBrush(Color.FromArgb(44, 44, 48))) g.FillPath(fill, path);
+            bar.Width = Math.Max(D(8), bar.Width * Math.Min(100, percent) / 100);
+            using (var path = HostDesign.Rounded(bar, D(4)))
+            using (var fill = new SolidBrush(ActionButton.Lime)) g.FillPath(fill, path);
+        }
+    }
+
+    sealed class ActionButton : Button
+    {
+        internal static readonly Color Lime = Color.FromArgb(184, 236, 47);
+        bool over;
+        internal ActionButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Cursor = Cursors.Hand;
+        }
+        protected override void OnMouseEnter(EventArgs e) { over = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { over = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent.BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var box = new Rectangle(2, 2, Width - 5, Height - 5);
+            using (var path = HostDesign.Rounded(box, box.Height / 2 - 1))
+            {
+                using (var fill = new SolidBrush(!Enabled ? Color.FromArgb(58, 58, 62) : over ? Color.FromArgb(205, 247, 92) : Lime)) g.FillPath(fill, path);
+                if (Focused && ShowFocusCues) using (var ring = new Pen(Color.White, 2)) g.DrawPath(ring, path);
+            }
+            HostDesign.Title(g, Text, new Rectangle(0, 0, Width, Height), (int)(Height * .36f), Enabled ? Color.FromArgb(11, 11, 12) : Color.FromArgb(170, 170, 176), true, true);
+        }
+    }
+
+    sealed class InstallWindow : SetupWindow
+    {
+        string executable;
+        internal InstallWindow() : base("Установка Showbase Host", "Версия " + ReleaseInfo.Version + (ReleaseInfo.Scope.Length == 0 ? "" : " · " + ReleaseInfo.Site),
+            "Программа для ведущего: игры, приглашения и управление лобби. Она ставится только для вас, права администратора не нужны.", "Установить")
+        {
+            action.Click += async delegate
             {
                 if (executable != null)
                 {
@@ -47,21 +136,20 @@ namespace Showbase.Setup
                     Close();
                     return;
                 }
-
-                System.Threading.Mutex openHost;
-                if (System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + Showbase.ReleaseInfo.Scope, out openHost)) {
-                    openHost.Dispose();
-                    status.Text = "Завершите игру и закройте Showbase Host перед установкой.";
+                if (Place.Running())
+                {
+                    status.Text = "Завершите игру и закройте Showbase Host, потом нажмите «Установить» ещё раз.";
                     return;
                 }
-                installing = true;
-                install.Enabled = false;
-                status.Text = "Устанавливаем файлы приложения…";
+                busy = true;
+                action.Enabled = false;
+                status.Text = "Ставим программу и игры. Обычно это меньше минуты.";
+                Progress(0);
                 try
                 {
-                    executable = await Task.Run((Func<string>)Install);
-                    status.Text = "Showbase Host установлен. Выберите игровой модуль и создайте лобби.";
-                    install.Text = "Открыть Showbase Host";
+                    executable = await Task.Run(() => Place.Install(Progress));
+                    status.Text = "Готово. Выберите игру в библиотеке, создайте лобби и отправьте ссылку в чат.";
+                    action.Text = action.AccessibleName = "Открыть Showbase Host";
                 }
                 catch (Exception e)
                 {
@@ -69,46 +157,189 @@ namespace Showbase.Setup
                 }
                 finally
                 {
-                    install.Enabled = true;
-                    installing = false;
+                    Progress(-1);
+                    action.Enabled = true;
+                    busy = false;
+                    action.Focus();
                 }
             };
-            Controls.Add(install);
-            FormClosing += (s, e) =>
+        }
+    }
+
+    sealed class RemoveWindow : SetupWindow
+    {
+        readonly CheckBox data = new CheckBox();
+        bool done;
+        internal RemoveWindow() : base("Удаление Showbase Host", "Версия " + ReleaseInfo.Version,
+            "Программа и игры будут удалены с этого компьютера. Аккаунт Showbase останется: его можно удалить на сайте, в профиле.", "Удалить")
+        {
+            data.SetBounds(D(34), D(204), D(494), D(28));
+            data.Text = "Удалить и мои лобби, паки и настройки";
+            data.AccessibleName = data.Text;
+            data.ForeColor = Color.White;
+            Controls.Add(data);
+            action.Click += async delegate
             {
-                if (installing)
-                    e.Cancel = true;
+                if (done) { Close(); return; }
+                if (Place.Running())
+                {
+                    status.Text = "Завершите игру и закройте Showbase Host, потом нажмите «Удалить» ещё раз.";
+                    return;
+                }
+                busy = true;
+                action.Enabled = data.Enabled = false;
+                status.Text = "Удаляем файлы…";
+                var all = data.Checked;
+                try
+                {
+                    await Task.Run(() => Place.Remove(all));
+                    done = true;
+                    data.Visible = false;
+                    status.Text = "Showbase Host удалён." + (all ? "" : " Лобби, паки и настройки остались на случай, если вы установите программу снова.");
+                    action.Text = action.AccessibleName = "Закрыть";
+                }
+                catch (Exception e)
+                {
+                    status.Text = "Не удалось удалить. " + e.Message;
+                }
+                finally
+                {
+                    action.Enabled = data.Enabled = true;
+                    busy = false;
+                    action.Focus();
+                }
             };
         }
+    }
 
-        // --update comes from a running Host that verified this installer and shows the update
-        // in its own window: wait for it to close, install without a window and start the new Host.
-        static bool UpdateQuietly()
+    /// <summary>What is put on the computer, and how it is taken away.</summary>
+    static class Place
+    {
+        const string AppName = "Showbase Host";
+        static readonly string test = Environment.GetEnvironmentVariable("SHOWBASE_INSTALL_TEST_ROOT");
+        static readonly string suffix = ReleaseInfo.Scope.Length == 0 ? "" : " " + ReleaseInfo.Scope;
+        static readonly Regex versionFolder = new Regex(@"\A\d+\.\d+\.\d+-[0-9A-F]{16}\z"), unfinished = new Regex(@"\Ainstall-[0-9a-f]{32}\z");
+        static readonly string root = Path.GetFullPath(Path.Combine(
+            test ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Showbase Alpha"), ReleaseInfo.Scope));
+        internal static bool Testing { get { return !String.IsNullOrWhiteSpace(test); } }
+
+        internal static bool Running()
         {
-            for (int i = 0; i < 120; i++)
+            System.Threading.Mutex open;
+            if (!System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + ReleaseInfo.Scope, out open)) return false;
+            open.Dispose();
+            return true;
+        }
+
+        // The entry in «Приложения» of the Windows settings, for this user only. A test names a key of its own or gets none.
+        static string ListKey
+        {
+            get
             {
-                System.Threading.Mutex openHost;
-                if (!System.Threading.Mutex.TryOpenExisting(@"Local\Showbase.Host.Alpha" + Showbase.ReleaseInfo.Scope, out openHost))
-                    break;
-                openHost.Dispose();
-                System.Threading.Thread.Sleep(500);
+                if (!Testing) return @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + AppName + suffix;
+                var key = Environment.GetEnvironmentVariable("SHOWBASE_INSTALL_TEST_KEY");
+                return key != null && Regex.IsMatch(key, @"\ASoftware\\Showbase Test\\[\w-]+\z") ? key : null;
             }
-            try
+        }
+        static void Enlist(string version, string executable, long bytes)
+        {
+            if (ListKey == null) return;
+            var remove = "\"" + Path.Combine(version, "Uninstall.exe") + "\"";
+            using (var key = Registry.CurrentUser.CreateSubKey(ListKey))
             {
-                Process.Start(Install());
-                return true;
-            }
-            catch
-            {
-                return false;
+                key.SetValue("DisplayName", AppName + suffix);
+                key.SetValue("DisplayVersion", ReleaseInfo.Version);
+                key.SetValue("DisplayIcon", executable);
+                key.SetValue("Publisher", "Showbase");
+                key.SetValue("URLInfoAbout", ReleaseInfo.Site);
+                key.SetValue("InstallLocation", root);
+                key.SetValue("UninstallString", remove);
+                key.SetValue("QuietUninstallString", remove + " --quiet");
+                key.SetValue("EstimatedSize", (int)(bytes / 1024), RegistryValueKind.DWord);
+                key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }
         }
 
-        static string Install()
+        static string Link(Environment.SpecialFolder folder)
         {
-            var test = Environment.GetEnvironmentVariable("SHOWBASE_INSTALL_TEST_ROOT");
-            var root = test ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Showbase Alpha");
-            root = Path.GetFullPath(Path.Combine(root, Showbase.ReleaseInfo.Scope));
+            return Path.Combine(Environment.GetFolderPath(folder), AppName + suffix + ".lnk");
+        }
+        static void Links(string version, string executable)
+        {
+            if (Testing) return;
+            // The desktop gets its icon once. Whoever deleted it does not find it again after an update.
+            var first = !File.Exists(Link(Environment.SpecialFolder.Programs));
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            foreach (var path in first ? new[] { Link(Environment.SpecialFolder.Programs), Link(Environment.SpecialFolder.DesktopDirectory) } : new[] { Link(Environment.SpecialFolder.Programs), (string)Ours(shell, Link(Environment.SpecialFolder.DesktopDirectory)) })
+            {
+                if (path == null) continue;
+                dynamic link = shell.CreateShortcut(path);
+                link.TargetPath = executable;
+                link.WorkingDirectory = version;
+                link.Description = AppName;
+                link.Save();
+            }
+        }
+        /// <summary>The shortcut, if it is there and leads into the folder of the program.</summary>
+        static string Ours(dynamic shell, string path)
+        {
+            if (!File.Exists(path)) return null;
+            string target = shell.CreateShortcut(path).TargetPath;
+            return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path : null;
+        }
+
+        internal static void Remove(bool data)
+        {
+            if (Running()) throw new IOException("Программа ещё открыта.");
+            if (Directory.Exists(root))
+            {
+                var guard = Path.Combine(root, ".install.lock");
+                using (new FileStream(guard, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+                    foreach (var folder in new DirectoryInfo(root).GetDirectories().Where(d => versionFolder.IsMatch(d.Name) || unfinished.IsMatch(d.Name)))
+                        Discard(folder);
+                File.Delete(guard);
+                // Anything else in the folder is not ours.
+                if (!Directory.EnumerateFileSystemEntries(root).Any()) Directory.Delete(root);
+            }
+            if (!Testing)
+            {
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+                {
+                    var link = (string)Ours(shell, Link(folder));
+                    if (link != null) File.Delete(link);
+                }
+            }
+            if (ListKey != null) Registry.CurrentUser.DeleteSubKeyTree(ListKey, false);
+            if (!data) return;
+            var profile = Testing ? Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Showbase", "Alpha", ReleaseInfo.Scope);
+            if (String.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)) return;
+            Again(delegate { Directory.Delete(profile, true); });
+        }
+        // The program closes a moment after its window, and the first Uninstall.exe still leaves the folder.
+        static void Discard(DirectoryInfo folder)
+        {
+            var gone = Path.Combine(root, "install-" + Guid.NewGuid().ToString("N"));
+            Again(delegate { folder.MoveTo(gone); });
+            Again(delegate { Directory.Delete(gone, true); });
+        }
+        static void Again(Action step)
+        {
+            for (int i = 0; ; i++)
+                try { step(); return; }
+                catch (DirectoryNotFoundException) { return; }
+                catch (Exception e)
+                {
+                    if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+                    if (i == 40) throw new IOException("Файлы программы заняты. Закройте Showbase Host и попробуйте ещё раз.");
+                    System.Threading.Thread.Sleep(250);
+                }
+        }
+
+        internal static string Install(Action<int> progress)
+        {
             Directory.CreateDirectory(root);
             var assembly = Assembly.GetExecutingAssembly();
             string build;
@@ -118,8 +349,9 @@ namespace Showbase.Setup
                 build = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").Substring(0, 16);
             }
 
-            var version = Path.Combine(root, Showbase.ReleaseInfo.Version + "-" + build);
+            var version = Path.Combine(root, ReleaseInfo.Version + "-" + build);
             var executable = Path.Combine(version, "ShowbaseHost.exe");
+            long total = 0;
             using (new FileStream(Path.Combine(root, ".install.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
             {
                 var stage = Path.Combine(root, "install-" + Guid.NewGuid().ToString("N"));
@@ -129,8 +361,8 @@ namespace Showbase.Setup
                     using (var resource = assembly.GetManifestResourceStream("payload.zip"))
                     using (var zip = new ZipArchive(resource, ZipArchiveMode.Read))
                     {
-                        long total = 0;
                         if(zip.Entries.Count > 12000) throw new InvalidDataException("Слишком много файлов в пакете.");
+                        long all = Math.Max(1, zip.Entries.Sum(entry => entry.Length));
                         foreach (var entry in zip.Entries)
                         {
                             if(entry.Length > 256L * 1024 * 1024 || (total += entry.Length) > 512L * 1024 * 1024 || entry.FullName.IndexOf(':') >= 0) throw new InvalidDataException("Некорректный пакет.");
@@ -147,6 +379,7 @@ namespace Showbase.Setup
                             using (var input = entry.Open())
                             using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                                 input.CopyTo(output);
+                            progress((int)(total * 95 / all));
                         }
                     }
 
@@ -154,6 +387,7 @@ namespace Showbase.Setup
                         throw new InvalidDataException("Отсутствует runtime");
                     // The companion download is copied from this installer, outside its ZIP.
                     File.Copy(assembly.Location, Path.Combine(stage, "Showbase-Alpha-Setup.exe"));
+                    total += new FileInfo(assembly.Location).Length;
                     if (!Directory.Exists(version))
                         Directory.Move(stage, version);
                     else
@@ -164,32 +398,21 @@ namespace Showbase.Setup
                     if (Directory.Exists(stage))
                         Directory.Delete(stage, true);
                 }
-                ClearOld(root, version);
+                ClearOld(version);
             }
-
-            if (test == null)
-            {
-                Type wsh = Type.GetTypeFromProgID("WScript.Shell");
-                dynamic shell = Activator.CreateInstance(wsh);
-                string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Showbase Host" + (Showbase.ReleaseInfo.Scope.Length == 0 ? "" : " " + Showbase.ReleaseInfo.Scope) + ".lnk");
-                dynamic link = shell.CreateShortcut(shortcut);
-                link.TargetPath = executable;
-                link.WorkingDirectory = version;
-                link.Description = "Showbase Host";
-                link.Save();
-            }
-
+            Links(version, executable);
+            Enlist(version, executable, total);
             return executable;
         }
 
         // Every version lives in a folder of its own, a quarter of a gigabyte each. The two before this one stay for
         // a way back; the rest go. Rooms, packs and settings are in the profile, not here.
-        static void ClearOld(string root, string version)
+        static void ClearOld(string version)
         {
             try
             {
                 var old = new DirectoryInfo(root).GetDirectories()
-                    .Where(d => System.Text.RegularExpressions.Regex.IsMatch(d.Name, @"\A\d+\.\d+\.\d+-[0-9A-F]{16}\z") && !String.Equals(d.FullName, version, StringComparison.OrdinalIgnoreCase))
+                    .Where(d => versionFolder.IsMatch(d.Name) && !String.Equals(d.FullName, version, StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(d => d.CreationTimeUtc).Skip(2).ToArray();
                 foreach (var one in old)
                     try
@@ -243,15 +466,69 @@ namespace Showbase.Setup
                     File.Move(file, target);
             }
         }
+    }
+
+    static class Program
+    {
+        // --update comes from a running Host that verified this installer and shows the update
+        // in its own window: wait for it to close, install without a window and start the new Host.
+        static bool UpdateQuietly()
+        {
+            for (int i = 0; i < 120 && Place.Running(); i++) System.Threading.Thread.Sleep(500);
+            try
+            {
+                Process.Start(Place.Install(delegate { }));
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // A running program cannot delete itself: the work is done by a copy in the temporary folder.
+        const string copyName = "Showbase-Uninstall-";
+        static int StepAside(string[] args)
+        {
+            var temp = Path.GetTempPath();
+            foreach (var old in Directory.GetFiles(temp, copyName + "*.exe"))
+                try { File.Delete(old); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            var copy = Path.Combine(temp, copyName + Guid.NewGuid().ToString("N") + ".exe");
+            File.Copy(Assembly.GetExecutingAssembly().Location, copy);
+            Process.Start(new ProcessStartInfo(copy, String.Join(" ", new[] { "--remove" }.Concat(args))) { UseShellExecute = false, WorkingDirectory = temp });
+            return 0;
+        }
+        static int Uninstall(string[] args)
+        {
+            var known = new[] { "--remove", "--quiet", "--data" };
+            if (args.Any(a => !known.Contains(a))) return 2;
+            if (!args.Contains("--remove")) return StepAside(args);
+            if (args.Contains("--quiet"))
+                try
+                {
+                    Place.Remove(args.Contains("--data"));
+                    return 0;
+                }
+                catch
+                {
+                    return 1;
+                }
+            SetupWindow.Prepare();
+            Application.Run(new RemoveWindow());
+            return 0;
+        }
 
         [STAThread]
         public static int Main(string[] args)
         {
-            if (args.Length == 1 && args[0] == "--verify-install" && !String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SHOWBASE_INSTALL_TEST_ROOT")))
+            if (Assembly.GetExecutingAssembly().GetManifestResourceInfo("payload.zip") == null) return Uninstall(args);
+            if (args.Length == 1 && args[0] == "--verify-install" && Place.Testing)
             {
                 try
                 {
-                    Install();
+                    Place.Install(delegate { });
                     return 0;
                 }
                 catch
@@ -263,9 +540,8 @@ namespace Showbase.Setup
             // A failed quiet update falls back to the installer window, where the organizer can retry.
             if (args.Length == 1 && args[0] == "--update" && UpdateQuietly())
                 return 0;
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm());
+            SetupWindow.Prepare();
+            Application.Run(new InstallWindow());
             return 0;
         }
     }

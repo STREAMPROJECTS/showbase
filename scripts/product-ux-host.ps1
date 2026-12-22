@@ -290,10 +290,10 @@ try {
     Invoke-Button 'Библиотека'
     Invoke-Button 'Lotomal'
     # Selection is acknowledged by the installed Host before the library repaints.
-    for ($i=0; $i -lt 50 -and (Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero; $i++) {
+    for ($i=0; $i -lt 50 -and (Find-Button 'Выпуск игры') -eq [IntPtr]::Zero; $i++) {
       Start-Sleep -Milliseconds 200
     }
-    if ((Find-Button 'Выпуск модуля') -eq [IntPtr]::Zero) {throw 'Missing module release in library'}
+    if ((Find-Button 'Выпуск игры') -eq [IntPtr]::Zero) {throw 'Missing module release in library'}
     Capture 1280 720 'host-module-release.png'
     Invoke-Button 'Счётчик'
   }

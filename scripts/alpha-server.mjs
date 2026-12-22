@@ -47,6 +47,10 @@ const types = {
 	".css": "text/css; charset=utf-8",
 	".svg": "image/svg+xml",
 	".webp": "image/webp",
+	".png": "image/png",
+	".ico": "image/x-icon",
+	".txt": "text/plain; charset=utf-8",
+	".xml": "application/xml; charset=utf-8",
 	".woff": "font/woff",
 	".woff2": "font/woff2",
 	".md": "text/plain; charset=utf-8",
@@ -168,6 +172,10 @@ const server = createServer(
 					.replace(
 						'name="alpha-installer" content=""',
 						`name="alpha-installer" content="${existsSync(installer) ? download : ""}"`,
+					)
+					.replace(
+						/name="alpha-installer-bytes" content="\d*"/,
+						`name="alpha-installer-bytes" content="${existsSync(installer) ? (await stat(installer)).size : ""}"`,
 					);
 				res.end(req.method === "HEAD" ? undefined : page);
 				return;

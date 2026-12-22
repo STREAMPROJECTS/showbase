@@ -199,13 +199,13 @@ function storeGame(m: Model, id: string) {
 		</div>
 	</section>
 	<div class="game-columns"><section class="page-card"><h2>Об игре</h2><p class="prose">${esc(g.description ?? "")}</p></section>
-	<section class="page-card how"><h2>Как провести игру</h2><ol class="steps"><li><b>Установите</b> игру в библиотеке.</li><li><b>Создайте лобби</b> и откройте экран ведущего.</li><li><b>Отправьте ссылку</b> в чат — игроки входят через Twitch с телефона, ничего не устанавливая.</li></ol></section></div>`;
+	<section class="page-card how"><h2>Как провести игру</h2><ol class="steps"><li><b>Установите</b> игру одной кнопкой: она уже в программе.</li><li><b>Создайте лобби</b> и откройте экран ведущего.</li><li><b>Отправьте ссылку</b> в чат — игроки входят через Twitch с телефона, ничего не устанавливая.</li></ol></section></div>`;
 }
 
 // ---------- Library ----------
 
 function loading(m: Model) {
-	return emptyCard(m.stopped ? "warning" : "circle-notch", m.stopped ? "Связь с Host потеряна" : "Открываем библиотеку…", m.stopped ? "Закройте и снова откройте Showbase Host." : "");
+	return emptyCard(m.stopped ? "warning" : "circle-notch", m.stopped ? "Программа перестала отвечать" : "Открываем библиотеку…", m.stopped ? "Закройте и снова откройте Showbase Host." : "");
 }
 
 function primaryAction(m: Model) {
@@ -253,7 +253,7 @@ function labPanel(m: Model) {
 	return `<section class="page-card lab"><h2>Оригинальный Lotomal · локальная проверка</h2>
 		<div class="button-row">${b("Открыть Lotomal", "owner", true, true)}${b("Игрок 1", "player1", true)}${b("Игрок 2", "player2", true)}${b("Пригласить игрока", "next-player", false)}${b("Темы игры", "appearance", true)}</div>
 		<div class="button-row">${b("Панель ведущего", "operator", true)}${b("Ссылка OBS", "overlay", false)}<button class="pill" type="button" data-act="lab-seat">Вернуть игрока по месту</button></div>
-		<p class="quiet">Модуль ${esc(m.runtime.version ?? "")} · прежние комнаты</p></section>`;
+		<p class="quiet">Версия ${esc(m.runtime.version ?? "")} · прежние комнаты</p></section>`;
 }
 
 // What the organizer does, game by game: Lotomal's barrels mean nothing at the SIGame table.

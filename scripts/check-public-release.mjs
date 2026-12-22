@@ -9,7 +9,7 @@ assert.match(version ?? "", /^\d+\.\d+\.\d+$/);
 assert.match(commit ?? "", /^[0-9a-f]{40}$/);
 const origin = "https://showbase-swart.vercel.app";
 const assets = `https://github.com/STREAMPROJECTS/showbase/releases/download/v${version}`;
-const installer = assets + "/Showbase-Alpha-Setup.exe";
+const installer = assets + "/Showbase-Setup.exe";
 const get = async (url) => {
 	const response = await fetch(url, { signal: AbortSignal.timeout(90000) });
 	assert.equal(response.status, 200, url);
@@ -42,17 +42,20 @@ assert.equal(manifest.version, version);
 assert.equal(manifest.platform, "windows-x64");
 assert.ok(Date.parse(manifest.expiresUtc) > Date.now());
 assert.ok(Number.isSafeInteger(manifest.bytes) && manifest.bytes > 0 && manifest.bytes <= 100 * 1024 * 1024);
-let bytes = 0;
-const digest = createHash("sha256");
-for await (const chunk of (await get(installer)).body) {
-	bytes += chunk.length;
-	assert.ok(bytes <= manifest.bytes);
-	digest.update(chunk);
-}
-assert.equal(bytes, manifest.bytes);
-assert.equal(digest.digest("hex"), manifest.sha256);
+// The file of the site and the file of the program's own update are the same installer.
+await Promise.all([installer, assets + "/Showbase-Alpha-Setup.exe"].map(async (url) => {
+	let bytes = 0;
+	const digest = createHash("sha256");
+	for await (const chunk of (await get(url)).body) {
+		bytes += chunk.length;
+		assert.ok(bytes <= manifest.bytes);
+		digest.update(chunk);
+	}
+	assert.equal(bytes, manifest.bytes, url);
+	assert.equal(digest.digest("hex"), manifest.sha256, url);
+}));
 const built = await (await get(assets + "/build-manifest.json")).json();
 assert.equal(built.commit, commit);
 assert.equal(built.version, version);
 assert.equal(built.dirty, false);
-console.log(`PASS primary site at ${commit}, desktop and mobile download links, signed Windows ${version}, ${bytes} bytes`);
+console.log(`PASS primary site at ${commit}, desktop and mobile download links, signed Windows ${version}, ${manifest.bytes} bytes under both names`);
