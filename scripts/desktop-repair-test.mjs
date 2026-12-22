@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const releaseVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
 const installer = resolve("artifacts/Showbase-Alpha-Setup.exe");
@@ -38,12 +39,26 @@ renameSync(node, join(root, "original-node.exe"));
 const damaged = readFileSync(js);
 damaged[0] ^= 1;
 writeFileSync(js, damaged);
+// Earlier versions, oldest first, and folders that only look like one.
+const earlier = ["0.5.0", "0.6.0", "0.7.0", "0.8.0"].map((n) => `${n}-${"0123456789ABCDEF"}`);
+const foreign = ["0.4.0", "0.4.0-old", "my notes"];
+for (const name of [...foreign, ...earlier]) {
+	mkdirSync(join(root, name, "runtime"), { recursive: true });
+	writeFileSync(join(root, name, "runtime", "kept.txt"), name);
+	await new Promise((ok) => setTimeout(ok, 30));
+}
 install();
+assert.deepEqual(
+	readdirSync(root).filter((name) => name !== ".install.lock").sort(),
+	[...foreign, ...earlier.slice(-2), basename(version), "original-node.exe"].sort(),
+	"The new version, the two before it and everything foreign stay",
+);
+for (const name of [...foreign, ...earlier.slice(-2)]) assert.equal(readFileSync(join(root, name, "runtime", "kept.txt"), "utf8"), name);
 assert.equal(hash(node), nodeHash);
 assert.equal(hash(js), scriptHash);
 assert.equal(readFileSync(marker, "utf8"), "keep");
 assert.equal(hash(join(version, "Showbase-Alpha-Setup.exe")), hash(installer));
 console.log(
-	"PASS reinstallation restored missing Node and same-length corrupt supervisor, preserved an unrelated file, and cached the exact installer",
+	"PASS reinstallation restored missing Node and same-length corrupt supervisor, preserved an unrelated file, cached the exact installer and removed all but the two versions before it",
 );
 console.log(join(version, "ShowbaseHost.exe"));
