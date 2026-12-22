@@ -96,6 +96,7 @@ function getCaption(mode: TableMode, caption: string): string {
 
 export function GameTable(): JSX.Element {
 	const isConnected = useAppSelector((state) => state.common.isSIHostConnected);
+	const connectionReason = useAppSelector((state) => state.common.isSIHostConnectedReason);
 	const { canPlayAudio } = useAudioContext();
 	const mode = useAppSelector((state) => state.table.mode);
 	const tableCaption = useAppSelector((state) => state.table.caption);
@@ -193,10 +194,12 @@ export function GameTable(): JSX.Element {
 
 			{(isGamePaused && !isEditTableEnabled) || showAppelation || !isConnected ? (
 				<AutoSizedText
-					maxFontSize={144}
+					maxFontSize={isConnected ? 144 : 64}
 					className={`pauseLogo tableText tableTextCenter ${isConnected ? '' : 'warning'}`}
 				>
-					{isGamePaused ? localization.pause : (showAppelation ? localization.apellation : localization.connectionClosed)}
+					{!isConnected
+						? (connectionReason || localization.connectionClosed)
+						: (isGamePaused ? localization.pause : localization.apellation)}
 				</AutoSizedText>
 			) : null}
 		</div>

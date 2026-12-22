@@ -30,7 +30,7 @@ namespace Showbase.Setup
             Controls.Add(new Label { Text = "▰   SHOWBASE", Left = 28, Top = 22, Width = 500, Height = 34, ForeColor = Color.FromArgb(194, 249, 114), Font = new Font("Segoe UI", 15, FontStyle.Bold) });
             Controls.Add(new Label { Text = "Showbase Host", Left = 26, Top = 68, Width = 500, Height = 48, Font = new Font("Segoe UI", 24, FontStyle.Bold) });
             status.SetBounds(29, 129, 504, 66);
-            status.Text = (Showbase.ReleaseInfo.Scope.Length == 0 ? "Alpha " : "Preview " + Showbase.ReleaseInfo.Site + " · ") + Showbase.ReleaseInfo.Version + " для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
+            status.Text = (Showbase.ReleaseInfo.Scope.Length == 0 ? "Версия " : "Preview " + Showbase.ReleaseInfo.Site + " · ") + Showbase.ReleaseInfo.Version + " для Windows x64. Клиент и игровой runtime будут установлены для текущего пользователя.";
             Controls.Add(status);
             install.SetBounds(29, 209, 205, 42);
             install.Text = "Установить";
@@ -175,7 +175,7 @@ namespace Showbase.Setup
                 dynamic link = shell.CreateShortcut(shortcut);
                 link.TargetPath = executable;
                 link.WorkingDirectory = version;
-                link.Description = "Showbase Host Alpha";
+                link.Description = "Showbase Host";
                 link.Save();
             }
 

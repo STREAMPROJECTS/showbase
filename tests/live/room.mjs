@@ -195,7 +195,7 @@ const play = {
 		const from = Date.now();
 		await button(owner, "Начать игру").click();
 		await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit", timeout: 60000 });
-		let judged = 0, fell = false, pressed = 0;
+		let judged = 0, fell = false, again = false, pressed = 0;
 		const ended = () => owner.getByText("Игра окончена").filter({ visible: true }).first().isVisible();
 		const said = () => owner.evaluate(() => document.body.innerText);
 		while (!(await ended())) {
@@ -211,6 +211,13 @@ const play = {
 					fell = true;
 					await fall(program);
 				}
+			}
+			// The original engine keeps a game in memory only: after a fall the organizer starts it anew.
+			if (fell && !again && (await button(owner, "Начать игру").isVisible())) {
+				again = true;
+				judged = 0;
+				await button(owner, "Начать игру").click();
+				say("quiz-board: started anew after the fall");
 			}
 			for (const text of ["Готов к игре", "Дальше"]) {
 				const one = button(owner, text);

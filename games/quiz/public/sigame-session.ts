@@ -100,7 +100,9 @@ function refusal(result: string) {
 }
 function repaint() {
 	if (ended) return;
-	if (seat?.result === "Success") {
+	// An attempt that is over for good, e.g. somebody the organizer let go, is told in full; the stream keeps its table.
+	const over = lastStatus.state === "failed" && session.role !== "overlay";
+	if (seat?.result === "Success" && !over) {
 		screen.hidden = true;
 		return;
 	}

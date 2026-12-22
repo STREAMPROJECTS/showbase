@@ -7,6 +7,7 @@ import { mkdtempDisposableSync, readFileSync, statSync, writeFileSync } from "no
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -166,7 +167,7 @@ async function room(t, game) {
 	const owner = await open(host.links.local_owner, "Owner");
 	const start = owner.getByRole("button", { name: "Начать игру" });
 	await start.waitFor();
-	return { links: host.links, open, owner, start };
+	return { links: host.links, open, owner, start, host, data: device.env.SHOWBASE_DATA };
 }
 
 test("A signed-out player gets a working Twitch button on the quiz invitation", async (t) => {
@@ -539,6 +540,38 @@ test("SIGame: a page opened anew in the middle of its own turn still has the tur
 	// In a narrow panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
 	await yes.evaluate((button) => button.click());
 	await owner.getByText("PlayerQA: +100").first().waitFor();
+});
+
+test("SIGame: the table says why it stands still, and a player the organizer has removed reads it on the whole page", { timeout: 110000 }, async (t) => {
+	const { links, open, owner, start, host, data } = await room(t, "quiz-board");
+	const guests = [];
+	for (const name of ["GuestLeft", "GuestStays"]) guests.push(await open(links.player, name));
+	const [left, stays] = guests;
+	for (const guest of guests) await guest.getByText("Ведущий ещё выбирает пак").waitFor();
+	await choosePack(owner);
+	await start.click();
+	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
+	for (const guest of guests) await guest.getByRole("button", { name: "Готов к игре" }).waitFor({ timeout: 30000 });
+	const db = new DatabaseSync(join(data, "room.sqlite"), { readOnly: true });
+	const { id } = db.prepare("SELECT id FROM sessions WHERE role='player' AND name='GuestLeft'").get();
+	db.close();
+	host.child.send({ kick: id });
+	const removed = left.locator(".si-wait").getByText("Ведущий убрал вас из лобби.");
+	await removed.waitFor();
+	await sleep(6000);
+	assert.ok(await removed.isVisible(), "The reason has disappeared from the page");
+	assert.ok(await stays.locator(".si-wait").isHidden(), "The other player was told as well");
+	host.child.kill();
+	const notice = stays.locator("#table .pauseLogo.warning");
+	await notice.waitFor();
+	const words = await notice.innerText();
+	assert.match(words, /Связь с ведущим прервалась|Ведущий сейчас не в сети|Соединение потеряно/);
+	assert.ok(!words.includes("разорвано"), words);
+	if (process.env.SHOTS) {
+		await sleep(1500);
+		await left.screenshot({ path: `${process.env.SHOTS}/removed.png` });
+		await stays.screenshot({ path: `${process.env.SHOTS}/break.png` });
+	}
 });
 
 test("Lotomal has no spectator link and gives a new account its own card", async (t) => {

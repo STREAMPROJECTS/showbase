@@ -395,3 +395,10 @@ body .complainDialog {
 body .complainDialog input[type='radio'] {
 	accent-color: var(--sb-lime);
 }
+
+/* The line is down: the table stays readable under the words, and a blink of a second is not announced at all. */
+body #table .pauseLogo.warning {
+	color: #f4f4f5;
+	background-color: rgba(8, 8, 8, 0.86);
+	animation: overlayFadeIn 0.3s ease-out 0.8s both;
+}

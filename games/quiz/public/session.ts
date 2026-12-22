@@ -395,6 +395,8 @@ function fail(code: string) {
 	const again = code === "DIRECT_UNAVAILABLE" && (++refusals < 2 || away);
 	if (away && refusals > 1)
 		cause = "Сеть не пускает к компьютеру ведущего. Выключите VPN или смените интернет: игра продолжится сама.";
+	// The seat was here a moment ago: the link is fine, the organizer has let the person go.
+	else if (code === "FORBIDDEN" && saved.joined && role !== "owner" && role !== "overlay") cause = "Ведущий убрал вас из лобби.";
 	else if (!away) cause = (messages[code] ?? "Не удалось подключиться к лобби.") + (again ? " Пробуем ещё раз…" : "");
 	if (!again && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
 		stopped = true;

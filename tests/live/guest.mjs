@@ -22,7 +22,7 @@ const failures = [];
 const use = await browsers(engine, []);
 say(`${engine}: ${use.player.version}`);
 
-const over = /Ссылка устарела|Не удалось подключиться к лобби/;
+const over = /Ведущий убрал вас из лобби|Ссылка устарела|Не удалось подключиться к лобби/;
 const letters = [..."ОАЕИНТСРВЛКМДПУЯЫЬГЗБЧЙХЖШЮЦЩЭФЪ"];
 /** One look at the table and one press, as a person makes it. Says what was done. */
 const moves = {
@@ -123,6 +123,8 @@ try {
 			const text = await page.evaluate(() => document.body.innerText).catch(() => "");
 			said = text || said;
 			if (over.test(text)) break;
+			// Site 0.9.2 took the reason off the table after a few seconds: the game is over and the line is closed.
+			if (game === "quiz-board" && /Игра окончена/.test(text) && /Соединение с сервером разорвано/.test(text)) break;
 			if (Date.now() > end) {
 				failures.push(`${game}: the lobby never ended`);
 				break;

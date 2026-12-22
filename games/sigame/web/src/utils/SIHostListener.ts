@@ -50,7 +50,8 @@ export default class SIHostListener implements ISIHostListener {
 
 		this.appDispatch(isSIHostConnectedChanged({
 			isConnected: false,
-			reason: `${localization.connectionReconnecting}${errorMessage}`
+			// Showbase: the table itself says why it stands still, in the words of the session.
+			reason: error?.message || localization.connectionReconnecting
 		}));
 
 		this.controller.addSimpleMessage(`${localization.connectionReconnecting}${errorMessage}`, 'system');
@@ -67,7 +68,7 @@ export default class SIHostListener implements ISIHostListener {
 	}
 
 	onClose(error?: Error): void {
-		this.appDispatch(isSIHostConnectedChanged({ isConnected: false, reason: '' }));
+		this.appDispatch(isSIHostConnectedChanged({ isConnected: false, reason: error?.message || '' }));
 		this.appDispatch(userErrorChanged(`${localization.connectionClosed} ${error?.message || ''}`));
 		console.log('Connection close error: ' + getErrorMessage(error));
 	}

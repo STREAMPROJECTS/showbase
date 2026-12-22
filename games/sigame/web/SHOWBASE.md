@@ -96,6 +96,8 @@ Added:
 - `src/showbase/ShowbaseTheme.css`: the Showbase look over the original layout (2026-12-17): flat
   page background instead of the hexagon picture, Showbase surfaces, lime main action, yellow prices
   in the Showbase pixel face, the Roboto Flex face. Positions, sizes and behaviour are not touched.
+- `src/utils/SIHostListener.ts`, `GameTable.tsx`: while the connection is down the table shows the reason the session gives
+  (2026-12-22) instead of one line for every case, after 0.8 s and smaller than the original; the chat hears each reason once.
 - `assets/showbase/fonts/`: Roboto Flex (SIL OFL, `ROBOTO-FLEX-OFL.txt`) and Showbase's own pixel face.
 - `src/showbase/index-template.ejs`: page template that loads `sigame-session.js` as a module and
   `config.js` deferred before the bundle, without inline scripts or styles.

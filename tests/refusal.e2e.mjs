@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
 import { atOnce, browserArgs } from "./cloudflare.mjs";
@@ -569,5 +571,34 @@ describe("the organizer's screen with a spent link", { concurrency: atOnce(3) },
 			});
 			await sleep(500);
 			assert.equal(await page.evaluate(() => `${window.untouched} ${location.hash}`), "true ");
+		});
+});
+
+// The organizer lets a player go: the page says so and keeps saying it. The link has nothing to do with it.
+describe("a player the organizer has removed", { concurrency: atOnce(3) }, () => {
+	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
+		test(id, { timeout: 60000 }, async (t) => {
+			const lab = await stand({ SHOWBASE_GAME_ID: id });
+			t.after(() => lab.close());
+			const device = await lab.setup("removed");
+			await lab.relay();
+			const host = await lab.host(device);
+			await host.ready("room_online");
+			const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+			t.after(() => page.close());
+			page.setDefaultTimeout(20000);
+			await page.goto(host.links.player);
+			await page.getByText(inside).first().waitFor();
+			const db = new DatabaseSync(join(device.env.SHOWBASE_DATA, "room.sqlite"), { readOnly: true });
+			const guest = db.prepare("SELECT id FROM sessions WHERE role='player'").get();
+			db.close();
+			host.child.send({ kick: guest.id });
+			const words = page.getByText("Ведущий убрал вас из лобби.").filter({ visible: true }).first();
+			await words.waitFor();
+			await sleep(6000);
+			assert.ok(await words.isVisible(), "The reason has disappeared from the page");
+			assert.ok(!(await page.evaluate(() => document.body.innerText)).includes("Ссылка устарела"));
+			await page.reload();
+			await words.waitFor();
 		});
 });

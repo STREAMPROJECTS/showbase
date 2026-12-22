@@ -31,6 +31,8 @@ export default class ShowbaseHostClient implements ISIHostClient {
 
 	private online = true;
 
+	private said: string | undefined;
+
 	private rejoining: Promise<void> | null = null;
 
 	private joinRole: ServerRole | null = null;
@@ -189,7 +191,13 @@ export default class ShowbaseHostClient implements ISIHostClient {
 
 			case 'connecting':
 			case 'offline':
+				// Every attempt reports; the chat hears each reason once.
+				if (!this.online && this.said === status.text) {
+					break;
+				}
+
 				this.online = false;
+				this.said = status.text;
 				this.listener.onReconnecting(status.text ? new Error(status.text) : undefined);
 				break;
 

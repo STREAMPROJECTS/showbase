@@ -224,7 +224,7 @@ export function developers() {
 		icon("developers") +
 		'</span><h2>Модуль запускается у организатора</h2><p>Опишите действия, роли и представления игры. Host сохранит прогресс, проверит команды и доставит каждому участнику его часть состояния.</p><a class="button secondary" href="/docs/game-sdk.md" target="_blank" rel="noopener">Открыть спецификацию SDK ' +
 		icon("external") +
-		'</a></section><div class="section-title"><h2>Что доступно в Alpha</h2></div><div class="dev-list"><div><b>Публикация игр</b><p>Alpha запускает доверенные пакеты Showbase. Приём сторонних исполняемых модулей откроется после проверки изоляции.</p></div></div>'
+		'</a></section><div class="section-title"><h2>Что доступно сейчас</h2></div><div class="dev-list"><div><b>Публикация игр</b><p>Host запускает только игры самого Showbase. Сторонние модули появятся, когда будет готова и проверена их изоляция.</p></div></div>'
 	);
 }
 // ---------- Player statistics in the profile ----------

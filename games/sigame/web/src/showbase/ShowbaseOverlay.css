@@ -65,3 +65,8 @@
 .showbaseOverlay .table-welcome__buttons {
 	display: none !important;
 }
+
+/* The stream sees a table that stands still, never a technical notice; the organizer has it on their own screen. */
+body .showbaseOverlay #table .pauseLogo.warning {
+	display: none;
+}
