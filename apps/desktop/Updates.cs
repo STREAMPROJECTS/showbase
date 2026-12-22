@@ -88,9 +88,16 @@ namespace Showbase {
         internal static async Task<string> Download(Manifest m) {
             EnsureFresh(m);
             if(new Version(m.version)<=Current) throw new InvalidDataException("Обновление должно быть новее установленной версии.");
+            const string name="Showbase-Alpha-Setup.exe";
+            // The installers of earlier updates have done their work.
+            foreach(var old in Directory.GetDirectories(Path.GetTempPath(),"Showbase-*"))
+                if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(old),@"\AShowbase-[0-9a-f]{32}\z"))
+                    try { File.Delete(Path.Combine(old,name)); Directory.Delete(old); }
+                    catch(IOException) {}
+                    catch(UnauthorizedAccessException) {}
             var folder=Path.Combine(Path.GetTempPath(),"Showbase-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
-            var path=Path.Combine(folder,"Showbase-Alpha-Setup.exe");
+            var path=Path.Combine(folder,name);
             try {
                 using(var client=Client())
                 using(var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3)))

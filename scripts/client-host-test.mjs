@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { freePort } from "../tests/stand.mjs";
@@ -13,9 +14,29 @@ const option = (name) => {
 	const at = process.argv.indexOf(name);
 	return at > 0 ? process.argv[at + 1] : undefined;
 };
-const executable = option("--exe") && resolve(option("--exe"));
-if (!executable || !existsSync(executable)) throw Error("Pass --exe with a built ShowbaseHost.exe");
-const app = dirname(executable);
+const built = option("--exe") && resolve(option("--exe"));
+if (!built || !existsSync(built)) throw Error("Pass --exe with a built ShowbaseHost.exe");
+// A copy of the program, whose lobby process also writes down what the window says to it.
+const root = resolve("dist", `client-host-${process.pid}-${Date.now().toString(36)}`);
+const app = join(root, "app");
+cpSync(dirname(built), app, { recursive: true });
+const executable = join(app, basename(built));
+const heard = join(root, "heard.txt");
+writeFileSync(heard, "");
+const supervisor = join(app, "runtime", "supervisor.mjs");
+writeFileSync(
+	supervisor,
+	`${readFileSync(supervisor, "utf8")}
+{
+	const { appendFileSync } = await import("node:fs");
+	const { emit } = process.stdin;
+	process.stdin.emit = function (name, chunk) {
+		if (name === "data") appendFileSync(${JSON.stringify(heard)}, chunk);
+		return emit.apply(this, arguments);
+	};
+}
+`,
+);
 const runtime = join(app, "runtime");
 assert.ok(existsSync(join(app, "client", "index.html")), "Client files are missing next to Host");
 for (const dll of ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"])
@@ -23,7 +44,6 @@ for (const dll of ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wi
 const lotomal = JSON.parse(readFileSync(join(runtime, "packages", "manifest.json"), "utf8")).find((row) => row.id === "lotomal");
 assert.ok(lotomal && !lotomal.externalPackage, "Lotomal must ship inside the Host");
 
-const root = resolve("dist", `client-host-${process.pid}-${Date.now().toString(36)}`);
 const profile = join(root, "profile");
 mkdirSync(profile, { recursive: true });
 const platformPort = await freePort();
@@ -227,6 +247,11 @@ try {
 	await roomPage.getByText("Ссылка устарела").first().waitFor({ timeout: 15000 });
 	await askAgain.click();
 	await roomPage.getByRole("button", { name: "Начать игру" }).waitFor({ timeout: 15000 });
+	// Russian text comes through the pipe between the window and the lobby as it was written.
+	// Nobody has this name: the lobby only refuses it.
+	await refusal("broker", { cmd: "kick", value: "Ёжик из Тамбова" });
+	for (const until = Date.now() + 10000; !readFileSync(heard).includes('"kick"'); await new Promise((ok) => setTimeout(ok, 200))) assert.ok(Date.now() < until, "The lobby did not hear the window");
+	assert.ok(readFileSync(heard, "utf8").includes("Ёжик из Тамбова"), "Russian text was spoiled on its way");
 	// «Готовность к эфиру» knows about that window, and the organizer may ask again.
 	await page.locator(".ready-card li.ok").filter({ hasText: "Экран ведущего" }).waitFor({ timeout: 15000 });
 	await page.locator(".ready-card [data-act=check]").click();
@@ -260,5 +285,6 @@ try {
 	await browser?.close().catch(() => {});
 	stop(host?.pid);
 	await new Promise((ok) => setTimeout(ok, 1500));
-	rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+	// The last WebView2 process lets its files go slowly on a busy computer.
+	await rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 }).catch((error) => console.error(`The test folder stays: ${error.message}`));
 }

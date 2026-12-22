@@ -104,6 +104,9 @@ function draw() {
 	const focusKey = active?.dataset.key;
 	const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
 	const scroll = regions.view.scrollTop;
+	// What the person unfolded stays unfolded when the Host reports; the menus close by themselves on another page.
+	const folds = () => [...regions.view.querySelectorAll("details")];
+	const unfolded = key === lastRouteKey ? folds().map((one) => one.open) : [];
 	// Signed out, the community page already carries the same sign-in prompt as the panel.
 	const showPanel = ui.panel && !(route.tab === "community" && !model.account.id);
 	root.dataset.tab = route.tab;
@@ -117,6 +120,8 @@ function draw() {
 	regions.top.innerHTML = topActions(model);
 	regions.rail.innerHTML = route.tab === "library" ? rail(model) : "";
 	regions.view.innerHTML = view(model, route);
+	const now = folds();
+	if (now.length === unfolded.length) for (const [i, one] of now.entries()) one.open = unfolded[i] ?? false;
 	regions.social.innerHTML = showPanel ? panel(model) : "";
 	regions.status.innerHTML = statusbar(model);
 	const updating = document.getElementById("updating");
@@ -155,10 +160,13 @@ async function startLobby(where: "local" | "public", rehearsal = false) {
 
 function applyModel(next: Model) {
 	const previous = model?.account.id;
+	// An unsaved look belongs to the account it was drawn for.
+	if (previous !== next.account.id) ui.profileDraft = null;
 	model = next;
 	if (next.notice) toast(next.notice);
 	render();
-	if (openOwnerOnReady && next.runtime.running && next.runtime.localReady) {
+	// The Host takes no second command before the first one is done: the screen opens with the next news.
+	if (openOwnerOnReady && !next.busy && next.runtime.running && next.runtime.localReady) {
 		openOwnerOnReady = false;
 		void broker("link", { role: "local_owner", open: true });
 	}
@@ -271,9 +279,16 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		render();
 	},
 	stop: async () => {
+		const waiting = model?.runtime.unsent ?? 0;
 		const text = model?.runtime.rehearsal
 			? "Репетиция закончится, и от неё ничего не останется."
-			: "Игроки отключатся, лобби закроется. Результаты сыгранных раундов уже записаны в профили игроков.";
+			: `Игроки отключатся, лобби закроется. ${
+					!model?.runtime.publicPilot
+						? "Результаты раундов останутся в журнале на этом компьютере."
+						: waiting
+							? `Результаты раундов, которые ещё не дошли до профилей (${waiting}), Showbase отправит сам.`
+							: "Результаты сыгранных раундов уже записаны в профили игроков."
+				}`;
 		if (await confirmAction({ title: model?.runtime.rehearsal ? "Закончить репетицию?" : "Остановить лобби?", text, action: "Остановить", danger: true }))
 			await broker("stop");
 	},
@@ -323,6 +338,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	"pick-package": () => run("pick-package"),
 	"pick-storage": () => run("pick-storage"),
 	"export-results": () => run("export-results"),
+	report: () => broker("report"),
 	acquire: (el) => run("acquire", { gameId: el.dataset.id ?? "" }),
 	releases: () => run("releases"),
 	site: (el) => run("site", { path: el.dataset.path ?? "/" }),

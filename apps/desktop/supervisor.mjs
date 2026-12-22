@@ -1,5 +1,6 @@
 // Private line-oriented IPC with the native shell. No management HTTP listener.
 import {fetchPackage,readPackage} from "./module-package.mjs";
+import { Journal, report } from "./journal.mjs";
 import { Outbox } from "./outbox.mjs";
 import { collect, exportResults, roomRounds } from "./results.mjs";
 import { clearRooms, keepDays, pastRooms, rehearsalMark } from "./rooms.mjs";
@@ -29,6 +30,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
+import { freemem, release, totalmem } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
@@ -52,6 +54,17 @@ const atomic = (file, value) => {
 	writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
 	renameSync(tmp, file);
 };
+// What happened to the lobbies of this computer, for «Отчёт для поддержки».
+const journal = new Journal(join(profile, "journal.jsonl"));
+const built = (() => {
+	try {
+		return json(join(bundle, "..", "build-manifest.json"));
+	} catch {
+		return {};
+	}
+})();
+journal.add("program_started", { version: built.version ?? "" });
+process.on("uncaughtExceptionMonitor", (error) => journal.add("program_failed", { said: error?.stack ?? error }));
 const config = existsSync(prefs)
 	? json(prefs)
 	: { data: join(profile, "data"), mode: "protected", listed: false };
@@ -110,6 +123,31 @@ function clearModule(dir, keep = false) {
 const installed = () => recognizedDirectory(modulePath) === true && game.files.every(
 	f => existsSync(join(modulePath,f.name)) && hash(join(modulePath,f.name)) === f.sha256
 );
+// Nobody changes a module while its lobby runs, and its files are not read again with every news of the lobby.
+let sound;
+function stillInstalled() {
+	if (!host && !relay && !recovering) sound = undefined;
+	sound ??= installed();
+	return sound;
+}
+/** The disk is full: every other reason a lobby does not open comes from that. */
+function noRoom() {
+	return [config.data, profile].some((dir) => {
+		try {
+			const disk = statfsSync(dir);
+			return disk.bavail * disk.bsize < 200 * 1024 * 1024;
+		} catch {
+			return false;
+		}
+	});
+}
+function keepSettings() {
+	try {
+		atomic(prefs, config);
+	} catch {
+		emit({ type: "error", message: noRoom() ? "Настройки не записались: не хватает места на диске." : "Настройки не записались на диск." });
+	}
+}
 function restoreInterruptedInstall() {
 	const old = modulePath+".previous";
 	if (!existsSync(modulePath) && recognizedDirectory(old)) renameSync(old,modulePath);
@@ -261,7 +299,12 @@ let host,
 // must not take it for a closed lobby, which would revoke the internet registration the relaunch reuses.
 let recovering = false;
 let queue = Promise.resolve();
-const emit = (data) => process.stdout.write(`${JSON.stringify(data)}\n`);
+const emit = (data) => {
+	if (data.type === "error") journal.add("message", { text: data.message });
+	process.stdout.write(`${JSON.stringify(data)}\n`);
+};
+// What the lobby's processes say about themselves; the rest of their events is news of the game.
+const noted = new Set(["room_online", "room_offline", "registration_rejected", "uplink_frozen", "uplink_healthy", "no_direct_way"]);
 function presenceKey() {
 	if (fieldPilot || (active && rehearsal)) return "";
 	const id = active && publicRoom ? active : config.lastPublicRoom;
@@ -305,7 +348,13 @@ let outbox = new Outbox(config.data), unsent = [];
 // When a round was last answered «not now»: the others go first, so one that cannot go yet never holds them back.
 const answered = new Map();
 function countUnsent() {
-	const { rounds, lost } = outbox.pending();
+	let rounds, lost;
+	try {
+		({ rounds, lost } = outbox.pending());
+	} catch {
+		// A full or busy disk: the last count stays, and the lobby goes on.
+		return;
+	}
 	unsent = rounds;
 	if (lost) emit({ type: "error", message: `Сайт сутки не отвечал: результаты раундов (${lost}) в профили не попали. Они остались в журнале на этом компьютере.` });
 }
@@ -370,7 +419,7 @@ function readState() {
 		}
 	}
 	return {
-		installed: installed(),
+		installed: stillInstalled(),
 		hasRoomPassword,
 		publicPilot: host || recovering ? publicRoom : fieldPilot || (!game.externalPackage && config.publicPilot === true),
 		closedFieldPilot: fieldPilot,
@@ -500,16 +549,31 @@ function child(script, env, handler) {
 		} catch {
 			return;
 		}
-		handler?.(m);
-		if (typeof m.event === "string") cp.emit(`app:${m.event}`, m);
+		try {
+			handler?.(m);
+		} catch (error) {
+			// News of one lobby never takes the whole service down.
+			emit({ type: "error", message: noRoom() ? "Не хватает места на диске: часть данных лобби не записалась." : `Ошибка лобби: ${error.message}` });
+		}
+		if (typeof m.event !== "string") return;
+		if (noted.has(m.event)) journal.add(m.event, { code: m.code, reason: m.reason, retryMs: m.retryMs });
+		cp.emit(`app:${m.event}`, m);
 	});
-	cp.stderr.resume();
+	let said = "";
+	cp.stderr.setEncoding("utf8");
+	cp.stderr.on("data", (text) => {
+		said = (said + text).slice(-4000);
+	});
 	cp.on("error", () => {});
+	cp.once("close", (code, signal) => {
+		if (!cp.ending && !shutting && (code !== 0 || script !== "scripts/setup.mjs")) journal.add("process_failed", { what: script, code, signal, said });
+	});
 	return cp;
 }
-function wait(cp, event, ms = 12000) {
+// A computer that runs a game and OBS at once starts a lobby slowly. A process that died is noticed at once anyway.
+function wait(cp, event, ms = 40000, late = "Лобби не запустилось за 40 секунд: компьютер слишком занят. Попробуйте ещё раз.") {
 	return new Promise((res, rej) => {
-		const timer = setTimeout(() => done(Error("Превышено время запуска")), ms);
+		const timer = setTimeout(() => done(Error(late)), ms);
 		const ok = () => done(),
 			bad = () => done(Error("Процесс завершился до готовности"));
 		function done(e) {
@@ -527,6 +591,7 @@ function wait(cp, event, ms = 12000) {
 }
 async function stopChild(cp, graceful = false) {
 	if (!cp || cp.exitCode !== null || cp.signalCode) return;
+	cp.ending = true;
 	const end = once(cp, "exit");
 	if (graceful && cp.stdin.writable) {
 		cp.stdin.write("shutdown\n");
@@ -551,6 +616,7 @@ async function stop() {
 	const h = host,
 		r = relay,
 		room = active;
+	if (room) journal.add("lobby_closed");
 	host = relay = undefined;
 	recovering = false;
 	online = localReady = false;
@@ -611,9 +677,7 @@ async function start(practice = false) {
 	if (!installed()) throw Error("Установите проверенный модуль из магазина");
 	const id = randomUUID(),
 		dir = roomDir(id);
-	mkdirSync(dir, { recursive: true });
 	rehearsal = practice;
-	if (practice) writeFileSync(join(dir, rehearsalMark), "");
 	active = id;
 	crashes = [];
 	publicRoom = fieldPilot || (!game.externalPackage && config.publicPilot === true);
@@ -621,41 +685,64 @@ async function start(practice = false) {
 	allowGuests = (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false || rehearsal;
 	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(config.localGamePort ?? 4317);
+	journal.add("lobby_opened", { game: `${game.id} ${game.version}`, internet: publicRoom, rehearsal });
 	try {
+		mkdirSync(dir, { recursive: true });
+		if (practice) writeFileSync(join(dir, rehearsalMark), "");
 		await launch(id, dir);
 	} catch (e) {
+		journal.add("lobby_failed", { reason: noRoom() ? "диск заполнен" : e.message });
+		const reason = noRoom() ? Error("Не хватает места на диске. Освободите хотя бы 1 ГБ и откройте лобби снова.") : e;
 		await stop();
-		throw e;
+		throw reason;
 	}
 }
 // A Host process that exits during a lobby is started again on the same room data:
 // the code, seats, cards and marks come back and the pages reconnect by themselves.
-function relaunch(id, dir) {
-	if (active !== id || shutting) return;
-	const now = Date.now();
-	crashes = crashes.filter((t) => now - t < 60000);
-	if (crashes.length >= 3) {
-		emit({ type: "error", message: "Игра трижды за минуту завершилась с ошибкой. Лобби закрыто." });
-		return stop();
+async function relaunch(id, dir) {
+	while (active === id && !host && !shutting) {
+		const now = Date.now();
+		crashes = crashes.filter((t) => now - t < 60000);
+		if (crashes.length >= 3) {
+			emit({ type: "error", message: noRoom() ? "Лобби закрыто: не хватает места на диске. Освободите хотя бы 1 ГБ и откройте его снова." : "Игра трижды за минуту завершилась с ошибкой. Лобби закрыто. Отчёт о сбое можно скопировать в настройках." });
+			await stop();
+			break;
+		}
+		crashes.push(now);
+		clearInterval(heartbeat);
+		heartbeat = undefined;
+		online = false;
+		recovering = true;
+		unpublish();
+		notify();
+		await new Promise((ok) => setTimeout(ok, 500));
+		if (active !== id || host || shutting) break;
+		try {
+			await launch(id, dir);
+			journal.add("lobby_back");
+			break;
+		} catch {
+			// A start that failed is one more crash: the next attempt follows while there are any left.
+			const failed = host;
+			host = undefined;
+			await stopChild(failed, true);
+		}
 	}
-	crashes.push(now);
-	clearInterval(heartbeat);
-	heartbeat = undefined;
-	online = false;
-	recovering = true;
-	unpublish();
-	notify();
-	return new Promise((ok) => setTimeout(ok, 500))
-		.then(() => (active === id && !host && !shutting ? launch(id, dir) : undefined))
-		.catch(() => (active === id ? stop() : undefined))
-		.finally(() => {
-			if (recovering) {
-				recovering = false;
-				notify();
-			}
-		});
+	if (recovering) {
+		recovering = false;
+		notify();
+	}
 }
+let launching = false;
 async function launch(id, dir) {
+	launching = true;
+	try {
+		await raise(id, dir);
+	} finally {
+		launching = false;
+	}
+}
+async function raise(id, dir) {
 	const env = envFor(dir);
 	// The local device registry belongs to this desktop installation. Never send
 	// a device key to an already-running process occupying the preferred port.
@@ -677,11 +764,11 @@ async function launch(id, dir) {
 			if (m.event === "room_online") {
 				if (publicRoom && !rehearsal && config.lastPublicRoom !== id) {
 					config.lastPublicRoom = id;
-					atomic(prefs, config);
+					keepSettings();
 				}
 				online = true;
 				if (!probe.checked) void check();
-				if (!publicRoom && config.localGamePort !== port) {config.localGamePort = port; atomic(prefs,config);}
+				if (!publicRoom && config.localGamePort !== port) {config.localGamePort = port; keepSettings();}
 				publish();
 				notify();
 			}
@@ -718,7 +805,8 @@ async function launch(id, dir) {
 		cp.once("exit", () => {
 			if (host !== cp) return;
 			host = undefined;
-			queue = queue.then(() => relaunch(id, dir)).catch(() => {});
+			// Whoever starts it now sees the failure and decides.
+			if (!launching) queue = queue.then(() => relaunch(id, dir)).catch(() => {});
 		});
 		await wait(cp, publicRoom ? "invites_ready" : "room_online");
 		heartbeat = setInterval(() => {
@@ -852,6 +940,31 @@ async function action(m) {
 			countUnsent();
 			countPast();
 			break;
+		// The organizer gets the text into the clipboard and decides who sees it.
+		case "report": {
+			const { readiness: notes, ...now } = readState();
+			let freeBytes;
+			try {
+				const disk = statfsSync(config.data);
+				freeBytes = disk.bavail * disk.bsize;
+			} catch {}
+			emit({
+				type: "report",
+				text: report(journal.rows, {
+					...now,
+					at: Date.now(),
+					build: [built.version, built.channel, built.commit, built.builtAt].filter(Boolean).join(" · ") || "неизвестна",
+					windows: release(),
+					memory: totalmem(),
+					freeMemory: freemem(),
+					freeBytes,
+					game: `${game.id} ${game.version}`,
+					internet: publicRoom,
+					readiness: notes?.items ?? [],
+				}),
+			});
+			break;
+		}
 		case "export-results":
 			mayChange();
 			if(typeof m.value !== "string") throw Error("Выберите новый файл");
@@ -918,7 +1031,7 @@ async function action(m) {
 				].includes(m.role)
 			)
 				throw Error("Лобби недоступно");
-			const fresh = wait(host, "invites_ready", 4000);
+			const fresh = wait(host, "invites_ready", 12000, "Лобби не ответило вовремя. Попробуйте ещё раз.");
 			host.stdin.write(`invite ${m.role}\n`);
 			await fresh;
 			if (!links[m.role]) throw Error("У этой игры нет такой ссылки");

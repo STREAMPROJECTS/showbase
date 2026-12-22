@@ -164,6 +164,7 @@ namespace Showbase.Setup
                     if (Directory.Exists(stage))
                         Directory.Delete(stage, true);
                 }
+                ClearOld(root, version);
             }
 
             if (test == null)
@@ -179,6 +180,35 @@ namespace Showbase.Setup
             }
 
             return executable;
+        }
+
+        // Every version lives in a folder of its own, a quarter of a gigabyte each. The two before this one stay for
+        // a way back; the rest go. Rooms, packs and settings are in the profile, not here.
+        static void ClearOld(string root, string version)
+        {
+            try
+            {
+                var old = new DirectoryInfo(root).GetDirectories()
+                    .Where(d => System.Text.RegularExpressions.Regex.IsMatch(d.Name, @"\A\d+\.\d+\.\d+-[0-9A-F]{16}\z") && !String.Equals(d.FullName, version, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(d => d.CreationTimeUtc).Skip(2).ToArray();
+                foreach (var one in old)
+                    try
+                    {
+                        // A program that still runs from there keeps its folder: it cannot be renamed.
+                        var gone = Path.Combine(root, "install-" + Guid.NewGuid().ToString("N"));
+                        one.MoveTo(gone);
+                        Directory.Delete(gone, true);
+                    }
+                    catch (IOException)
+                    {
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+            }
+            catch (IOException)
+            {
+            }
         }
 
         static bool SameFile(string source, string target)

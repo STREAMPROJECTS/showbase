@@ -616,6 +616,8 @@ function settings(m: Model) {
 		${r.scene ? `<section class="page-card" data-part="scene"><h2>Сцена OBS</h2><p class="quiet">Один адрес для всех лобби и игр. Добавьте в OBS источник «Браузер» 1920×1080: сцена сама покажет текущее лобби, а без лобби останется прозрачной.</p><code class="path">${esc(r.scene)}</code>
 			<div class="button-row"><button class="pill" type="button" data-act="copy" data-text="${esc(r.scene)}">${icon("copy")}Скопировать адрес</button></div></section>` : ""}
 		<section class="page-card"><h2>Система</h2>${switchControl("Открывать Showbase при входе в Windows", m.autostart.enabled, "autostart", !m.autostart.available, m.autostart.available ? "Showbase будет ждать в трее, пока вы не позовёте." : "Недоступно в тестовой сборке.")}</section>
+		<section class="page-card" data-part="report"><h2>Что-то пошло не так?</h2><p class="quiet">Отчёт о сбое: версия, состояние лобби, связь и последние события. Имён, кодов лобби, ссылок и адресов в нём нет. Сам он никуда не уходит, вы решаете, кому его показать.</p>
+			<div class="button-row"><button class="pill" type="button" data-act="report"${dis(!idle(m))}>${icon("copy")}Скопировать отчёт</button></div></section>
 		<details class="page-card wide support"><summary>Для поддержки</summary><p class="quiet build">Сборка: ${esc(m.host.build)}</p>${m.events.length ? `<ol class="events">${[...m.events].reverse().map((e) => `<li>${esc(e)}</li>`).join("")}</ol>` : `<p class="quiet">Событий пока нет.</p>`}</details>
 	</div>`;
 }

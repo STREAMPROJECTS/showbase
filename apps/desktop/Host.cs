@@ -301,6 +301,8 @@ namespace Showbase
         HttpClient http;
         CookieContainer cookies;
         Uri sessionOrigin;
+        StreamWriter brokerInput;
+        DateTime restoreAfter = DateTime.MinValue;
         bool twitchLinked, discovery, streamLoading, updating, restoreStarted, presenceLive, discoveryAsked;
         readonly HttpClient images = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
         {
@@ -566,6 +568,8 @@ namespace Showbase
                 Presence(true);
                 AutoUpdate();
                 AskForRounds();
+                if (restoreAfter != DateTime.MinValue && !loggingOut)
+                    RestoreOnce();
                 if (Visible && tab == "streams" && DateTime.UtcNow >= lastStreamsCheck.AddSeconds(60))
                     LoadStreams();
             };
@@ -1517,6 +1521,7 @@ namespace Showbase
             discovery = twitchLinked = restoreStarted = presenceLive = discoveryAsked = false;
             streamStatus = "";
             streamLoading = false;
+            restoreAfter = DateTime.MinValue;
             streams = new Dictionary<string, object>[0];
             sessionOrigin = origin;
             cookies = new CookieContainer();
@@ -1560,7 +1565,7 @@ namespace Showbase
 
         async void RestoreOnce()
         {
-            if (restoreStarted || sessionOrigin.Scheme != Uri.UriSchemeHttps)
+            if (restoreStarted || DateTime.UtcNow < restoreAfter || accountId.Length != 0 || attempt != null || sessionOrigin.Scheme != Uri.UriSchemeHttps)
                 return;
             restoreStarted = true;
             int epoch = originGeneration;
@@ -1589,11 +1594,20 @@ namespace Showbase
                     Render();
                 }
             }
-            catch
+            catch (Exception error)
             {
                 if (epoch == originGeneration && !closing)
                 {
-                    notice = "Сессию пока не удалось подтвердить. Локальные комнаты доступны.";
+                    // The network was not there yet, as right after Windows starts: the saved sign-in is tried again.
+                    if (error is HttpRequestException || error is TaskCanceledException)
+                    {
+                        if (restoreAfter == DateTime.MinValue)
+                            notice = "Сайт пока не отвечает. Вход восстановится сам, локальные комнаты доступны.";
+                        restoreAfter = DateTime.UtcNow.AddSeconds(25);
+                        restoreStarted = false;
+                    }
+                    else
+                        notice = "Сессию пока не удалось подтвердить. Локальные комнаты доступны.";
                     Render();
                 }
             }
@@ -1678,7 +1692,7 @@ namespace Showbase
                 var cookie = cookies.GetCookieHeader(new Uri(web, "/api/host-presence"));
                 if (cookie.Length == 0 || broker.HasExited)
                     return false;
-                broker.StandardInput.WriteLine(json.Serialize(new { cmd = "presence", value = new { active = active, cookie = cookie } }));
+                brokerInput.WriteLine(json.Serialize(new { cmd = "presence", value = new { active = active, cookie = cookie } }));
                 presenceIssued++;
                 presenceLive = active;
                 return true;
@@ -2010,7 +2024,8 @@ namespace Showbase
                 if (Regex.IsMatch(code, @"\A[0-9A-Fa-f]{8}\z"))
                     Row(watch, Button("Войти в лобби", 154, delegate
                     {
-                        Open(new Uri(discoveryOrigin, "/play.html?room=" + code).AbsoluteUri);
+                        string page = game == "lotomal" ? "/lotomal/" : game == "quiz-board" ? "/quiz/" : game == "wheel-show" ? "/wheel/" : "/play.html";
+                        Open(new Uri(discoveryOrigin, page + "?room=" + code).AbsoluteUri);
                     }));
                 else
                     Row(watch);
@@ -2257,6 +2272,8 @@ namespace Showbase
                         }
                 };
                 broker.Start();
+                // Windows would write in the old DOS code page: a nickname and a folder in Russian came out as question marks.
+                brokerInput = new StreamWriter(broker.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
                 broker.BeginOutputReadLine();
                 broker.BeginErrorReadLine();
             }
@@ -2288,7 +2305,7 @@ namespace Showbase
             notice = "";
             try
             {
-                broker.StandardInput.WriteLine(json.Serialize(command));
+                brokerInput.WriteLine(json.Serialize(command));
                 Render();
             }
             catch (IOException)
@@ -2321,7 +2338,11 @@ namespace Showbase
                     if (lastPlatformReady && !(Flag("publicPilot") || Flag("platformReady")) && !cloudAccount)
                         ResetClient(web);
                     if (lastState == line)
+                    {
+                        // Nothing to draw, but a registration that failed waits for its next attempt.
+                        AutoDevice();
                         return;
+                    }
                     lastState = line;
                     if (!acknowledged)
                     {
@@ -2367,6 +2388,13 @@ namespace Showbase
                         notice = "Ссылка скопирована.";
                         Render();
                     }
+                }
+
+                if (type == "report")
+                {
+                    Clipboard.SetText((string)message["text"]);
+                    notice = "Отчёт скопирован. Вставьте его в сообщение тому, кто помогает.";
+                    Render();
                 }
 
                 if (type == "done")

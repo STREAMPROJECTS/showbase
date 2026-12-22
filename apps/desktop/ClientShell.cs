@@ -30,7 +30,7 @@ namespace Showbase
         static readonly HashSet<string> BrokerCommands = new HashSet<string>
         {
             "select", "install", "remove", "start", "stop", "public-pilot", "guests", "listed",
-            "link", "kick", "check", "room-password", "original-lotomal", "clear-rooms"
+            "link", "kick", "check", "room-password", "original-lotomal", "clear-rooms", "report"
         };
         static readonly HashSet<string> PlatformReads = new HashSet<string> { "/api/social", "/api/session", "/api/profile-stats" };
         static readonly HashSet<string> PlatformWrites = new HashSet<string> { "/api/friends", "/api/squads", "/api/profile", "/api/avatar", "/api/profile-view" };
@@ -789,7 +789,7 @@ namespace Showbase
             try
             {
                 if (broker != null && acknowledged && !broker.HasExited)
-                    broker.StandardInput.WriteLine(json.Serialize(command));
+                    brokerInput.WriteLine(json.Serialize(command));
             }
             catch (IOException)
             {

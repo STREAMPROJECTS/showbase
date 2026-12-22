@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
+import { userInfo } from "node:os";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -33,7 +34,7 @@ const modulePath = join(runtime, "dist/games/lotomal");
 await mkdir(modulePath, { recursive: true });
 for (const name of game.legacyFiles) await writeFile(join(modulePath, name), "// Lotomal 0.1\n");
 
-let next, state, error, link, child, done, lines;
+let next, state, error, link, told, child, done, lines;
 async function open() {
 	child = spawn(join(runtime, "node.exe"), ["supervisor.mjs"], {
 		cwd: runtime,
@@ -46,6 +47,7 @@ async function open() {
 	lines.on("line", (line) => {
 		const msg = JSON.parse(line);
 		if (msg.type === "link") link = msg.url;
+		if (msg.type === "report") told = msg.text;
 		if (msg.type === "state") state = msg;
 		if (msg.type === "error") error = msg.message;
 		if (msg.type === "done") next?.();
@@ -147,6 +149,16 @@ try {
 	await player.locator(`.cell[data-number="${number}"].marked, .cell[data-number="${number}"][aria-pressed="true"]`).waitFor();
 	await operator.getByRole("button", { name: String(number), exact: true }).waitFor();
 	console.log("PASS a crashed Host restarts on the same lobby; the player keeps the card and the mark");
+
+	// «Скопировать отчёт»: the crash is in it, the people, the code and the folders of this computer are not.
+	await until(() => state.participants.some((guest) => guest.role === "player"), "the player in the list");
+	await command("report");
+	assert.match(told, /лобби открыто, игра: lotomal/);
+	assert.match(told, /процесс завершился, что: dist\/apps\/host-cli\/main\.js/);
+	assert.match(told, /лобби вернулось после сбоя/);
+	assert.match(told, /Игроков: 1/);
+	for (const secret of [firstCode, `${firstCode.slice(0, 4)} ${firstCode.slice(4)}`, userInfo().username, root]) assert.ok(!told.includes(secret), "The report names somebody or something private");
+	console.log("PASS the failure report tells of the crash and of nobody in the lobby");
 
 	// A stopped lobby is gone: the next lobby is new, with a new code and an empty table.
 	await command("stop");
