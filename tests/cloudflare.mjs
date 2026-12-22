@@ -81,7 +81,7 @@ export async function cloudflare({ dir: room, site, port }) {
 	}
 	await front(port, () => inner);
 	let proc, exited;
-	async function start() {
+	async function start(tries = 3) {
 		const free = createServer();
 		inner = await listen(free);
 		await new Promise((done) => free.close(done));
@@ -94,6 +94,8 @@ export async function cloudflare({ dir: room, site, port }) {
 		for (const stream of [proc.stdout, proc.stderr]) stream.on("data", (text) => { said = (said + text).slice(-2000); });
 		for (const until = Date.now() + 60000; ; await new Promise((done) => setTimeout(done, 200))) {
 			if (await fetch(`http://${local}:${inner}/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)) break;
+			// Between the choice of a free port and the start of the runtime a neighbour may take it.
+			if (proc.exitCode !== null && tries > 1 && said.includes("Address already in use")) return start(tries - 1);
 			assert.ok(proc.exitCode === null && Date.now() < until, `The Workers runtime did not start: ${said}`);
 		}
 	}
@@ -109,7 +111,7 @@ export async function cloudflare({ dir: room, site, port }) {
 	await start();
 	return {
 		asked,
-		start,
+		start: () => start(),
 		stop,
 		door: () => inner,
 		/** The server's address for somebody whose line first goes through this port. */

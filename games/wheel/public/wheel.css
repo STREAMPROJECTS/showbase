@@ -948,11 +948,13 @@ body[data-page="overlay"] {
 		opacity: 0.3;
 	}
 }
+/* A notice has nothing to press: a click goes to the button it lies over. */
 .toasts {
 	position: fixed;
 	top: 76px;
 	right: 16px;
 	z-index: 70;
+	pointer-events: none;
 	display: grid;
 	gap: 8px;
 }

@@ -50,6 +50,7 @@
 .player-page .leaderboard-place.gold {background:var(--accent);color:var(--on-accent)}
 .player-page .toast {color:var(--ink);background:var(--surface);border-color:var(--accent);white-space:normal;max-width:90vw;width:max-content;text-align:center}
 .player-page .conn-status.connected {display:none}
+.player-page .conn-status {pointer-events:none}
 .player-page :is(.header,.profile-card,.chat-card) input::placeholder,.host-page input::placeholder {color:var(--muted)}
 [data-theme="paper"] .card-wrapper {outline:1px dashed var(--grid);outline-offset:-6px}
 [data-theme="broadcast"] .loto-card {gap:4px;background:transparent}

@@ -232,6 +232,8 @@ async function live(page, name, seconds) {
 		if (!moved && !control.current && !/^Число \d+$/.test(doing)) report.nothing.push(`${name} › ${doing}`);
 	}
 	report.rooms = [...(report.rooms ?? []), `${name}: ${done.size} controls`];
+	// A page that never opened has nothing dead on it either: that is not a pass.
+	if (!done.size) report.lost.push(`${name}: not one control appeared in ${seconds} s`);
 }
 async function rooms(browser, game) {
 	const lab = await stand({ SHOWBASE_GAME_ID: game, SHOWBASE_ALLOW_GUEST_CODES: "yes", SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
@@ -311,7 +313,12 @@ try {
 			await page.waitForTimeout(200);
 		});
 	}
-	if (both || process.argv.includes("--rooms")) await Promise.all(["lotomal", "quiz-board", "wheel-show"].filter((game) => !process.argv.includes("--game") || process.argv.includes(game)).map((game) => rooms(browser, game)));
+	if (both || process.argv.includes("--rooms")) {
+		const games = ["lotomal", "quiz-board", "wheel-show"].filter((game) => !process.argv.includes("--game") || process.argv.includes(game));
+		// Every room is four pages of its own.
+		if (pages >= 4) await Promise.all(games.map((game) => rooms(browser, game)));
+		else for (const game of games) await rooms(browser, game);
+	}
 } finally {
 	await browser.close();
 	for (const stop of stops) await stop();
@@ -321,4 +328,6 @@ await writeFile(join(out, "press-every.json"), `${JSON.stringify(report, null, 1
 console.log(`${report.pressed} presses; did nothing ${report.nothing.length}, covered ${report.covered.length}, page errors ${report.errors.length}, not found again ${report.lost.length}`);
 for (const line of report.rooms ?? []) console.log(line);
 for (const key of ["nothing", "covered", "errors"]) for (const line of report[key]) console.log(`${key}: ${line}`);
-process.exitCode = report.nothing.length || report.covered.length || report.errors.length ? 1 : 0;
+const shut = report.lost.filter((line) => line.includes("not one control"));
+for (const line of shut) console.log(`never opened: ${line}`);
+process.exitCode = report.nothing.length || report.covered.length || report.errors.length || shut.length ? 1 : 0;

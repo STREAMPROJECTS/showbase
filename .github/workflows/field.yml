@@ -223,6 +223,9 @@ jobs:
       - name: Four games, all through the server
         if: matrix.part == 'games'
         run: SHOWBASE_WAY=server node --test --test-force-exit tests/engines.mjs
+      - name: The site, for the players who come through it
+        if: matrix.part == 'breaks'
+        run: pnpm run build:site
       - name: The server goes away, a provider freezes the lines, people come back
         if: matrix.part == 'breaks'
         run: node --test --test-force-exit --test-concurrency=1 tests/refusal.e2e.mjs tests/wheel.e2e.mjs tests/review-regressions.e2e.mjs tests/press.e2e.mjs

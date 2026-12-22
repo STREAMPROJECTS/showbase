@@ -96,6 +96,7 @@ footer .brand { margin-right:auto; font-size:19px; color:var(--text) }
 footer .brand img { width:28px; height:28px }
 footer a:not(.brand):hover { color:var(--text) }
 #announcements:not(:empty) {
+ pointer-events:none;
  position:fixed; left:24px; bottom:24px; z-index:30; max-width:min(440px,calc(100% - 48px));
  padding:14px 20px; border-radius:20px; background:var(--paper); color:var(--ink); font-weight:620;
  box-shadow:0 18px 50px rgba(0,0,0,.5);
@@ -527,6 +528,8 @@ main[data-page="settings"] .panel { font:500 14px/1.7 var(--mono); color:var(--s
 }
 @media (max-width:360px) {
  .game-token { width:64px; height:64px }
+ .purchase { padding:18px }
+ .purchase .button { padding:0 12px }
 }
 /* The smallest phones keep the logo, the sign-in and the menu on one line. */
 @media (max-width:340px) {

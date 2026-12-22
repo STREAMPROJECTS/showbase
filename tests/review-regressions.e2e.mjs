@@ -21,9 +21,11 @@ const { stand, processFor, sleep, freePort, tone } = await local("tests/stand.mj
 const { browserArgs } = await local("tests/cloudflare.mjs");
 const { zip } = await local("dist/tests/fixtures/quiz-zip.js");
 const { testPack } = await local("dist/tests/fixtures/quiz-draft.js");
-const engine = resolve("games/sigame/host/bin/Release/net10.0/win-x64/sigame-host.exe");
-// A developer shell must not route the fixture to other services.
-for (const key of Object.keys(process.env)) if (key.startsWith("SHOWBASE_")) delete process.env[key];
+const { findHelper } = await local("dist/games/quiz/helper.js");
+const engine = findHelper();
+assert.ok(engine, "Build the SIGame engine first");
+// A developer shell must not route the fixture to other services. The engine of this system stays: a room finds it by this name.
+for (const key of Object.keys(process.env)) if (key.startsWith("SHOWBASE_") && key !== "SHOWBASE_SIGAME_HOST") delete process.env[key];
 
 test("Twitch keeps the invitation of every game", () => {
 	const flow = new TwitchFlow("https://site.example", randomBytes(32).toString("base64url"));
@@ -40,7 +42,7 @@ async function quizRoom(t, name) {
 		data: dir.path,
 		link: (k) => (k === "player" ? "https://site.example/quiz/?room=ABCDEF12" : `http://127.0.0.1:47000/quiz/${k}`),
 		host: { name },
-		helper: { command: engine, args: [] },
+		helper: engine,
 	});
 	t.after(async () => {
 		app.close();

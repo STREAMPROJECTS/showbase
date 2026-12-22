@@ -77,13 +77,14 @@ async function room(t, id) {
 	return { host, open };
 }
 
-test("a busy site keeps nobody at the door: the player comes in at once, the profile follows", { timeout: 60000 }, async (t) => {
-	await Promise.all(Object.entries({
+test("a busy site keeps nobody at the door: the player comes in at once, the profile follows", { timeout: 120000 }, async (t) => {
+	const games = Object.entries({
 		"wheel-show": (owner) => owner.getByRole("button", { name: "Посадить", exact: true }),
 		"quiz-board": (owner) => owner.getByText("Игрок", { exact: true }),
 		// The organizer is the first one there.
 		lotomal: (owner) => owner.getByText("2 / 1000"),
-	}).map(async ([id, guest]) => {
+	});
+	const one = async ([id, guest]) => {
 		const { host, open } = await room(t, id);
 		const owner = await open(host.links.local_owner, "Ведущий");
 		let asked = 0;
@@ -100,7 +101,9 @@ test("a busy site keeps nobody at the door: the player comes in at once, the pro
 		await page.getByText("Профиль подключён").waitFor({ timeout: 20000 });
 		await owner.getByText("Аня из зала").locator("visible=true").first().waitFor();
 		assert.equal(asked, 4);
-	}));
+	};
+	if (atOnce(games.length) > 1) await Promise.all(games.map(one));
+	else for (const game of games) await one(game);
 });
 describe("a press is not lost when the page has news", { concurrency: atOnce(3) }, () => {
 	test("«Поле чудес»: the organizer and a player", { timeout: 60000 }, async (t) => {

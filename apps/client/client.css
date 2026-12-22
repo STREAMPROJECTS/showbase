@@ -563,7 +563,8 @@ h3.pixel-title { font-size:22px }
 .updating-bar { width:240px; height:8px; border-radius:8px; background:#2c2c30; overflow:hidden; position:relative }
 .updating-bar::after { content:""; position:absolute; inset:0 60% 0 0; border-radius:8px; background:var(--lime); animation:updating 1.2s ease-in-out infinite }
 @keyframes updating { from { transform:translateX(-100%) } to { transform:translateX(250%) } }
-.toasts { position:fixed; right:18px; bottom:62px; z-index:50; display:grid; gap:10px; width:min(380px,calc(100vw - 36px)) }
+/* A notice has nothing to press: a click goes to the button it lies over. */
+.toasts { pointer-events:none; position:fixed; right:18px; bottom:62px; z-index:50; display:grid; gap:10px; width:min(380px,calc(100vw - 36px)) }
 .toast {
  display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:18px; background:#fff; color:var(--ink); font-weight:680;
  box-shadow:0 16px 40px rgba(0,0,0,.5); animation:toast-in 220ms var(--spring);
