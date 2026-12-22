@@ -264,9 +264,9 @@ try {
 			await new Promise((r) => setTimeout(r, 200));
 		}
 		const routes = [
-			["store", ""], ["store", "game:lotomal"], ["store", "game:quiz-board"], ["store", "game:wheel-show"],
+			["store", ""], ["store", "game:lotomal"], ["store", "game:quiz-board"], ["store", "game:wheel-show"], ["store", "game:poker-table"],
 			// Lotomal goes last: the lobby below belongs to the chosen game, and Lotomal has every card of it.
-			["library", "showbase.test-game"], ["library", "quiz-board"], ["library", "wheel-show"], ["library", "lotomal"],
+			["library", "showbase.test-game"], ["library", "quiz-board"], ["library", "wheel-show"], ["library", "poker-table"], ["library", "lotomal"],
 			["lobby", "mine"], ["lobby", "find"], ["community", "friends"], ["community", "squad"], ["community", "streams"],
 			["profile", ""], ["profile", "edit"], ["profile", "edit:avatar"], ["profile", "edit:background"], ["profile", "edit:frame"],
 			["profile", "public"], ["profile", "user:f1"], ["settings", ""], ["downloads", ""],
@@ -315,7 +315,7 @@ try {
 		stops.unshift(() => server.stop());
 		await server.ready("alpha_ready");
 		const origin = `http://127.0.0.1:${port}`;
-		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "user/00000000-0000-4000-8000-000000000000", "download", "developers", "settings", "missing"];
+		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "game/poker-table", "streams", "lobbies", "library", "login", "profile", "profile/edit", "user/00000000-0000-4000-8000-000000000000", "download", "developers", "settings", "missing"];
 		await each([320, 360, 390, 768, 1024, 1280, 1440, 1920], async (page, width) => {
 			// A phone draws its scroll bar over the page: the page itself gets the whole width there.
 			await page.setViewportSize({ width: width < 800 ? width + 15 : width, height: width < 800 ? 844 : 900 });

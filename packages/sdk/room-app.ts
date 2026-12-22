@@ -1,6 +1,6 @@
 // What every trusted room app needs to talk to its pages. It ships with the Host, next to the module folders.
 import { randomBytes } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 
 // The relay accepts host frames up to 16 KiB; larger bodies travel in parts.
 const frameBytes = 15000;
@@ -137,6 +137,67 @@ export class Accounts {
 			.prepare("INSERT OR REPLACE INTO accounts(id,ticket,person,name,avatar) VALUES(?,?,?,?,?)")
 			.run(id, next.ticket, next.person ?? null, next.name ?? null, next.avatar ?? null);
 		this.known.set(id, next);
+	}
+}
+
+export type Answer = Record<string, unknown>;
+const keptAnswers = 4000;
+
+/**
+ * The game of one room on the organizer's computer: one state, saved whole. A move and its answer are written in one
+ * transaction, so a repeated command after a crash or a lost answer gets the first answer and has no second effect.
+ */
+export class GameStore<State> {
+	private db: DatabaseSync;
+	readonly accounts: Accounts;
+	readonly reports: Reports;
+	/** When the state read by `load` was written. */
+	saved = 0;
+	constructor(file: string, round: (event: Record<string, unknown>) => void, private readonly read: (json: string) => State | undefined) {
+		this.db = new DatabaseSync(file);
+		this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=2000;
+		CREATE TABLE IF NOT EXISTS unread(at INTEGER NOT NULL, json TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS game(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL, saved INTEGER NOT NULL);
+		CREATE TABLE IF NOT EXISTS answers(n INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, command TEXT NOT NULL, json TEXT NOT NULL, UNIQUE(session, command));`);
+		this.accounts = new Accounts(this.db);
+		this.reports = new Reports(this.db, round);
+	}
+	/** The saved game. One that cannot be read is put aside as it is, and the room opens without it. */
+	load(now = Date.now()): State | "unread" | undefined {
+		const row = this.db.prepare("SELECT json,saved FROM game WHERE id=1").get();
+		if (!row) return undefined;
+		this.saved = Number(row.saved);
+		const state = this.read(String(row.json));
+		if (state) return state;
+		this.db.prepare("INSERT INTO unread(at,json) VALUES(?,?)").run(now, row.json as string);
+		return "unread";
+	}
+	answer(session: string, command: string): Answer | undefined {
+		const row = this.db.prepare("SELECT json FROM answers WHERE session=? AND command=?").get(session, command);
+		return row ? (JSON.parse(String(row.json)) as Answer) : undefined;
+	}
+	save(state: State, reply?: { session: string; command: string; answer: Answer }, now = Date.now(), report?: Record<string, unknown>) {
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			this.db
+				.prepare("INSERT INTO game(id,json,saved) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json, saved=excluded.saved")
+				.run(JSON.stringify(state), now);
+			if (report) this.reports.add(report);
+			if (reply) {
+				const { lastInsertRowid } = this.db
+					.prepare("INSERT OR REPLACE INTO answers(session,command,json) VALUES(?,?,?)")
+					.run(reply.session, reply.command, JSON.stringify(reply.answer));
+				this.db.prepare("DELETE FROM answers WHERE n<=?").run(Number(lastInsertRowid) - keptAnswers);
+			}
+			this.db.exec("COMMIT");
+		} catch (error) {
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
+			throw error;
+		}
+	}
+	close() {
+		this.reports.close();
+		this.db.close();
 	}
 }
 

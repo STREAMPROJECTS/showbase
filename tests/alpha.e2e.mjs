@@ -198,7 +198,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await page("data", "Данные и связь", "web-data");
 	assert.equal(await p.getByRole("link", { name: "Написать на GitHub" }).getAttribute("href"), "https://github.com/STREAMPROJECTS/showbase/issues");
 	// A messenger reads the tags and the picture, never the scripts.
-	for (const [path, picture] of [["/", "showbase"], ["/lotomal/", "lotomal"], ["/quiz/", "quiz"], ["/wheel/", "wheel"]]) {
+	for (const [path, picture] of [["/", "showbase"], ["/lotomal/", "lotomal"], ["/quiz/", "quiz"], ["/wheel/", "wheel"], ["/poker/", "poker"]]) {
 		const source = await (await p.request.get(origin + path + "index.html")).text();
 		assert.equal(source.split('property="og:image" content="').length, 2, path);
 		assert.match(source, new RegExp(`property="og:image" content="https://[^"]+/share/${picture}\\.png"`));

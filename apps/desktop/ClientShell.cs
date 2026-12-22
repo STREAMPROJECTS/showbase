@@ -1254,7 +1254,13 @@ namespace Showbase
                     e.Handled = true;
                     OpenOutside(e.Uri);
                 };
-                core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs e) { e.State = CoreWebView2PermissionState.Deny; };
+                core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs e)
+                {
+                    // Only the table with cameras asks for them, and only after its own «Включить камеру» is pressed.
+                    bool device = e.PermissionKind == CoreWebView2PermissionKind.Camera || e.PermissionKind == CoreWebView2PermissionKind.Microphone;
+                    e.State = device && SameOrigin(e.Uri) && SameOrigin(core.Source) && new Uri(core.Source).AbsolutePath == "/poker/"
+                        ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                };
                 core.DownloadStarting += delegate(object s, CoreWebView2DownloadStartingEventArgs e) { e.Cancel = true; };
                 core.ContainsFullScreenElementChanged += delegate { FullScreen(core.ContainsFullScreenElement); };
                 core.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs e)

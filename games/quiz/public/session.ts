@@ -1,4 +1,4 @@
-// The pages of «Своя игра» and «Поле чудес» ↔ the organizer's Host, inside one Showbase room connection: through
+// The pages of «Своя игра», «Поле чудес» and the poker table ↔ the organizer's Host, inside one Showbase room connection: through
 // the server at once, then a direct channel to the organizer's computer (or the local screen there).
 import type { Line, ThinLine } from "../../../packages/protocol/thin-line.js";
 import type { AppFrame } from "../model.js";
@@ -7,13 +7,14 @@ import type { AppFrame } from "../model.js";
 const relay = "__SHOWBASE_RELAY__" as string;
 const local = "__SHOWBASE_LOCAL__" as unknown as boolean;
 
-// Both games serve this file from their own folder, and the folder says whose page it is.
+// Every game serves this file from its own folder, and the folder says whose page it is.
 const games: Record<string, { folder: string; title: string }> = {
 	lotomal: { folder: "/lotomal/", title: "Lotomal" },
 	"quiz-board": { folder: "/quiz/", title: "Своя игра" },
 	"wheel-show": { folder: "/wheel/", title: "Поле чудес" },
+	"poker-table": { folder: "/poker/", title: "Покер" },
 };
-const gameId = location.pathname.startsWith("/wheel/") ? "wheel-show" : "quiz-board";
+const gameId = Object.keys(games).find((id) => location.pathname.startsWith(games[id]?.folder ?? "?")) ?? "quiz-board";
 const here = games[gameId] as { folder: string; title: string };
 
 export type Role = "player" | "spectator" | "owner" | "admin" | "overlay";

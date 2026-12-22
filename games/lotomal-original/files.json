@@ -36,7 +36,7 @@
   "rules/package.json": "a7f9006b16f687ab9804b8e6d3299626ee5f8709ce5456c3f3f6b6839871464c",
   "rules/rows.js": "957a300cfac8d9336aea3fe8229e52c4d5ebd57d83fdf1e5fb8e94dc21a59645",
   "rules/util.js": "cf6a900108a0e1d6faba10ff374767338a6276117ff91c466ad2fbbc5b1225e4",
-  "showbase-session.js": "3c43bc507e11c973db35f896b3fe509fdea68372a4b6bc22866b1d8f5d5f7529",
+  "showbase-session.js": "79a55ce8e72b908c7b525f0b94d5914f718488986a9dde2ae571b1c51fc8bb70",
   "showbase.mjs": "58f11ac7a6ad530b3f91ac76ef3eec1bf6ecbec52fb0ff0e31a210ccd5d38d70",
   "state.mjs": "f96c713da82f6440a2822a15a6336fa2bc0aa56da2e904384abdd270beedaacb"
 }

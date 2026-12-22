@@ -8,6 +8,7 @@
 	const room = (params.get("room") || "").toUpperCase();
 	// In Showbase the lobby is known by its room code: the same code works on the site's «Войти по коду».
 	if (/^[A-F0-9]{8}$/.test(room)) window.sbRoomCode = room;
+	const folders = { "quiz-board": "/quiz/", "wheel-show": "/wheel/", "poker-table": "/poker/" };
 	const roles = { player: "Игрок", owner: "Ведущий", admin: "Оператор", overlay: "Сцена OBS" };
 	const role = Object.hasOwn(roles, params.get("role")) ? params.get("role") : "player";
 	const page = location.pathname.endsWith("admin.html")
@@ -248,13 +249,13 @@
 				// A code typed on the site may belong to another game of the organizer: its own pages take over. They read the
 				// session from the same key of this tab, so the person keeps the one seat this page has just taken
 				// instead of leaving it held for 45 s and coming back as a viewer «Имя 2».
-				if (m.game === "quiz-board" || m.game === "wheel-show") {
+				if (Object.hasOwn(folders, m.game)) {
 					stopped = true;
 					saved.joined = true;
 					delete saved.invite;
 					sessionStorage.removeItem(inviteKey);
 					save();
-					const target = new URL((m.game === "quiz-board" ? "/quiz/" : "/wheel/") + (page === "overlay" ? "overlay.html" : page === "admin" || role === "owner" ? "host.html" : ""), location.origin);
+					const target = new URL(folders[m.game] + (page === "overlay" ? "overlay.html" : (page === "admin" || role === "owner") && m.game !== "poker-table" ? "host.html" : ""), location.origin);
 					target.searchParams.set("room", room);
 					if (role !== "player") target.searchParams.set("role", role);
 					location.replace(target.href);

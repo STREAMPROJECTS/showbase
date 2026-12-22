@@ -80,7 +80,7 @@ if (!fieldPilot) {
 }
 const catalog = json(join(bundle, "packages", "manifest.json"));
 // Games with one player link for everyone: the room itself decides who plays.
-const gamesWithOneLink = new Set(["lotomal", "quiz-board", "wheel-show"]);
+const gamesWithOneLink = new Set(["lotomal", "quiz-board", "wheel-show", "poker-table"]);
 /** Games with one link for everybody are always open by code; for the others the organizer decides. */
 const codeAlways = () => gamesWithOneLink.has(game.id) && !fieldPilot;
 const codeOpen = () => codeAlways() || config.guests !== false;

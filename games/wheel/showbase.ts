@@ -5,14 +5,14 @@ import { randomInt } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RoomApp, RoomAppOptions } from "../../packages/sdk/index.js";
-import { parts, pictureAddress } from "../../packages/sdk/room-app.js";
+import { type Answer, GameStore, parts, pictureAddress } from "../../packages/sdk/room-app.js";
 import { alphabets, type DeskView, fold, type GameView, type RoundKind, roundTitles, wheel, type YouView } from "./public/board.js";
 import {
 	active, after, box, cells, cleanHint, cleanName, cleanWord, giveTurn, initial, judge, letter, letters, markOf, must, nameLetters, newGame,
-	openAt, pause, type Person, reveal, type Round, sector, setDesk, setKind, setScore, setSeat, setTask, settle, spin, start,
+	openAt, pause, type Person, readState, reveal, type Round, sector, setDesk, setKind, setScore, setSeat, setTask, settle, spin, start,
 	type State, WheelError, word,
 } from "./rules.js";
-import { type Answer, GameStore, TaskList } from "./store.js";
+import { TaskList } from "./store.js";
 import { listLimit, parseTasks, readyTasks, type Task } from "./tasks.js";
 
 export const manifest = {
@@ -66,7 +66,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 	const chance = options.chance ?? ((max: number) => randomInt(max));
 	const think = options.pause ?? (() => 1400 + Math.random() * 1800);
 	mkdirSync(dirname(options.file), { recursive: true });
-	const store = new GameStore(options.file, (event) => options.round(event));
+	const store = new GameStore(options.file, (event) => options.round(event), readState);
 	const folder = options.library ?? options.data ?? dirname(options.file);
 	mkdirSync(folder, { recursive: true });
 	const list = new TaskList(join(folder, "words.sqlite"));

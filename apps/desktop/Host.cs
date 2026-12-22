@@ -73,6 +73,7 @@ namespace Showbase
             {
                 case "lotomal.jpg": ticketColor = HostDesign.Peach; break;
                 case "wheel.jpg": ticketColor = HostDesign.Orchid; break;
+                case "poker.jpg": ticketColor = HostDesign.Paper; break;
                 case "counter.jpg": ticketColor = HostDesign.Sky; break;
                 default: ticketColor = HostDesign.Paper; break;
             }
@@ -2037,7 +2038,7 @@ namespace Showbase
                 if (Regex.IsMatch(code, @"\A[0-9A-Fa-f]{8}\z"))
                     Row(watch, Button("Войти в лобби", 154, delegate
                     {
-                        string page = game == "lotomal" ? "/lotomal/" : game == "quiz-board" ? "/quiz/" : game == "wheel-show" ? "/wheel/" : "/play.html";
+                        string page = game == "lotomal" ? "/lotomal/" : game == "quiz-board" ? "/quiz/" : game == "wheel-show" ? "/wheel/" : game == "poker-table" ? "/poker/" : "/play.html";
                         Open(new Uri(discoveryOrigin, page + "?room=" + code).AbsoluteUri);
                     }));
                 else

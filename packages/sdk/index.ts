@@ -81,7 +81,36 @@ export interface RoomApp {
 	/** Local screen only: a stored media file by its sha256, for the owner and OBS pages on this computer. */
 	media?(id: string): { file: string; mime: string; bytes: number } | undefined;
 }
+/** What a page has to know about its connection for cameras. */
+export interface CameraNews {
+	offer?: string;
+	n?: number;
+	stun?: string;
+	turn?: { urls: string; username: string; credential: string; only: boolean };
+	open?: boolean;
+	/** 2: all pictures; 1: the line is weak, only the one in focus and the organizer; 0: voices only. */
+	level?: number;
+	off?: "unavailable" | "full" | "failed";
+}
+/**
+ * Cameras and microphones of the people in the game, passed on by this computer: a page is connected to it alone and
+ * never to another page. Nothing is recorded. The game decides who may watch and who sends for which place.
+ */
+export interface RoomCameras {
+	readonly available: boolean;
+	open(page: string, tell: (news: CameraNews) => void, local: boolean): void;
+	answer(page: string, n: unknown, sdp: unknown): void;
+	/** Nothing of a page goes on without a place and a switched-on camera or microphone. */
+	place(page: string, slot: number | null, sends: { video: boolean; audio: boolean }): void;
+	/** Hides a place from everybody. */
+	cover(slot: number, hidden: { video: boolean; audio: boolean }): void;
+	/** Whose picture a weak line keeps. */
+	focus(slot: number | null): void;
+	close(page: string): void;
+}
 export interface RoomAppOptions {
+	/** Only for a game that asks for it (`cameras` in its entry). */
+	cameras?: RoomCameras;
 	file: string;
 	link(kind: "player" | "admin" | "overlay"): string;
 	/** A finished round. It is on the disk when this returns; it throws when the disk has not taken it (see Reports). */

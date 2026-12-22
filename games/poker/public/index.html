@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Покер</title>
+<link rel="icon" href="/poker/mark.svg">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/poker/poker.css">
+</head>
+<body data-page="table">
+<header class="top">
+	<img src="/poker/mark.svg" alt="" width="32" height="32">
+	<div class="title"><b>Покер</b><span id="title"></span></div>
+	<div id="levels" class="levels"></div>
+	<div id="tools" class="tools"></div>
+</header>
+<main id="game" class="room-grid" hidden>
+	<div id="table" class="table"></div>
+	<aside id="rail" class="rail" aria-label="Комната" hidden></aside>
+	<section id="dock" class="dock" aria-label="Ход"></section>
+</main>
+<p id="wait" class="wait">Подключаемся к игре…</p>
+<noscript><p class="notice">Для игры нужен JavaScript.</p></noscript>
+<script type="module" src="/poker/main.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@ before(async () => {
 after(() => browser.close());
 
 describe("a tab nobody looks at", { concurrency: 2 }, () => {
-	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
+	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."], ["poker-table", "За стол сажает ведущий."]])
 		test(id, { timeout: 90000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id });
 			t.after(() => lab.close());

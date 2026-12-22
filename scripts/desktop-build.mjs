@@ -178,6 +178,8 @@ for (const name of readdirSync("dist/games/quiz/public").filter((file) => file.e
 	copy(join("dist/games/quiz/public", name), join(runtime, "dist/apps/web/quiz", name));
 for (const name of readdirSync("dist/games/wheel/public").filter((file) => file.endsWith(".js")))
 	copy(join("dist/games/wheel/public", name), join(runtime, "dist/apps/web/wheel", name));
+for (const name of readdirSync("dist/games/poker/public").filter((file) => file.endsWith(".js")))
+	copy(join("dist/games/poker/public", name), join(runtime, "dist/apps/web/poker", name));
 writeFileSync(join(runtime, "deployment.json"), JSON.stringify(deployment));
 copy("apps/desktop/module-package.mjs", join(runtime,"module-package.mjs"));
 copy("apps/desktop/results.mjs", join(runtime, "results.mjs"));
@@ -276,6 +278,11 @@ modules.push({id:"quiz-board", directory:"quiz", art:"quiz.jpg", files:quizFiles
 modules.push({id:"wheel-show", directory:"wheel", art:"wheel.jpg", files:[
 	...readdirSync("games/wheel").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")),
 	"public/board.js",
+].sort()});
+// «Покер» (poker-table): rules, cards and the room; the names of the moves and the seating are shared with its pages.
+modules.push({id:"poker-table", directory:"poker", art:"poker.jpg", files:[
+	...readdirSync("games/poker").filter((name) => name.endsWith(".ts")).map((name) => name.replace(/[.]ts$/, ".js")),
+	"public/table.js",
 ].sort()});
 for (const m of modules) {
 	const listing = [...catalog, diagnosticModule].find(

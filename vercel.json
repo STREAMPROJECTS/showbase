@@ -9,14 +9,18 @@
       "headers": [{"key":"Content-Security-Policy","value":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://static-cdn.jtvnw.net; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"}]
     },
     {
+      "source": "/((?!poker).*)",
+      "headers": [{"key":"Permissions-Policy","value":"camera=(), microphone=(), geolocation=()"}]
+    },
+    {
+      "source": "/poker(.*)",
+      "headers": [{"key":"Permissions-Policy","value":"camera=(self), microphone=(self), geolocation=()"}]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
-          "key": "Permissions-Policy",
-            "value": "camera=(), microphone=(), geolocation=()"
-          },
-          {
-            "key": "X-Frame-Options",
+          "key": "X-Frame-Options",
           "value": "DENY"
         },
         {

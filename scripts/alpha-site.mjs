@@ -44,7 +44,7 @@ export async function writePortal(out, build = buildManifest(process.env.VERCEL_
 		["dist/apps/store/view.js", "view.js"],
 		["dist/apps/store/streams.js", "streams.js"],
 		["docs/GAME_SDK.md", "docs/game-sdk.md"],
-		...["counter", "lotomal", "wheel", "round"].map((name) => [
+		...["counter", "lotomal", "wheel", "quiz", "poker", "round"].map((name) => [
 			`apps/store/art/${name}.webp`,
 			`art/${name}.webp`,
 		]),

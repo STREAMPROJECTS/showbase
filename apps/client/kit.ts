@@ -123,6 +123,7 @@ const stickers: Record<string, string> = {
 	lotomal: "identity/stickers/lotomal.webp",
 	"wheel-show": "identity/stickers/wheel.svg",
 	"quiz-board": "identity/stickers/quiz.svg",
+	"poker-table": "identity/stickers/poker.svg",
 };
 export const sticker = (id: string) => stickers[id] ?? "identity/stickers/counter.svg";
 // Every game sits on the same backdrop, so the shelf reads as one even row.

@@ -42,7 +42,7 @@ export function navigationLinks(path: string) {
 }
 // These games ship inside Showbase Host: older catalogs list Lotomal as "development",
 // newer as "available". Public availability stays server-owned.
-const bundledGames = new Set(["lotomal", "quiz-board", "wheel-show"]);
+const bundledGames = new Set(["lotomal", "quiz-board", "wheel-show", "poker-table"]);
 const bundled = (g: Game) => bundledGames.has(g.id) && g.status !== "soon";
 const localLotomal = (g: Game) => g.id === "lotomal" && bundled(g) && g.status === "development";
 const hostDownload = (className: string) =>
@@ -59,7 +59,7 @@ export const gameLink = (g: Game) => `#game/${encodeURIComponent(g.id)}`;
 // Each game owns a sticker and a colour, shared by the storefront and the Windows client.
 const stickers: Record<string, string> = {
  lotomal: "/identity/stickers/lotomal.webp", "wheel-show": "/identity/stickers/wheel.svg",
- "quiz-board": "/identity/stickers/quiz.svg",
+ "quiz-board": "/identity/stickers/quiz.svg", "poker-table": "/identity/stickers/poker.svg",
 };
 export const sticker = (g: Game) => stickers[g.id] ?? "/identity/stickers/counter.svg";
 // Every game sits on the same backdrop, so the shelf reads as one even row.
@@ -169,6 +169,15 @@ const guides: Record<string, {intro: string; steps: string[]}> = {
 			"В свой ход крутите барабан и называйте букву. За каждую открытую букву идут очки, банкрот их сжигает, ноль передаёт ход.",
 			"Слово можно назвать целиком в любой свой ход. Угадали — победа в туре, ошиблись — выбываете до следующего раунда.",
 			"Победители трёх туров встречаются в финале, а победитель финала играет в суперигру: буквы сразу и минута на слово.",
+		],
+	},
+	"poker-table": {
+		intro: "Турнир по безлимитному холдему, где игроки видят и слышат друг друга. Фишки ничего не стоят: их нельзя ни купить, ни обменять.",
+		steps: [
+			"Откройте приглашение ведущего и войдите через Twitch. Нажмите «Хочу за стол»: ведущий сажает до восьми человек, остальные смотрят.",
+			"Включите камеру и микрофон, если хотите. Их видят и слышат ведущий, игроки за столом и зрители трансляции.",
+			"Вам приходят две закрытые карты, на стол ложатся ещё пять. Побеждает лучшая пятёрка из семи или тот, кому никто не ответил на ставку.",
+			"Блайнды растут. Кто остался без фишек, просит докуп, пока он открыт. Последний, у кого есть фишки, выигрывает турнир.",
 		],
 	},
 };

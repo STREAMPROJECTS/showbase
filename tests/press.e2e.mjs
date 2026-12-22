@@ -84,6 +84,7 @@ test("a busy site keeps nobody at the door: the player comes in at once, the pro
 		"quiz-board": (owner) => owner.getByText("Игрок", { exact: true }),
 		// The organizer is the first one there.
 		lotomal: (owner) => owner.getByText("2 / 1000"),
+		"poker-table": (owner) => owner.locator("#rail .people li").nth(1),
 	});
 	const one = async ([id, guest]) => {
 		const { host, open } = await room(t, id);

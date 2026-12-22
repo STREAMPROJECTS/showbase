@@ -279,7 +279,7 @@ try {
 		stops.push(() => preview.stop());
 		const origin = `http://127.0.0.1:${port}`;
 		for (let i = 0; i < 50 && !(await fetch(origin).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 200));
-		const routes = ["store/", "store/game:lotomal", "store/game:quiz-board", "store/game:wheel-show", "library/lotomal", "library/quiz-board", "library/wheel-show", "lobby/mine", "lobby/find", "community/friends", "community/squad", "community/streams", "profile/", "profile/edit", "profile/edit:avatar", "profile/edit:background", "profile/edit:frame", "profile/public", "profile/user:f1", "settings/", "downloads/"];
+		const routes = ["store/", "store/game:lotomal", "store/game:quiz-board", "store/game:wheel-show", "store/game:poker-table", "library/lotomal", "library/quiz-board", "library/wheel-show", "library/poker-table", "lobby/mine", "lobby/find", "community/friends", "community/squad", "community/streams", "profile/", "profile/edit", "profile/edit:avatar", "profile/edit:background", "profile/edit:frame", "profile/public", "profile/user:f1", "settings/", "downloads/"];
 		const screens = ["idle", "running", "rehearsal", "fresh", "guest"].flatMap((scene) => routes.map((route) => ({ name: `client ${scene} ${route}`, group: `${scene} ${route.split("/")[0]}`, scene, route })));
 		await walk(browser, screens, async (page, { scene, route }) => {
 			await page.goto(`${origin}/?scene=${scene}`);
@@ -309,7 +309,7 @@ try {
 		stops.unshift(() => server.stop());
 		await server.ready("alpha_ready");
 		const origin = `http://127.0.0.1:${port}`;
-		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "download", "developers", "settings", "missing"];
+		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "game/poker-table", "streams", "lobbies", "library", "login", "profile", "profile/edit", "download", "developers", "settings", "missing"];
 		const screens = ["guest", "user"].flatMap((who) => routes.map((route) => ({ name: `site ${who} ${route || "home"}`, group: `${who} ${route.split("/")[0]}`, who, route })));
 		await walk(browser, screens, async (page, { who, route }) => {
 			// Nothing leaves this computer; pages of other sites answer with an empty page.
@@ -321,7 +321,7 @@ try {
 		});
 	}
 	if (both || process.argv.includes("--rooms")) {
-		const games = ["lotomal", "quiz-board", "wheel-show"].filter((game) => !process.argv.includes("--game") || process.argv.includes(game));
+		const games = ["lotomal", "quiz-board", "wheel-show", "poker-table"].filter((game) => !process.argv.includes("--game") || process.argv.includes(game));
 		// Every room is four pages of its own.
 		if (pages >= 4) await Promise.all(games.map((game) => rooms(browser, game)));
 		else for (const game of games) await rooms(browser, game);

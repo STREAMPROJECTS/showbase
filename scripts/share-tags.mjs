@@ -8,11 +8,12 @@ export const shares = {
 	"/": {
 		image: "showbase",
 		title: "Showbase — шоу-игры для стримов и вечеринок",
-		text: "Ведущий открывает лобби, игроки входят по ссылке с телефона. Лотомаль, «Своя игра» и «Поле чудес» бесплатно.",
+		text: "Ведущий открывает лобби, игроки входят по ссылке с телефона. Лотомаль, «Своя игра», «Поле чудес» и покер бесплатно.",
 	},
 	"/lotomal/": { image: "lotomal", title: "Вас зовут в Лотомаль", text: join },
 	"/quiz/": { image: "quiz", title: "Вас зовут в «Свою игру»", text: join },
 	"/wheel/": { image: "wheel", title: "Вас зовут на «Поле чудес»", text: join },
+	"/poker/": { image: "poker", title: "Вас зовут за покерный стол", text: join },
 };
 const attribute = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 export function shareTags(url) {

@@ -120,9 +120,9 @@ function chip(className: string, value: string, hint?: string) {
 }
 /** The own page of a game for this role; the test game is drawn right here. */
 function gamePage(game: string, role: string) {
-	if (game === "quiz-board" || game === "wheel-show") {
-		const folder = game === "quiz-board" ? "/quiz/" : "/wheel/";
-		return role === "player" ? folder : role === "overlay" && game === "wheel-show" ? `${folder}overlay.html?role=overlay` : `${folder}?role=${role}`;
+	const folder = ({ "quiz-board": "/quiz/", "wheel-show": "/wheel/", "poker-table": "/poker/" } as Record<string, string>)[game];
+	if (folder) {
+		return role === "player" ? folder : role === "overlay" && game !== "quiz-board" ? `${folder}overlay.html?role=overlay` : `${folder}?role=${role}`;
 	}
 	if (game !== "lotomal") return "";
 	switch (role) {

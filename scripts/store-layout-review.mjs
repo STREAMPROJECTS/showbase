@@ -17,7 +17,7 @@ const server = local ? processFor("scripts/alpha-server.mjs", {
  ...process.env, SHOWBASE_PLATFORM_PORT: String(port), SHOWBASE_PLATFORM_DATA: data,
  SHOWBASE_ALPHA_LOBBY_FILE: join(data, "rooms.json"),
 }) : null;
-const routes = ["", "catalog", "game/lotomal", "game/wheel-show", "game/showbase.test-game",
+const routes = ["", "catalog", "game/lotomal", "game/wheel-show", "game/poker-table", "game/showbase.test-game",
  "streams", "streamer/42", "lobbies", "library", "login", "profile", "download", "developers", "settings", "missing"];
 let browser;
 try {

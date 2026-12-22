@@ -76,7 +76,14 @@ const wheelScript = (name: string) => {
 	return [`/wheel/${name}.js`, [existsSync(packaged) ? packaged : `dist/games/wheel/public/${name}.js`, "text/javascript"]] as const;
 };
 const wheelSource = (name: string, mime: string) => [`/wheel/${name}`, [`games/wheel/public/${name}`, mime]] as const;
-export const sessionShims = new Set([lotomalSession, quizSession, wheelSession]);
+// Poker: the same list is games/poker/files.ts.
+export const pokerSession = "/poker/session.js";
+const pokerScript = (name: string) => {
+	const packaged = `dist/apps/web/poker/${name}.js`;
+	return [`/poker/${name}.js`, [existsSync(packaged) ? packaged : `dist/games/poker/public/${name}.js`, "text/javascript"]] as const;
+};
+const pokerSource = (name: string, mime: string) => [`/poker/${name}`, [`games/poker/public/${name}`, mime]] as const;
+export const sessionShims = new Set([lotomalSession, quizSession, wheelSession, pokerSession]);
 // Only these public files are accessible over HTTP.
 export const assets = new Map<string, readonly [string, string]>([
 	["/", ["apps/web/index.html", "text/html; charset=utf-8"]],
@@ -115,4 +122,10 @@ export const assets = new Map<string, readonly [string, string]>([
 	wheelSource("mark.svg", "image/svg+xml"),
 	...["session", "ui"].map((name) => [`/wheel/${name}.js`, quizScript(name)[1]] as const),
 	...["board", "scene", "player", "host", "overlay"].map(wheelScript),
+	["/poker/", ["games/poker/public/index.html", "text/html; charset=utf-8"]],
+	pokerSource("overlay.html", "text/html; charset=utf-8"),
+	pokerSource("poker.css", "text/css"),
+	pokerSource("mark.svg", "image/svg+xml"),
+	...["session", "ui"].map((name) => [`/poker/${name}.js`, quizScript(name)[1]] as const),
+	...["table", "camera", "icons", "sounds", "scene", "sheets", "desk", "main", "overlay"].map(pokerScript),
 ]);

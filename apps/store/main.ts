@@ -280,7 +280,7 @@ function results(term: string) {
 		: '<div class="empty"><h2>Игры не найдены</h2><p>Измените запрос или выберите другой фильтр.</p><button id="reset-filter" class="button secondary">Сбросить фильтры</button></div>';
 }
 // Games with their own pages: a room code leads straight there, without the generic room page.
-const gamePages: Record<string, string> = { lotomal: "/lotomal/", "quiz-board": "/quiz/", "wheel-show": "/wheel/" };
+const gamePages: Record<string, string> = { lotomal: "/lotomal/", "quiz-board": "/quiz/", "wheel-show": "/wheel/", "poker-table": "/poker/" };
 // A code on the public site opens the Lotomal page; the organizer's Host names its game when the page
 // connects, and another game moves the page to its own folder (games/lotomal-original/showbase-session.js).
 const internetRoomGame = "lotomal";

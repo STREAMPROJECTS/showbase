@@ -7,12 +7,13 @@ import { chromium } from "playwright-core";
 
 const file = (path) => pathToFileURL(resolve(path)).href;
 const sticker = (name) => file(`apps/store/identity/stickers/${name}`);
-const all = [sticker("quiz.svg"), sticker("lotomal.webp"), sticker("wheel.svg")];
+const all = [sticker("quiz.svg"), sticker("lotomal.webp"), sticker("wheel.svg"), sticker("poker.svg")];
 const pictures = {
 	showbase: { title: "Шоу-игры<br>для стримов<br>и вечеринок", stickers: all, band: "Игроки входят по ссылке, ставить ничего не нужно" },
 	lotomal: { title: "Вас зовут<br>в Лотомаль", stickers: [all[1]], band: "Откройте ссылку и получите карточку" },
 	quiz: { title: "Вас зовут<br>в «Свою игру»", stickers: [all[0]], band: "Откройте ссылку и займите место за столом" },
 	wheel: { title: "Вас зовут на<br>«Поле чудес»", stickers: [all[2]], band: "Откройте ссылку и крутите барабан" },
+	poker: { title: "Вас зовут за<br>покерный<br>стол", stickers: [all[3]], band: "Откройте ссылку, карты придут на ваш телефон" },
 };
 const page = ({ title, stickers, band }) => `<!doctype html><html lang="ru"><meta charset="utf-8">
 <link rel="stylesheet" href="${file("apps/store/identity/fonts.css")}"><link rel="stylesheet" href="${file("apps/store/identity/DESIGN_TOKENS.css")}">
@@ -27,10 +28,11 @@ h1 { font-size:86px; line-height:.98; font-weight:860; font-stretch:104%; letter
 .tile { position:absolute; display:grid; place-items:center; border-radius:40px; background:var(--violet); border:4px solid var(--ink) }
 .tile img { width:82%; height:82%; object-fit:contain }
 .one .tile { width:372px; height:372px; left:24px; top:82px; transform:rotate(5deg); box-shadow:14px 14px 0 var(--lime) }
-.many .tile { width:236px; height:236px; box-shadow:9px 9px 0 var(--lime) }
-.many .tile:nth-child(1) { left:-8px; top:34px; transform:rotate(-6deg) }
-.many .tile:nth-child(2) { left:188px; top:150px; transform:rotate(5deg); z-index:1 }
-.many .tile:nth-child(3) { left:6px; top:286px; transform:rotate(-3deg) }
+.many .tile { width:212px; height:212px; box-shadow:9px 9px 0 var(--lime) }
+.many .tile:nth-child(1) { left:-26px; top:46px; transform:rotate(-6deg) }
+.many .tile:nth-child(2) { left:204px; top:24px; transform:rotate(5deg) }
+.many .tile:nth-child(3) { left:-10px; top:284px; transform:rotate(4deg) }
+.many .tile:nth-child(4) { left:216px; top:262px; transform:rotate(-4deg) }
 .band { grid-column:1/-1; display:flex; align-items:center; padding:0 64px; background:var(--lime); color:var(--ink); font-size:33px; font-weight:820; font-stretch:106% }
 </style>
 <div class="words"><p class="brand"><img src="${file("apps/web/brand.webp")}" alt="">Showbase</p><h1>${title}</h1></div>

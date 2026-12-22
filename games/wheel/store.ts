@@ -1,65 +1,8 @@
-// What «Поле чудес» keeps on the organizer's computer: the game of one room, and the list of tasks shared by all
-// rooms. A move and its answer are written in one transaction, so a repeated command after a crash or a lost
-// answer gets the first answer and has no second effect.
+// The list of tasks of «Поле чудес», shared by all rooms of this computer. The game of one room is kept by `GameStore`
+// (packages/sdk/room-app.ts).
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { Accounts, Reports } from "../../packages/sdk/room-app.js";
-import { readState, type State } from "./rules.js";
 import type { Task } from "./tasks.js";
-
-export type Answer = Record<string, unknown>;
-const keptAnswers = 4000;
-
-export class GameStore {
-	private db: DatabaseSync;
-	readonly accounts: Accounts;
-	readonly reports: Reports;
-	constructor(file: string, round: (event: Record<string, unknown>) => void) {
-		this.db = new DatabaseSync(file);
-		this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=2000;
-		CREATE TABLE IF NOT EXISTS unread(at INTEGER NOT NULL, json TEXT NOT NULL);
-		CREATE TABLE IF NOT EXISTS game(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL, saved INTEGER NOT NULL);
-		CREATE TABLE IF NOT EXISTS answers(n INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, command TEXT NOT NULL, json TEXT NOT NULL, UNIQUE(session, command));`);
-		this.accounts = new Accounts(this.db);
-		this.reports = new Reports(this.db, round);
-	}
-	/** The saved game. One that cannot be read is put aside as it is, and the room opens without it. */
-	load(now = Date.now()): State | "unread" | undefined {
-		const row = this.db.prepare("SELECT json FROM game WHERE id=1").get();
-		if (!row) return undefined;
-		const state = readState(String(row.json));
-		if (state) return state;
-		this.db.prepare("INSERT INTO unread(at,json) VALUES(?,?)").run(now, row.json as string);
-		return "unread";
-	}
-	answer(session: string, command: string): Answer | undefined {
-		const row = this.db.prepare("SELECT json FROM answers WHERE session=? AND command=?").get(session, command);
-		return row ? (JSON.parse(String(row.json)) as Answer) : undefined;
-	}
-	save(state: State, reply?: { session: string; command: string; answer: Answer }, now = Date.now(), report?: Record<string, unknown>) {
-		this.db.exec("BEGIN IMMEDIATE");
-		try {
-			this.db
-				.prepare("INSERT INTO game(id,json,saved) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json, saved=excluded.saved")
-				.run(JSON.stringify(state), now);
-			if (report) this.reports.add(report);
-			if (reply) {
-				const { lastInsertRowid } = this.db
-					.prepare("INSERT OR REPLACE INTO answers(session,command,json) VALUES(?,?,?)")
-					.run(reply.session, reply.command, JSON.stringify(reply.answer));
-				this.db.prepare("DELETE FROM answers WHERE n<=?").run(Number(lastInsertRowid) - keptAnswers);
-			}
-			this.db.exec("COMMIT");
-		} catch (error) {
-			if (this.db.isTransaction) this.db.exec("ROLLBACK");
-			throw error;
-		}
-	}
-	close() {
-		this.reports.close();
-		this.db.close();
-	}
-}
 
 export interface StoredTask extends Task {
 	id: string;

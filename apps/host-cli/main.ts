@@ -24,6 +24,7 @@ import { Uplink } from "./uplink.js";
 import { FreezeWatch } from "./freeze.js";
 import { Connections, type Guest, type Reason } from "./connections.js";
 import { policy, peerLimit } from "./rtc-config.js";
+import { Cameras } from "./cameras.js";
 import { localScreen } from "./local.js";
 import { RoundLog } from "./results.js";
 
@@ -85,11 +86,14 @@ if (!Number.isInteger(practice) || practice < 0 || practice > 6) throw Error("In
 const operatorInvite = fieldPilot ? 300000 : 60 * 60 * 1000;
 const { id: gameId } = loaded.module.manifest;
 const rounds = new RoundLog(join(data, "results.jsonl"), { gameId, title: process.env.SHOWBASE_GAME_TITLE ?? gameId });
+// Only a game that shows people to each other gets the cameras; their process starts with the first page that asks.
+const cameras = loaded.cameras ? new Cameras() : undefined;
 const roomApp: RoomApp | undefined = loaded.openApp?.({
 	file: join(data, loaded.store ?? "app.sqlite"),
 	data: join(data, "app"),
 	...(library ? { library } : {}),
 	...(practice ? { practice } : {}),
+	...(cameras ? { cameras } : {}),
 	link: (kind): string =>
 		kind === "player"
 			? player
@@ -651,6 +655,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	}
 	if (line.trim() === "shutdown") {
 		roomApp?.close();
+		cameras?.stop();
 		room.close();
 		process.exit(0);
 	}
