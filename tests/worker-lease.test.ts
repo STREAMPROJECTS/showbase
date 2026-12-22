@@ -68,7 +68,7 @@ function empty() {
 	function line(tag: "host" | "peer", peer: string) {
 		let state: Record<string, unknown> = { isHost: tag === "host", peer, room: "1234ABCD", ready: false, count: 0, since: Date.now() };
 		return {
-			tag, peer, readyState: 1, closed: 0, got: [] as Record<string, unknown>[],
+			tag, peer, readyState: 1, closed: 0, got: [] as Record<string, unknown>[], alive: undefined as Date | undefined,
 			deserializeAttachment: () => structuredClone(state),
 			serializeAttachment(next: Record<string, unknown>) { state = structuredClone(next); },
 			send(text: string) { this.got.push(JSON.parse(text)); },
@@ -82,7 +82,7 @@ function empty() {
 		{
 			setWebSocketAutoResponse() {},
 			getWebSockets: (tag?: string) => sockets.filter((s) => s.readyState === 1 && (!tag || s.tag === tag || s.peer === tag)),
-			getWebSocketAutoResponseTimestamp: () => new Date(),
+			getWebSocketAutoResponseTimestamp: (s: { alive?: Date }) => s.alive ?? new Date(),
 			storage: { setAlarm: async () => {} },
 			waitUntil() {},
 		},
@@ -124,7 +124,7 @@ function empty() {
 			return next;
 		};
 	};
-	return { it, host, register, guest, yes, answers, say, short, sleep };
+	return { it, host, register, guest, yes, answers, say, short, sleep, enter };
 }
 const pinged = (socket: { got: Record<string, unknown>[] }) =>
 	socket.got.flatMap((m) => (m.type === "batch" ? (m.items as Record<string, unknown>[]) : [m])).filter((m) => m.type === "ping").map((m) => Number(String(m.id).slice(0, 8)));
@@ -183,6 +183,31 @@ test("the next line of a Host repeats what was lost on the old one, in both dire
 	await say(player, ping(5));
 	expect(pinged(next)).toEqual([3, 4, 5]);
 	expect([player.closed, next.closed]).toEqual([0, 0]);
+});
+test("the end of a frozen line, reported late, takes nothing from the Host that came back", async () => {
+	const { it, host, register, guest, yes, say, enter } = empty();
+	host.alive = new Date();
+	const first = register("prefer-direct");
+	await yes();
+	await yes();
+	await first;
+	vi.setSystemTime(Date.now() + 21000);
+	const hello = { v: 1, type: "register", device: "d".repeat(64), room: "1234ABCD", transport: "prefer-direct", line: { id: "00000000-0000-4000-8000-000000000002", bytes: 8000 } };
+	const back = enter("host", "back");
+	const registering = say(back, hello);
+	await yes();
+	await yes();
+	await registering;
+	const peers = ["aa", "ab", "ac"].map((end) => `00000000-0000-4000-8000-0000000000${end}`);
+	for (const peer of peers) await guest(peer);
+	it.webSocketClose(host);
+	const next = enter("host", "next");
+	await say(next, hello);
+	// The Host has read only "registered": the three guests reach it over the next line.
+	await say(next, { v: 1, type: "take", got: 0 });
+	expect(next.closed).toBe(0);
+	const seated = next.got.flatMap((m) => (m.type === "batch" ? (m.items as Record<string, unknown>[]) : [m])).filter((m) => m.type === "attach").map((m) => m.peer);
+	expect(seated).toEqual(peers);
 });
 test("a next line that breaks before the Host has answered changes nothing", async () => {
 	const { it, host, guest, say, short } = empty();

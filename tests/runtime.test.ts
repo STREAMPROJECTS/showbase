@@ -275,6 +275,12 @@ describe("room transactions and projections", () => {
 		);
 		expect(f.room.snapshot(restored).view.score).toBe(1);
 	});
+	it("the organizer opens the screen and the scene as often as the evening needs", () => {
+		const f = fixture();
+		for (const role of ["owner", "overlay"] as const)
+			for (let i = 0; i < 150; i++) f.room.detach(f.room.attach(f.join(role)).id);
+		expect(f.room.attach(f.join("owner")).role).toBe("owner");
+	});
 	it("atomic rollback on storage failure leaves command retryable", () => {
 		const f = fixture(),
 			owner = f.room.attach(f.join("owner")),

@@ -118,7 +118,13 @@ function chip(className: string, value: string, hint?: string) {
 	span.append(value);
 	return span;
 }
-function lotomalPage(role: string) {
+/** The own page of a game for this role; the test game is drawn right here. */
+function gamePage(game: string, role: string) {
+	if (game === "quiz-board" || game === "wheel-show") {
+		const folder = game === "quiz-board" ? "/quiz/" : "/wheel/";
+		return role === "player" ? folder : role === "overlay" && game === "wheel-show" ? `${folder}overlay.html?role=overlay` : `${folder}?role=${role}`;
+	}
+	if (game !== "lotomal") return "";
 	switch (role) {
 		case "player":
 			return "/lotomal/";
@@ -537,8 +543,8 @@ function connect() {
 		)
 			return;
 		if (last && m.revision < last.revision) return;
-		// Games with their own pages (Lotomal) continue there with the same seat and proof.
-		const page = m.game === "lotomal" ? lotomalPage(m.role) : "";
+		// Games with their own pages continue there with the same seat and proof.
+		const page = gamePage(m.game, m.role);
 		if (page) {
 			saved.joined = true;
 			delete saved.invite;

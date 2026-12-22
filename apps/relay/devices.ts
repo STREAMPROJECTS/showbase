@@ -60,7 +60,7 @@ export class Devices {
 				.run(String(source.room), replacement);
 			this.db.exec("COMMIT");
 		} catch (error) {
-			this.db.exec("ROLLBACK");
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw error;
 		}
 	}

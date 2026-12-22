@@ -119,7 +119,7 @@ export class Room<S, P> {
 			this.db.exec("COMMIT");
 			return value;
 		} catch (e) {
-			this.db.exec("ROLLBACK");
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw e;
 		}
 	}
@@ -317,10 +317,12 @@ export class Room<S, P> {
 		const group = guest ? "role IN ('player','spectator')" : "role = ?";
 		const args = guest ? [] : [role];
 		const capacity = guest ? this.maxSessions : 4;
-		// Bound durable identities separately from seats without discarding cards or receipts.
-		const historyLimit = guest ? Math.max(4096, capacity * 8) : 128;
+		// Bound durable identities separately from seats without discarding cards or receipts. Every opening of a staff
+		// screen is a new session of an invited person: four at once is their only limit, however long the room lives.
+		const historyLimit = Math.max(4096, capacity * 8);
 		if (
 			creating &&
+			guest &&
 			Number(
 				this.db
 					.prepare(`SELECT count(*) AS n FROM sessions WHERE ${group}`)

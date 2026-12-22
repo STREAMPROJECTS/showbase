@@ -630,6 +630,8 @@ export class PilotRoom {
 			for (const other of s.retired ? [] : this.ctx.getWebSockets("peer"))
 				if (other.deserializeAttachment()?.generation === lease(s))
 					other.close(4010, "HOST_OFFLINE");
+			// The platform may report the end of a frozen line much later: the room belongs to the next Host by then.
+			if (!s.retired) socket.serializeAttachment({ ...s, retired: true });
 		} else if (s.ready && !s.retired) {
 			this.thin.delete(s.peer);
 			this.fromHost.forget(s.peer);

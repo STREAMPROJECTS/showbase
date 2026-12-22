@@ -411,13 +411,9 @@ function connect() {
 			renew();
 		}, 1000);
 	}
+	// A slow line is the uplink's business: these few short frames wait for their turn like everything else.
 	function send(frame: unknown) {
-		if (ws.readyState !== WebSocket.OPEN) return;
-		if (ws.bufferedAmount > 262144) {
-			ws.terminate();
-			return;
-		}
-		put(JSON.stringify(frame));
+		if (ws.readyState === WebSocket.OPEN) put(JSON.stringify(frame));
 	}
 	function put(frame: string) {
 		ws.send(frame);

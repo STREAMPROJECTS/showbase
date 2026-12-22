@@ -71,7 +71,7 @@ export function streamFeed(value: unknown): value is StreamFeed {
 export function streamCards(
 	feed: StreamFeed,
 	games: Game[],
-	player: (code: string) => string,
+	player: (code: string, gameId?: string) => string,
 	gameId?: string,
 	limit = 100,
 ) {
@@ -92,11 +92,11 @@ export function streamCards(
 					thumbnail = imageUrl(s.thumbnail);
 				const title = games.find((g) => g.id === s.gameId)?.title;
 				return `<article class="stream-card">
-			<div class="stream-preview">${thumbnail ? `<img src="${thumbnail}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon("streams")}<span class="on-air">В эфире</span><span class="viewer-count">${html(s.viewers.toLocaleString("ru"))} смотрят</span></div>
+			<div class="stream-preview">${thumbnail ? `<img src="${thumbnail}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon("streams")}<span class="on-air">В эфире</span><span class="viewer-count">${html(s.viewers.toLocaleString("ru"))} ${/(^|[^1])1$/.test(String(s.viewers)) ? "смотрит" : "смотрят"}</span></div>
 			<div class="stream-info"><div class="stream-byline">${avatar ? `<img width="32" height="32" alt="" src="${avatar}" referrerpolicy="no-referrer">` : ""}<a href="#streamer/${encodeURIComponent(s.id)}"><strong>${html(s.name)}</strong></a></div>
 			<h3>${html(s.title)}</h3>${title ? `<p>${html(title)}</p>` : ""}
 			<a class="button secondary" href="https://www.twitch.tv/${encodeURIComponent(s.login)}" target="_blank" rel="noopener noreferrer">Смотреть на Twitch ${icon("external")}</a>
-			${s.roomCode ? `<a class="textlink" href="${html(player(s.roomCode))}">Войти в лобби ${icon("arrow")}</a>` : ""}</div></article>`;
+			${s.roomCode ? `<a class="textlink" href="${html(player(s.roomCode, s.gameId))}">Войти в лобби ${icon("arrow")}</a>` : ""}</div></article>`;
 			})
 			.join("") +
 		"</div>"
@@ -126,7 +126,7 @@ export function publicChannel(value: unknown): value is {profile: PublicChannel}
   && (row.roomCode === undefined || (typeof row.roomCode === "string" && /^[a-f0-9]{8}$/i.test(row.roomCode)))
   && (row.twitchLive !== true || streamFeed({status:"ok", streams:[row]}));
 }
-export function channelProfile(channel: PublicChannel | undefined, unavailable: boolean, games: Game[], player: (code: string) => string) {
+export function channelProfile(channel: PublicChannel | undefined, unavailable: boolean, games: Game[], player: (code: string, gameId?: string) => string) {
  const back = '<a class="crumb" href="#streams">' + icon("back") + ' Все эфиры</a>';
  if (!channel) return back + '<h1>Профиль стримера</h1><p class="notice">' +
   (unavailable ? "Не удалось проверить эфиры этого канала." : "Канал сейчас не представлен в открытом каталоге.") +
@@ -140,5 +140,5 @@ export function channelProfile(channel: PublicChannel | undefined, unavailable: 
   (avatar ? '<img width="48" height="48" alt="" src="' + avatar + '" referrerpolicy="no-referrer">' : "") +
   '<div><h2>Host на связи</h2><p>' + (channel.twitchLive === false ? "На Twitch сейчас нет эфира." : "Статус эфира Twitch пока неизвестен.") + '</p>' +
   (game ? '<p>' + html(game.title) + '</p>' : "") + '</div></section>' +
-  (channel.roomCode ? '<a class="button primary" href="' + html(player(channel.roomCode)) + '">Войти в лобби</a>' : '');
+  (channel.roomCode ? '<a class="button primary" href="' + html(player(channel.roomCode, channel.gameId)) + '">Войти в лобби</a>' : '');
 }
