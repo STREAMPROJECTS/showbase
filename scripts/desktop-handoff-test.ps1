@@ -75,9 +75,12 @@ public class LateNetwork : HttpMessageHandler {
     }
 }
 '@
+# Only for this window: the check that follows in the same shell opens the program with its real client.
+$classic=$env:SHOWBASE_CLASSIC_UI
 $env:SHOWBASE_CLASSIC_UI='1'
-$late=[Activator]::CreateInstance($type,$true)
+$late=$null
 try {
+    $late=[Activator]::CreateInstance($type,$true)
     $network=[LateNetwork]::new()
     $type.GetField('http',$flags).SetValue($late,[Net.Http.HttpClient]::new($network))
     $restore=$type.GetMethod('RestoreOnce',$flags)
@@ -94,7 +97,7 @@ try {
     $again.SetValue($late,[DateTime]::UtcNow.AddSeconds(-1))
     Restore
     if($network.Asked -ne 2 -or $type.GetField('accountId',$flags).GetValue($late) -cne 'restored'){throw 'The sign-in did not come back with the network'}
-} finally { $late.Dispose() }
+} finally { $env:SHOWBASE_CLASSIC_UI=$classic; if($late){$late.Dispose()} }
 Write-Output 'PASS the saved sign-in waits for the network and comes back by itself'
 $type.GetField('accountId',$flags).SetValue($window,'')
 [void]$save.Invoke($window,@())
