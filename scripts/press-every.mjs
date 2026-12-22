@@ -49,7 +49,7 @@ function controls() {
 		const n = count.get(base) ?? 0;
 		count.set(base, n + 1);
 		el.setAttribute("data-press", `${base}|${n}`);
-		list.push({ key: `${base}|${n}`, tag: el.tagName, type: el.type ?? "", href: el.getAttribute("href") ?? "", menu: !!el.closest("nav,body > header,#app > header,[role=navigation]"), current: el.matches("[aria-current],[aria-selected=true],[aria-pressed=true],.active,.selected") || !!el.closest("[aria-current=page]"), label });
+		list.push({ key: `${base}|${n}`, tag: el.tagName, type: el.type ?? "", href: el.getAttribute("href") ?? "", menu: !!el.closest("nav,body > header,#app > header,[role=navigation]"), current: el.matches("[aria-current],[aria-selected=true],[aria-pressed=true],.active,.activeTab,.selected") || !!el.closest("[aria-current=page]"), label });
 	}
 	return list;
 }
