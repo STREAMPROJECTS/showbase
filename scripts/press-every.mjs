@@ -176,7 +176,7 @@ async function walk(browser, screens, openScreen, prepare) {
 
 /** Presses what is on an open page until nothing new appears; whatever leaves the room is left for the end. */
 async function live(page, name, seconds) {
-	const done = new Set(), end = Date.now() + seconds * 1000, home = page.url();
+	const done = new Set(), once = new Set(), end = Date.now() + seconds * 1000, home = page.url();
 	const effects = { count: 0 };
 	page.setDefaultTimeout(5000);
 	let doing = "open";
@@ -219,7 +219,14 @@ async function live(page, name, seconds) {
 		} catch (e) {
 			// A live page may take the control away by itself; only one that is covered counts.
 			const line = String(e.message).split("\n").find((l) => /intercepts/.test(l));
-			if (line) report.covered.push(`${name} › ${doing}: ${line.trim()}`);
+			if (!line) continue;
+			// A window may have opened between the look and the press: the control gets one more turn later.
+			if (once.has(id(control))) report.covered.push(`${name} › ${doing}: ${line.trim()}`);
+			else {
+				once.add(id(control));
+				done.delete(id(control));
+				await page.waitForTimeout(400);
+			}
 			continue;
 		}
 		report.pressed++;

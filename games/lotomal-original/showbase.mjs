@@ -373,6 +373,8 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 		unite();
 		const now = state.ids[peer.role] ?? id;
 		if (name) state.profile(now, name, avatar ?? state.store.getUser(now)?.avatar);
+		// The program's own list of guests reads the name here: the profile may come after its owner.
+		if (name && peer.role.startsWith("player")) peer.actor.name = name;
 	}
 
 	ensureLobby();
@@ -389,6 +391,7 @@ export function openLotomal({ file, link, round = () => {}, host, practice = 0, 
 			}
 			const peer = {
 				role: originalRole(actor),
+				actor,
 				name: actor.name,
 				out,
 				relay,

@@ -951,7 +951,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		connect(key, actor, out, relay = true) {
 			const peer: Peer = {
 				key,
-				actor: { ...actor },
+				// The same record as in the program's own list of guests: a name that comes late is right in both.
+				actor,
 				out,
 				local: !relay || key.startsWith("local/"),
 				answers: answers.get(actor.id) ?? new Map(),

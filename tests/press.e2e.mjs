@@ -2,6 +2,7 @@
 // button, and the browser gives no click: the press is lost. The room pages and the client wait for the finger.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
 import { atOnce, browserArgs } from "./cloudflare.mjs";
@@ -101,6 +102,9 @@ test("a busy site keeps nobody at the door: the player comes in at once, the pro
 		await page.getByText("Профиль подключён").waitFor({ timeout: 20000 });
 		await owner.getByText("Аня из зала").locator("visible=true").first().waitFor();
 		assert.equal(asked, 4);
+		const answer = once(host.child, "message", { signal: AbortSignal.timeout(10000) });
+		host.child.send("roster");
+		assert.deepEqual((await answer)[0].guests.map((one) => one.name), ["Аня из зала"], `${id}: the list in the program`);
 	};
 	if (atOnce(games.length) > 1) await Promise.all(games.map(one));
 	else for (const game of games) await one(game);

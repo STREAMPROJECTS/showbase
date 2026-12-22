@@ -62,7 +62,8 @@ export interface GameModule<S, P> {
 export interface RoomApp {
 	connect(
 		peer: string,
-		actor: Readonly<Actor<unknown>>,
+		/** The game may correct `name` when the profile of the player comes late: the program's list of guests shows it. */
+		actor: Actor<unknown>,
 		out: (body: Record<string, unknown>) => void,
 		relay: boolean,
 	): void;

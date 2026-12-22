@@ -450,6 +450,8 @@ export function openWheel(options: WheelOptions): RoomApp {
 		// The name at the wheel does not change in the middle of a round.
 		const name = cleanName(text(payload.name, 100));
 		if (name && seatOf(guest.id) < 0) guest.name = name;
+		// The program's own list of guests reads the name here: the profile may come after its owner.
+		if (name) peer.actor.name = name;
 		store.accounts.look(guest.id, guest.name, guest.avatar);
 		frame(peer);
 		presence(guest.id);
@@ -464,7 +466,7 @@ export function openWheel(options: WheelOptions): RoomApp {
 
 	return {
 		connect(key, actor, out) {
-			const peer: Peer = { actor: { id: actor.id, role: actor.role, name: actor.name }, out };
+			const peer: Peer = { actor, out };
 			peers.set(key, peer);
 			if (actor.role === "player") {
 				const seated = [...(state.round?.seats ?? []), ...state.setup.seats].find((s) => s?.id === actor.id);
