@@ -292,18 +292,21 @@ function presence(status: string, lastSeen: number | null, squad = false) {
 	return `Не в сети · ${ago(lastSeen)}`;
 }
 
-function friendRow(friend: Friend, compact: boolean) {
+/** In the panel there is room for icons only; the pages say in words what a button does. */
+function friendRow(friend: Friend, where: "panel" | "friends" | "clan") {
 	const squad = social.data?.squad;
 	const inSquad = Boolean(squad?.members.some((m) => m.id === friend.id));
 	const invited = Boolean(squad?.invited.some((m) => m.id === friend.id));
 	const full = Boolean(squad && squad.members.length >= (social.data?.limits.squadMembers ?? 8));
 	const inviteButton = inSquad
 		? ""
-		: `<button class="icon-button" type="button" data-act="social:invite" data-id="${esc(friend.id)}" aria-label="Пригласить ${esc(friend.name)} в клан" title="${invited ? "Приглашение отправлено" : "Пригласить в клан"}"${invited || full || social.busy ? " disabled" : ""}>${icon(invited ? "check" : "plus")}</button>`;
+		: where !== "panel"
+			? `<button class="pill small" type="button" data-act="social:invite" data-id="${esc(friend.id)}" aria-label="Пригласить ${esc(friend.name)} в клан"${invited || full || social.busy ? " disabled" : ""}>${invited ? "Приглашение отправлено" : "Позвать в клан"}</button>`
+			: `<button class="icon-button" type="button" data-act="social:invite" data-id="${esc(friend.id)}" aria-label="Пригласить ${esc(friend.name)} в клан" title="${invited ? "Приглашение отправлено" : "Пригласить в клан"}"${invited || full || social.busy ? " disabled" : ""}>${icon(invited ? "check" : "users-three")}</button>`;
 	return `<li class="friend${friend.status === "online" ? " online" : ""}">
 		<span class="presence-avatar ${friend.status}">${avatar(friend.name, friend.avatar, friend.id)}</span>
 		<span class="friend-text"><button class="name-link" type="button" data-act="go" data-tab="profile" data-sub="user:${esc(friend.id)}" title="Открыть профиль">${esc(friend.name)}</button><small>${esc(presence(friend.status, friend.lastSeen, inSquad))}</small></span>
-		<span class="friend-actions">${inviteButton}${compact ? "" : `<button class="icon-button" type="button" data-act="social:remove" data-id="${esc(friend.id)}" data-name="${esc(friend.name)}" aria-label="Удалить ${esc(friend.name)} из друзей" title="Удалить из друзей">${icon("x")}</button>`}</span>
+		<span class="friend-actions">${inviteButton}${where !== "friends" ? "" : `<button class="icon-button" type="button" data-act="social:remove" data-id="${esc(friend.id)}" data-name="${esc(friend.name)}" aria-label="Удалить ${esc(friend.name)} из друзей" title="Удалить из друзей">${icon("x")}</button>`}</span>
 	</li>`;
 }
 
@@ -340,7 +343,7 @@ function requests(compact: boolean) {
 				)
 				.join("");
 	if (!squadInvites && !incoming && !outgoing) return "";
-	return `<section class="social-block requests"><h3>Входящие <span class="count">${data.incoming.length + data.squadInvites.length}</span></h3><ul class="people">${squadInvites}${incoming}${outgoing}</ul></section>`;
+	return `<section class="social-block requests"><h3>${compact ? "Входящие" : "Заявки"} <span class="count">${data.incoming.length + data.squadInvites.length + (compact ? 0 : data.outgoing.length)}</span></h3><ul class="people">${squadInvites}${incoming}${outgoing}</ul></section>`;
 }
 
 function squadCard(compact: boolean) {
@@ -413,8 +416,8 @@ export function panel(model: Model) {
 	${addForm("panel-add")}
 	${squadCard(true)}
 	${requests(true)}
-	<section class="social-block"><h3>В сети <span class="count">${online.length}</span></h3>${online.length ? `<ul class="people">${online.map((f) => friendRow(f, true)).join("")}</ul>` : `<p class="quiet">Никого из друзей нет в сети.</p>`}</section>
-	<section class="social-block"><h3>Не в сети <span class="count">${offline.length}</span></h3>${offline.length ? `<ul class="people">${offline.map((f) => friendRow(f, true)).join("")}</ul>` : `<p class="quiet">${friends.length ? "Все друзья в сети." : "Добавьте первого друга по коду."}</p>`}</section>`;
+	<section class="social-block"><h3>В сети <span class="count">${online.length}</span></h3>${online.length ? `<ul class="people">${online.map((f) => friendRow(f, "panel")).join("")}</ul>` : `<p class="quiet">Никого из друзей нет в сети.</p>`}</section>
+	<section class="social-block"><h3>Не в сети <span class="count">${offline.length}</span></h3>${offline.length ? `<ul class="people">${offline.map((f) => friendRow(f, "panel")).join("")}</ul>` : `<p class="quiet">${friends.length ? "Все друзья в сети." : "Добавьте первого друга по коду."}</p>`}</section>`;
 }
 
 export function friendsPage() {
@@ -433,7 +436,7 @@ export function friendsPage() {
 		</div>
 		<section class="page-card">
 			<header class="card-head"><h2>Друзья <span class="count">${friends.length}</span></h2><span class="quiet">${onlineCount()} ${plural(onlineCount(), "в сети", "в сети", "в сети")}</span></header>
-			${friends.length ? `<ul class="people roomy">${friends.map((f) => friendRow(f, false)).join("")}</ul>` : `<div class="empty-card">${icon("users-three")}<b>Пока никого</b><p>Обменяйтесь кодами с друзьями — они появятся здесь со статусом в сети.</p></div>`}
+			${friends.length ? `<ul class="people roomy">${friends.map((f) => friendRow(f, "friends")).join("")}</ul>` : `<div class="empty-card">${icon("users-three")}<b>Пока никого</b><p>Обменяйтесь кодами с друзьями — они появятся здесь со статусом в сети.</p></div>`}
 		</section>
 	</div>`;
 }
@@ -448,13 +451,13 @@ export function squadPage() {
 		<div class="stack">${squadCard(false)}${requests(false) ? `<section class="page-card">${requests(false)}</section>` : ""}
 			<section class="page-card how"><h2>Как работает клан</h2><ol class="steps">
 				<li><b>Соберите друзей.</b> До ${data.limits.squadMembers} человек в одном клане.</li>
-				<li><b>Создайте лобби</b> в библиотеке Host.</li>
+				<li><b>Создайте лобби</b> в библиотеке.</li>
 				<li><b>Позовите клан</b> кнопкой в лобби — участники увидят код и кнопку «Войти».</li>
 			</ol></section>
 		</div>
 		<section class="page-card">
 			<header class="card-head"><h2>Позвать в клан</h2></header>
-			${candidates.length ? `<ul class="people roomy">${candidates.map((f) => friendRow(f, true)).join("")}</ul>` : `<div class="empty-card">${icon("user")}<b>Некого позвать</b><p>${data.friends.length ? "Все друзья уже в клане." : "Сначала добавьте друзей по коду."}</p></div>`}
+			${candidates.length ? `<ul class="people roomy">${candidates.map((f) => friendRow(f, "clan")).join("")}</ul>` : `<div class="empty-card">${icon("user")}<b>Некого позвать</b><p>${data.friends.length ? "Все друзья уже в клане." : "Сначала добавьте друзей по коду."}</p></div>`}
 		</section>
 	</div>`;
 }

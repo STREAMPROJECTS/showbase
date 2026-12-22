@@ -81,6 +81,9 @@ if (!fieldPilot) {
 const catalog = json(join(bundle, "packages", "manifest.json"));
 // Games with one player link for everyone: the room itself decides who plays.
 const gamesWithOneLink = new Set(["lotomal", "quiz-board", "wheel-show"]);
+/** Games with one link for everybody are always open by code; for the others the organizer decides. */
+const codeAlways = () => gamesWithOneLink.has(game.id) && !fieldPilot;
+const codeOpen = () => codeAlways() || config.guests !== false;
 const diagnostic = !fieldPilot && process.env.SHOWBASE_DIAGNOSTIC_MODULE === "1";
 // The diagnostic counter is for automated checks only; an old saved counter room no longer brings it into the library.
 const library = catalog.filter(row => row.id !== diagnosticModule.id || diagnostic);
@@ -443,7 +446,8 @@ function readState() {
 		localReady,
 		code: links ? new URL(links.player).searchParams.get("room") : null,
 		port,
-		guestOpen: active ? allowGuests : (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false,
+		guestOpen: active ? allowGuests : codeOpen(),
+		codeAlways: codeAlways(),
 		mode: config.mode,
 		modeChosen: config.modeChosen === true,
 		listed: config.listed,
@@ -455,7 +459,7 @@ function readState() {
 			return module && (!module.externalPackage || deployment.scope === "lotomal-lab" || module.externalPackage.releaseTag)
 				? {...sized, status:"available",version:module.version,description:module.summary} : sized;
 		}),
-		games: library.map((m) => ({ id: m.id, title: m.title })),
+		games: library.map((m) => ({ id: m.id, title: m.title, version: m.version, installed: m.id === game.id ? stillInstalled() : (config.installedGames ?? []).includes(m.id) })),
 		gameId: game.id,
 		gameTitle: game.title,
 		summary: game.summary,
@@ -682,7 +686,7 @@ async function start(practice = false) {
 	crashes = [];
 	publicRoom = fieldPilot || (!game.externalPackage && config.publicPilot === true);
 	// Lotomal has one player link for everyone; the lobby itself can carry a password.
-	allowGuests = (gamesWithOneLink.has(game.id) && !fieldPilot) || config.guests !== false || rehearsal;
+	allowGuests = codeOpen() || rehearsal;
 	if (publicRoom && (deployment.scope === "lotomal-lab" || (game.externalPackage && !fieldPilot))) throw Error("Публичные комнаты в локальной сборке отключены");
 	port = await availablePort(config.localGamePort ?? 4317);
 	journal.add("lobby_opened", { game: `${game.id} ${game.version}`, internet: publicRoom, rehearsal });
@@ -904,12 +908,12 @@ async function action(m) {
 			mayChange();
 			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
 			config.guests = m.value;
-			if (!config.guests) config.listed = false;
+			if (!codeOpen()) config.listed = false;
 			atomic(prefs, config);
 			break;
 		case "listed":
 			if (typeof m.value !== "boolean") throw Error("Некорректная настройка");
-			if (m.value && !(active ? allowGuests : config.guests !== false))
+			if (m.value && !(active ? allowGuests : codeOpen()))
 				throw Error("Комната требует ролевое приглашение");
 			config.listed = m.value;
 			if (host?.stdin.writable && !rehearsal)

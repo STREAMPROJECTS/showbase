@@ -38,9 +38,8 @@ function pixelTitle(title: string, tag = "h2") {
 	return `<${tag} class="pixel-title">${esc(title)}</${tag}>`;
 }
 
-function switchControl(label: string, on: boolean, act: string, disabled: boolean, hint = "") {
-	return `<div class="setting-row"><div><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ""}</div>
-	<button class="switch" type="button" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${act}" data-value="${!on}"${dis(disabled)}><span></span></button></div>`;
+function switchButton(label: string, on: boolean, act: string, disabled: boolean) {
+	return `<button class="switch" type="button" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${act}" data-value="${!on}"${dis(disabled)}><span></span></button>`;
 }
 
 function emptyCard(iconName: string, title: string, text: string, action = "") {
@@ -108,7 +107,7 @@ export function statusbar(m: Model) {
 // ---------- Store ----------
 
 function tile(g: Listing, m: Model) {
-	const owned = g.id === m.runtime.gameId && m.runtime.installed;
+	const owned = m.runtime.games?.find((one) => one.id === g.id)?.installed ?? (g.id === m.runtime.gameId && m.runtime.installed);
 	return `<article class="tile" data-tone="${tone(g.id)}">
 		<button class="tile-card" type="button" data-act="go" data-tab="store" data-sub="game:${esc(g.id)}" aria-label="${esc(g.title)}">
 			<span class="tile-art"><img src="${sticker(g.id)}" alt=""></span>
@@ -144,7 +143,7 @@ function store(m: Model) {
 	const chips = (states.length > 1 ? [["all", "Все игры"] as const, ...states] : [])
 		.map(([value, label]) => `<button class="chip" type="button" data-act="store-filter" data-value="${value}"${attr("aria-pressed", ui.storeFilter === value)}>${label}</button>`)
 		.join("");
-	return `<div class="page-head"><div><span class="eyebrow">Каталог Showbase</span><h1>Магазин</h1></div>
+	return `<div class="page-head"><h1>Магазин</h1>
 		<label class="search wide">${icon("magnifying-glass")}<input type="search" placeholder="Найти игру" aria-label="Найти игру в магазине" data-model="storeSearch" data-key="store-search" value="${esc(ui.storeSearch)}"></label></div>
 	${
 		featured
@@ -253,7 +252,7 @@ function labPanel(m: Model) {
 	return `<section class="page-card lab"><h2>Оригинальный Lotomal · локальная проверка</h2>
 		<div class="button-row">${b("Открыть Lotomal", "owner", true, true)}${b("Игрок 1", "player1", true)}${b("Игрок 2", "player2", true)}${b("Пригласить игрока", "next-player", false)}${b("Темы игры", "appearance", true)}</div>
 		<div class="button-row">${b("Панель ведущего", "operator", true)}${b("Ссылка OBS", "overlay", false)}<button class="pill" type="button" data-act="lab-seat">Вернуть игрока по месту</button></div>
-		<p class="quiet">Версия ${esc(m.runtime.version ?? "")} · прежние комнаты</p></section>`;
+		<p class="quiet">Версия ${esc(m.runtime.version ?? "")} · прежние лобби</p></section>`;
 }
 
 // What the organizer does, game by game: Lotomal's barrels mean nothing at the SIGame table.
@@ -283,6 +282,7 @@ function library(m: Model) {
 	<section class="playbar">
 		<div class="play-main">${primaryAction(m)}</div>
 		<dl class="play-stats">
+			${r.running ? `<div><dt>${r.rehearsal ? "Репетиция" : "В лобби"}</dt><dd>${players ? `${players} ${plural(players, "участник", "участника", "участников")}` : "Пока никого"}</dd></div>` : ""}
 			<div><dt>Установка</dt><dd>${r.installed ? `Установлено${r.version ? ` · v${esc(r.version)}` : ""}` : "Не установлено"}</dd></div>
 			${size(r.bytes ?? g?.bytes) ? `<div><dt>Размер</dt><dd>${size(r.bytes ?? g?.bytes)}</dd></div>` : ""}
 		</dl>
@@ -291,23 +291,17 @@ function library(m: Model) {
 			${r.installed ? `<button type="button" data-act="broker" data-cmd="install"${dis(!idle(m) || Boolean(r.running) || id === "lotomal")}>${icon("check")}Проверить файлы игры</button>` : ""}
 			${id === "lotomal" ? `<button type="button" data-act="releases">${icon("arrow-up-right")}История версий</button>` : ""}
 			${r.installed ? `<button type="button" class="danger" data-act="remove"${dis(!idle(m) || Boolean(r.running))}>${icon("x")}Удалить игру</button>` : ""}
-			<button type="button" data-act="go" data-tab="settings">${icon("gear")}Настройки комнат</button>
+			<button type="button" data-act="go" data-tab="settings">${icon("gear")}Настройки</button>
 		</div></details>
 	</section>
 	<div class="game-columns library-columns">
 		<div class="stack">
 			${labPanel(m)}
-			${
-				r.running
-					? `<section class="page-card live-card"><header class="card-head"><h2>${r.rehearsal ? "Идёт репетиция" : "Лобби запущено"}</h2><button class="pill small lime" type="button" data-act="go" data-tab="lobby" data-sub="mine">Управлять${icon("arrow-right")}</button></header>
-				<p>${players ? `${players} ${plural(players, "участник", "участника", "участников")} в комнате.` : "Пока никто не подключился. Отправьте ссылку игрока."}</p></section>`
-					: ""
-			}
 			<section class="page-card"><h2>Об игре</h2><p class="prose">${esc(r.summary || g?.description || "")}</p></section>
 			<section class="page-card how"><h2>Как провести раунд</h2><ol class="steps">${hostSteps(id)}</ol></section>
 		</div>
 		<div class="stack">
-			<section class="page-card side friends-side"><header class="card-head"><h2>Друзья в сети</h2><span class="count">${onlineCount()}</span></header>
+			<section class="page-card side friends-side"><header class="card-head"><h2>Друзья в сети <span class="count">${onlineCount()}</span></h2></header>
 			${friends.length ? `<ul class="people">${friends.map((f) => `<li class="friend online"><span class="presence-avatar online">${avatar(f.name, f.avatar, f.id)}</span><span class="friend-text"><b>${esc(f.name)}</b><small>В сети</small></span></li>`).join("")}</ul>` : `<p class="quiet">${social.status === "ok" ? "Сейчас никого нет в сети." : "Список друзей появится после входа."}</p>`}</section>
 		</div>
 	</div>`;
@@ -417,12 +411,11 @@ function myLobby(m: Model) {
 		return `<section class="lobby-empty" data-tone="${tone(id)}">
 			<div class="lobby-empty-art"><img src="${sticker(id)}" alt=""></div>
 			<div><span class="eyebrow dark">${esc(r.gameTitle ?? "")}</span><h1>Лобби ещё не создано</h1>
-			<p>${internetReady(m) ? "Комната запускается на этом компьютере. Игроки входят по ссылке из браузера, с любого интернета, без установки." : "Войдите через Twitch, чтобы игроки могли зайти по ссылке из любого интернета. Без входа комната работает только на этом компьютере."}</p>${actions}</div>
+			<p>${internetReady(m) ? "Игра идёт на этом компьютере. Игроки входят по ссылке из браузера, с любого интернета, без установки." : "Войдите через Twitch, чтобы игроки могли зайти по ссылке из любого интернета. Без входа лобби работает только на этом компьютере."}</p>${actions}</div>
 		</section>
-		<section class="page-card"><header class="card-head"><h2>Параметры новых комнат</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Изменить</button></header>
-			<dl class="facts inline"><div><dt>Подключение</dt><dd>${r.closedFieldPilot ? "Через сервер Showbase" : "Само: напрямую или через сервер"}</dd></div>
-			<div><dt>Вход по коду</dt><dd>${r.guestOpen ? "Открыт" : "Только по приглашениям"}</dd></div>
-			<div><dt>Статистика игроков</dt><dd>${internetReady(m) ? "В профилях Showbase" : "Нужен вход"}</dd></div></dl>
+		<section class="page-card"><header class="card-head"><h2>Перед запуском</h2><button class="text-button" type="button" data-act="go" data-tab="settings">Все настройки</button></header>
+			<div class="plain-rows">${setting("Показывать в открытом списке", "Лобби увидят на сайте и во вкладке «Найти лобби». Войти сможет любой игрок.", listSwitch(m))}
+			${setting("Результаты игроков", internetReady(m) ? "Раунды и победы попадут в профили Showbase." : "Чтобы раунды попадали в профили, войдите через Twitch.", "")}</div>
 		</section>`;
 	}
 	const participants = (r.participants ?? []).filter((p) => p.role === "player" || p.role === "spectator");
@@ -472,6 +465,7 @@ function myLobby(m: Model) {
 					${invite(m, "Игрок", r.publicPilot ? "Одна ссылка на всех, для чата стрима" : "Экран игрока на этом компьютере", "game-controller", r.publicPilot ? [["Скопировать", "player", false], ["Открыть", "player", true]] : [["Открыть", "player", true]])}
 					${id === "quiz-board" ? "" : sceneRow(m)}
 				</div>
+				${r.publicPilot && !r.rehearsal && !r.closedFieldPilot ? `<div class="plain-rows top">${setting("Показывать в открытом списке", r.listed ? "Лобби видно всем на сайте. Войти может любой игрок." : "Сейчас лобби видят только те, кому вы дали ссылку.", listSwitch(m))}</div>` : ""}
 			</section>
 			${operatorsCard(m)}
 			${r.publicPilot && r.online && r.readiness?.items.length ? "" : pilot}
@@ -508,11 +502,11 @@ export function lobbyList(m: Model) {
 			(!query || l.code.toLowerCase().includes(query) || (l.title || gameTitle(m, l.gameId)).toLocaleLowerCase("ru").includes(query)),
 	);
 	if (!rows.length)
-		return emptyCard("users-three", directory.items.length ? "Ничего не нашли" : "Открытых лобби пока нет", directory.items.length ? "Измените фильтр или запрос." : "Когда организатор откроет вход по коду, комната появится здесь.");
+		return emptyCard("users-three", directory.items.length ? "Ничего не нашли" : "Открытых лобби пока нет", directory.items.length ? "Измените фильтр или запрос." : "Здесь видны лобби, которые ведущие показали всем. Своё можно показать в настройках или на странице лобби.");
 	return `<ul class="lobby-list">${rows
 		.map(
 			(l) => `<li class="lobby-row" data-tone="${tone(l.gameId)}"><span class="lobby-thumb"><img src="${sticker(l.gameId)}" alt=""></span>
-			<span class="lobby-text"><b>${esc(l.title || gameTitle(m, l.gameId))}</b><small>Открыта для входа по коду</small></span><code>${esc(pixelCode(l.code))}</code>
+			<span class="lobby-text"><b>${esc(l.title || gameTitle(m, l.gameId))}</b><small>Можно войти сразу</small></span><code>${esc(pixelCode(l.code))}</code>
 			<button class="pill small lime" type="button" data-act="join" data-code="${esc(l.code)}">${icon("play")}Войти</button></li>`,
 		)
 		.join("")}</ul>`;
@@ -527,15 +521,15 @@ function findLobby(m: Model) {
 		<div><h2>Войти по коду</h2><p>Код из восьми символов есть у ведущего на экране и в приглашении.</p></div>
 		<form class="code-box" data-form="join"><label class="sr-only" for="join-code">Код лобби</label><input id="join-code" name="code" maxlength="9" autocomplete="off" spellcheck="false" placeholder="A1B2 C3D4" data-model="joinCode" data-key="join-code" value="${esc(ui.joinCode)}"><button type="submit">Подключиться${icon("arrow-right")}</button></form>
 	</section>
-	<div class="section-row"><h2>Публичные лобби ${directory.status === "ok" ? `<span class="count">${directory.items.length}</span>` : ""}</h2>
+	<div class="section-row"><h2>Открытые лобби ${directory.status === "ok" ? `<span class="count">${directory.items.length}</span>` : ""}</h2>
 		<div class="filter-tools"><label class="search">${icon("magnifying-glass")}<input type="search" placeholder="Код или игра" aria-label="Поиск лобби" data-model="lobbySearch" data-key="lobby-search" value="${esc(ui.lobbySearch)}"></label>
-		<button class="round" type="button" data-act="lobbies" aria-label="Обновить список"${dis(directory.status === "loading")}>${icon(directory.status === "loading" ? "circle-notch" : "arrow-up-right", directory.status === "loading" ? "spin" : "")}</button></div></div>
+		<button class="round" type="button" data-act="lobbies" aria-label="Обновить список"${dis(directory.status === "loading")}>${icon(directory.status === "loading" ? "circle-notch" : "arrow-clockwise", directory.status === "loading" ? "spin" : "")}</button></div></div>
 	<div class="chips">${chips}</div>
 	<div id="lobby-list">${lobbyList(m)}</div>`;
 }
 
 function lobby(m: Model, sub: string) {
-	return `<div class="page-head"><div><span class="eyebrow">Комнаты</span><h1>Лобби</h1></div>${lobbyTabs(sub)}</div>${sub === "find" ? findLobby(m) : myLobby(m)}`;
+	return `<div class="page-head"><h1>Лобби</h1>${lobbyTabs(sub)}</div>${sub === "find" ? findLobby(m) : myLobby(m)}`;
 }
 
 // ---------- Community ----------
@@ -560,7 +554,7 @@ function streams(m: Model) {
 function community(m: Model, sub: string) {
 	const tab = sub === "squad" || sub === "streams" ? sub : "friends";
 	const count = pendingCount();
-	return `<div class="page-head"><div><span class="eyebrow">Сообщество</span><h1>${tab === "streams" ? "Эфиры" : tab === "squad" ? "Клан" : "Друзья"}</h1></div>
+	return `<div class="page-head"><h1>${tab === "streams" ? "Эфиры" : tab === "squad" ? "Клан" : "Друзья"}</h1>
 	<div class="subtabs" role="tablist" aria-label="Сообщество">
 		<button type="button" role="tab" data-act="go" data-tab="community" data-sub="friends"${attr("aria-selected", tab === "friends")}>Друзья${count ? ` <b class="count hot">${count}</b>` : ""}</button>
 		<button type="button" role="tab" data-act="go" data-tab="community" data-sub="squad"${attr("aria-selected", tab === "squad")}>Клан</button>
@@ -577,7 +571,7 @@ function profile(m: Model, sub: string) {
 		return `<section class="login-hero">
 		<div class="login-stickers" aria-hidden="true"><img src="identity/stickers/lotomal.webp" alt=""><img src="identity/stickers/wheel.svg" alt=""><img src="identity/stickers/counter.svg" alt=""></div>
 		<div class="login-text"><span class="eyebrow dark">Аккаунт Showbase</span><h1>Войдите через Twitch</h1>
-			<p>Локальные комнаты работают без входа. Аккаунт нужен для друзей, кланов, библиотеки аккаунта и показа вашего эфира в каталоге.</p>
+			<p>На этом компьютере можно играть и без входа. Аккаунт нужен для друзей, кланов, библиотеки аккаунта и показа вашего эфира в каталоге.</p>
 			${
 				a.signingIn
 					? `<div class="button-row"><span class="status-chip wait">${icon("circle-notch", "spin")}Подтвердите вход в браузере</span><button class="pill ink" type="button" data-act="cancel-login">Отменить вход</button></div>`
@@ -590,60 +584,63 @@ function profile(m: Model, sub: string) {
 
 // ---------- Settings and downloads ----------
 
+/** One setting: what it is on the left, the control on the right. */
+function setting(title: string, hint: string, control: string, { part = "", more = "" } = {}) {
+	return `<div class="set-row"${part ? ` data-part="${part}"` : ""}><div class="set-text"><b>${esc(title)}</b>${hint ? `<small>${esc(hint)}</small>` : ""}${more}</div>${control ? `<div class="set-control">${control}</div>` : ""}</div>`;
+}
+const setGroup = (title: string, rows: string[]) => `<section class="set-group"><h2>${title}</h2><div class="set-rows">${rows.filter(Boolean).join("")}</div></section>`;
+const setButton = (act: string, text: string, off = false, data = "") => `<button class="pill small" type="button" data-act="${act}"${data}${dis(off)}>${text}</button>`;
+const listSwitch = (m: Model) => switchButton("Показывать в открытом списке", Boolean(m.runtime.listed), "listed", !idle(m) || !m.runtime.guestOpen);
+
+function updateRow(m: Model) {
+	const blocked = Boolean(m.runtime.running) || m.busy;
+	const name = `Showbase ${m.host.version}`;
+	if (m.host.preview) return setting(name, `Тестовую сборку обновляет организатор: ${m.host.site}`, "");
+	if (m.update.busy) return setting(name, "", `<span class="status-chip wait">${icon("circle-notch", "spin")}${esc(m.update.status || "Проверяем…")}</span>`);
+	if (m.update.pending)
+		return setting(name, m.runtime.running ? "Новая версия установится, когда вы закончите лобби." : "Установщик подписан Showbase и проверяется перед запуском.", `<button class="pill small lime" type="button" data-act="update-install"${dis(blocked)}>${icon("download-simple")}Установить ${esc(m.update.pending)}</button>`);
+	return setting(name, "Новые версии ставятся сами, когда лобби не запущено.", setButton("update-check", "Проверить обновления", blocked));
+}
+
 function settings(m: Model) {
 	const r = m.runtime;
 	const ready = idle(m) && !r.running;
-	const connection = r.closedFieldPilot
-		? `<p class="quiet">Закрытый пилот: игроки подключаются через сервер Showbase.</p>`
-		: `<p class="quiet">${onlineNote}</p>`;
-	return `<div class="page-head"><div><span class="eyebrow">Showbase Host ${esc(m.host.version)}</span><h1>Настройки</h1></div></div>
-	${r.running ? `<p class="notice">${icon("warning")}Пока лобби запущено, параметры комнат менять нельзя.</p>` : ""}
-	<div class="settings-grid">
-		<section class="page-card" data-part="connection"><h2>Подключение игроков</h2>${connection}</section>
-		<section class="page-card"><h2>Комнаты</h2>
-			${switchControl("Вход по коду в новые комнаты", Boolean(r.guestOpen), "guests", !ready, "Без кода новому игроку нужна одноразовая ссылка на 5 минут.")}
-			${switchControl("Показывать комнату в локальном списке лобби", Boolean(r.listed), "listed", !idle(m) || !r.guestOpen)}
-		</section>
-		<section class="page-card"><h2>Хранилище</h2><p class="quiet">Комнаты и игровые пакеты хранятся на этом компьютере.</p>${r.data ? `<code class="path">${esc(r.data)}</code>` : ""}
-			<div class="button-row"><button class="pill" type="button" data-act="pick-storage"${dis(!ready)}>${icon("tray")}Выбрать папку</button></div>
-			<p class="quiet">Игры ставятся из магазина. Разработчики могут установить свою сборку из файла.</p>
-			<div class="button-row"><button class="pill" type="button" data-act="pick-package"${dis(!ready)}>${icon("plus")}Установить игру из файла</button></div></section>
-		<section class="page-card" data-part="results"><h2>Результаты и прошедшие лобби</h2>
-			<p class="quiet">Результаты раундов хранятся на этом компьютере: кто играл, места и счёт. Таблица открывается в Excel.</p>
-			${r.unsent ? `<p class="notice">${icon("warning")}Ждут отправки в профили игроков: раундов ${r.unsent}. Showbase отправит их сам, когда сайт ответит.</p>` : ""}
-			<div class="button-row"><button class="pill" type="button" data-act="export-results"${dis(!ready)}>${icon("download-simple")}Сохранить результаты</button></div>
-			<p class="quiet">${r.past?.count ? `Прошедшие лобби: ${r.past.count}, занимают ${size(r.past.bytes) || "меньше 1 КБ"}. Открыть их снова нельзя, через ${r.past.days} дней они удаляются сами.` : "Прошедших лобби на диске нет."}</p>
-			${r.past?.count ? `<div class="button-row"><button class="pill" type="button" data-act="clear-rooms"${dis(!idle(m))}>${icon("x")}Удалить сейчас</button></div>` : ""}</section>
-		${r.scene ? `<section class="page-card" data-part="scene"><h2>Сцена OBS</h2><p class="quiet">Один адрес для всех лобби и игр. Добавьте в OBS источник «Браузер» 1920×1080: сцена сама покажет текущее лобби, а без лобби останется прозрачной.</p><code class="path">${esc(r.scene)}</code>
-			<div class="button-row"><button class="pill" type="button" data-act="copy" data-text="${esc(r.scene)}">${icon("copy")}Скопировать адрес</button></div></section>` : ""}
-		<section class="page-card"><h2>Система</h2>${switchControl("Открывать Showbase при входе в Windows", m.autostart.enabled, "autostart", !m.autostart.available, m.autostart.available ? "Showbase будет ждать в трее, пока вы не позовёте." : "Недоступно в тестовой сборке.")}</section>
-		<section class="page-card" data-part="report"><h2>Что-то пошло не так?</h2><p class="quiet">Отчёт о сбое: версия, состояние лобби, связь и последние события. Имён, кодов лобби, ссылок и адресов в нём нет. Сам он никуда не уходит, вы решаете, кому его показать.</p>
-			<div class="button-row"><button class="pill" type="button" data-act="report"${dis(!idle(m))}>${icon("copy")}Скопировать отчёт</button></div></section>
-		<details class="page-card wide support"><summary>Для поддержки</summary><p class="quiet build">Сборка: ${esc(m.host.build)}</p>${m.events.length ? `<ol class="events">${[...m.events].reverse().map((e) => `<li>${esc(e)}</li>`).join("")}</ol>` : `<p class="quiet">Событий пока нет.</p>`}</details>
+	const past = r.past?.count ? `${r.past.count} лобби, ${size(r.past.bytes) || "меньше 1 КБ"}. Открыть их снова нельзя, через ${r.past.days} ${plural(r.past.days, "день", "дня", "дней")} они удаляются сами.` : "Старых лобби на диске нет.";
+	return `<div class="settings"><div class="page-head"><h1>Настройки</h1></div>
+	${r.running ? `<p class="notice">${icon("warning")}Идёт лобби. Серые кнопки заработают, когда вы его остановите.</p>` : ""}
+	${setGroup("Лобби", [
+		setting("Показывать в открытом списке", "Лобби увидят на сайте и во вкладке «Найти лобби». Войти сможет любой игрок.", listSwitch(m)),
+		r.codeAlways || r.closedFieldPilot ? "" : setting("Вход по коду", "Если выключить, каждому игроку нужна своя ссылка на 5 минут.", switchButton("Вход по коду", Boolean(r.guestOpen), "guests", !ready)),
+		setting("Подключение игроков", r.closedFieldPilot ? "Закрытый пилот: игроки подключаются через сервер Showbase." : onlineNote, `<span class="set-value">Автоматически</span>`, { part: "connection" }),
+	])}
+	${r.scene ? setGroup("Стрим", [setting("Сцена OBS", "Один адрес для всех игр. Добавьте его в OBS как источник «Браузер» 1920×1080.", setButton("copy", "Скопировать", false, ` data-text="${esc(r.scene)}"`), { part: "scene", more: `<code class="path">${esc(r.scene)}</code>` })]) : ""}
+	${setGroup("Программа", [
+		setting("Запускать вместе с Windows", m.autostart.available ? "Showbase ждёт в трее, пока вы его не откроете." : "Недоступно в тестовой сборке.", switchButton("Запускать вместе с Windows", m.autostart.enabled, "autostart", !m.autostart.available)),
+		updateRow(m),
+	])}
+	${setGroup("Файлы", [
+		setting("Папка лобби и паков", "", setButton("pick-storage", "Изменить", !ready), { more: r.data ? `<code class="path">${esc(r.data)}</code>` : "" }),
+		setting("Результаты раундов", "Кто играл, места и счёт. Таблица для Excel.", setButton("export-results", "Сохранить", !ready), {
+			part: "results",
+			more: r.unsent ? `<span class="set-warn">${icon("warning")}Ждут отправки в профили игроков: ${r.unsent} ${plural(r.unsent, "раунд", "раунда", "раундов")}. Showbase отправит их сам, когда сайт ответит.</span>` : "",
+		}),
+		setting("Прошедшие лобби", past, r.past?.count ? setButton("clear-rooms", "Удалить", !idle(m)) : ""),
+		setting("Игра из файла", "Для разработчиков: установить свою сборку игры.", setButton("pick-package", "Выбрать файл", !ready)),
+	])}
+	${setGroup("Помощь", [
+		setting("Отчёт о сбое", "Версия, связь и последние события. Без имён, кодов и ссылок. Сам он никуда не отправляется.", setButton("report", "Скопировать", !idle(m)), { part: "report" }),
+		`<details class="set-row support"><summary>События программы</summary><p class="quiet build">Сборка: ${esc(m.host.build)}</p>${m.events.length ? `<ol class="events">${[...m.events].reverse().map((e) => `<li>${esc(e)}</li>`).join("")}</ol>` : `<p class="quiet">Событий пока нет.</p>`}</details>`,
+	])}
 	</div>`;
 }
 
 function downloads(m: Model) {
 	const r = m.runtime;
-	const blocked = Boolean(r.running) || m.busy;
-	return `<div class="page-head"><div><span class="eyebrow">Обновления</span><h1>Загрузки</h1></div></div>
-	<div class="settings-grid">
-		<section class="page-card update-card"><span class="big-mark"><img src="brand.webp" alt=""></span><div><h2>Showbase Host</h2><p class="quiet">Установлена версия ${esc(m.host.version)}</p>
-			${
-				m.host.preview
-					? `<p>Тестовую сборку обновляет организатор: ${esc(m.host.site)}</p>`
-					: m.update.busy
-						? `<p class="status-chip wait">${icon("circle-notch", "spin")}${esc(m.update.status || "Проверяем…")}</p>`
-						: m.update.pending
-							? `<p><b>Доступна версия ${esc(m.update.pending)}.</b> Установщик подписан Showbase и проверяется перед запуском.</p><button class="pill lime" type="button" data-act="update-install"${dis(blocked)}>${icon("download-simple")}Установить ${esc(m.update.pending)}</button>`
-							: `<button class="pill" type="button" data-act="update-check"${dis(blocked)}>${icon("arrow-up-right")}Проверить обновления</button>`
-			}
-			${r.running ? `<p class="quiet">Завершите лобби, чтобы установить обновление.</p>` : ""}</div></section>
-		<section class="page-card"><h2>Игры</h2>${(r.games ?? [])
-			.map(
-				(g) => `<div class="module-row" data-tone="${tone(g.id)}"><span class="rail-thumb"><img src="${sticker(g.id)}" alt=""></span><span><b>${esc(g.title)}</b><small>${g.id === r.gameId ? (r.installed ? `Установлено · v${esc(r.version ?? "")}` : "Не установлено") : "Выберите в библиотеке, чтобы проверить"}</small></span></div>`,
-			)
-			.join("")}</section>
+	return `<div class="settings"><div class="page-head"><h1>Загрузки</h1></div>
+	${setGroup("Программа", [updateRow(m)])}
+	${setGroup("Игры", (r.games ?? []).map((g) =>
+		`<div class="set-row" data-tone="${tone(g.id)}"><span class="rail-thumb"><img src="${sticker(g.id)}" alt=""></span><div class="set-text"><b>${esc(g.title)}</b><small>${g.installed ? `Установлена${g.version ? ` · v${esc(g.version)}` : ""}` : "Не установлена"}</small></div>
+		<div class="set-control">${setButton("select", "Открыть", !idle(m) || (Boolean(r.running) && g.id !== r.gameId), ` data-id="${esc(g.id)}" aria-label="Открыть «${esc(g.title)}» в библиотеке"`)}</div></div>`))}
 	</div>`;
 }
 

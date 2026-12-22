@@ -191,7 +191,7 @@ function page(m: Model, p: Shown, mode: Mode) {
 // Steam's achievement showcase: the latest earned achievements across all games.
 function showcase(m: Model, earned: ReturnType<typeof earnedList>) {
 	if (!earned.length) return "";
-	return `<section class="page-card showcase"><header class="card-head"><h2>Витрина достижений</h2><span class="count">${earned.length}</span></header>
+	return `<section class="page-card showcase"><header class="card-head"><h2>Витрина достижений <span class="count">${earned.length}</span></h2></header>
 		<ul class="showcase-list">${earned
 			.slice(0, 8)
 			.map((a) => `<li title="${esc(`${a.title}: ${a.description}`)}"><span class="ach-mark">${icon("trophy")}</span><b>${esc(a.title)}</b><small>${esc(gameTitle(m, a.gameId))}${a.earnedAt ? ` · ${esc(day(a.earnedAt))}` : ""}</small></li>`)
@@ -205,7 +205,7 @@ function activity(p: Shown) {
 	if (!s)
 		return `<section class="page-card">${head()}<p class="quiet">${stats.status === "loading" ? `${icon("circle-notch", "spin")}Загружаем игры…` : esc(stats.message || "Игры загрузятся через несколько секунд.")}</p></section>`;
 	if (!s.games.length)
-		return `<section class="page-card">${head()}<p class="quiet">Пока ни одной игры. Сыграйте раунд в комнате Showbase, войдя через Twitch, — здесь появятся время в игре и достижения.</p></section>`;
+		return `<section class="page-card">${head()}<p class="quiet">Пока ни одной игры. Сыграйте раунд в лобби Showbase, войдя через Twitch, — здесь появятся время в игре и достижения.</p></section>`;
 	const rows = s.games
 		.map((g) => {
 			const got = g.achievements.filter((a) => a.earned);
@@ -250,17 +250,9 @@ function aside(m: Model, p: Shown, mode: Mode, earned: ReturnType<typeof earnedL
 					)
 					.join("")}</ul>`
 			: "";
-	return `<section class="page-card presence-card"><h2 class="${p.online ? "online-text" : "quiet"}">${p.online ? "В сети" : "Не в сети"}</h2></section>
-		<section class="page-card side"><header class="card-head"><h2>Достижения</h2><span class="count">${earned.length}</span></header>${
-			earned.length
-				? `<ul class="ach-icons">${earned
-						.slice(0, 12)
-						.map((a) => `<li title="${esc(a.title)}">${icon("trophy")}</li>`)
-						.join("")}</ul>`
-				: `<p class="quiet">Пока ни одного. Достижения даются за раунды в играх Showbase.</p>`
-		}</section>
-		<section class="page-card side"><header class="card-head"><h2>Игры</h2><span class="count">${p.library.length}</span></header>${games}</section>
-		<section class="page-card side"><header class="card-head"><h2>Друзья</h2><span class="count">${p.friends}</span>${own ? `<button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button>` : ""}</header>${friends}</section>
+	return `${earned.length ? "" : `<section class="page-card side"><header class="card-head"><h2>Достижения <span class="count">0</span></h2></header><p class="quiet">Пока ни одного. Достижения даются за раунды в играх Showbase.</p></section>`}
+		<section class="page-card side"><header class="card-head"><h2>Игры <span class="count">${p.library.length}</span></h2></header>${games}</section>
+		<section class="page-card side"><header class="card-head"><h2>Друзья <span class="count">${p.friends}</span></h2>${own ? `<button class="text-button" type="button" data-act="go" data-tab="community" data-sub="friends">Все</button>` : ""}</header>${friends}</section>
 		${p.squad ? `<section class="page-card side"><header class="card-head"><h2>Клан</h2></header><p><b>${esc(p.squad)}</b></p></section>` : ""}
 		${own ? `<div class="button-row">${sitePage(m, m.account.id)}<button class="pill" type="button" data-act="logout"${attr("disabled", m.account.signingOut)}>${m.account.signingOut ? "Выходим…" : "Выйти"}</button></div>` : ""}`;
 }
@@ -318,7 +310,7 @@ function editPage(m: Model, section: string) {
 	const part = (id: string, body: string) => `<div class="edit-part" data-part="${id}"${id === active ? "" : " hidden"}>${body}</div>`;
 	const title = look.title ? earned.get(look.title)?.title : "";
 	// Every field stays in the form (the inactive parts are hidden), so saving one part keeps the others.
-	return `<div class="page-head"><div><span class="eyebrow">Профиль</span><h1>Редактировать профиль</h1></div>
+	return `<div class="page-head"><h1>Редактировать профиль</h1>
 		<button class="pill" type="button" data-act="go" data-tab="profile" data-sub="">${icon("arrow-left")}К профилю</button></div>
 	<div class="edit-layout">
 		<nav class="edit-nav" aria-label="Разделы профиля">${sections
@@ -340,7 +332,7 @@ function editPage(m: Model, section: string) {
 				"avatar",
 				`<h2>Аватар</h2><fieldset class="picks avatars"><legend class="sr-only">Аватар</legend>${avatars}</fieldset>
 				<div class="button-row"><label class="pill upload">${icon("upload-simple")}${uploaded ? "Загрузить другую картинку" : "Загрузить свою картинку"}<input type="file" accept="image/png,image/jpeg,image/webp" data-act-file="avatar" hidden></label></div>
-				<p class="quiet">Картинку уменьшим до 256×256 и покажем друзьям и в игровых комнатах. Без пошлости: ведущий может выгнать за неё из комнаты.</p>`,
+				<p class="quiet">Картинку уменьшим до 256×256 и покажем друзьям и в играх. Без пошлости: ведущий может выгнать за неё из комнаты.</p>`,
 			)}
 			${part("background", `<h2>Фон профиля</h2><fieldset class="picks named"><legend class="sr-only">Фон</legend>${backgrounds}</fieldset><p class="quiet">${icon("lock")}Фоны с замком — награды за достижения в любой игре Showbase.</p>`)}
 			${part(

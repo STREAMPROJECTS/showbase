@@ -107,8 +107,8 @@ function draw() {
 	// What the person unfolded stays unfolded when the Host reports; the menus close by themselves on another page.
 	const folds = () => [...regions.view.querySelectorAll("details")];
 	const unfolded = key === lastRouteKey ? folds().map((one) => one.open) : [];
-	// Signed out, the community page already carries the same sign-in prompt as the panel.
-	const showPanel = ui.panel && !(route.tab === "community" && !model.account.id);
+	// The community page shows the same friends, clan and requests as the panel.
+	const showPanel = ui.panel && route.tab !== "community";
 	root.dataset.tab = route.tab;
 	root.dataset.panel = showPanel ? "open" : "closed";
 	root.removeAttribute("aria-busy");
@@ -252,6 +252,8 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	back: () => travel(-1),
 	forward: () => travel(1),
 	panel: () => {
+		// The community page is the panel in full, so there its button opens the friends.
+		if (route.tab === "community") return navigate({ tab: "community", sub: "friends" });
 		ui.panel = !ui.panel;
 		if (ui.panel && model?.account.id) void refresh();
 		render();
@@ -259,7 +261,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	login: () => run("login"),
 	"cancel-login": () => run("cancel-login"),
 	logout: async () => {
-		if (await confirmAction({ title: "Выйти из аккаунта?", text: "Локальные комнаты и библиотека Host останутся доступны.", action: "Выйти" })) await run("logout");
+		if (await confirmAction({ title: "Выйти из аккаунта?", text: "Игры и лобби на этом компьютере останутся.", action: "Выйти" })) await run("logout");
 	},
 	select: async (el) => {
 		const id = el.dataset.id ?? "";
@@ -317,7 +319,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	},
 	kick: async (el) => {
 		const name = el.dataset.name ?? "участника";
-		if (await confirmAction({ title: "Отключить участника?", text: `${name} будет отключён от комнаты.`, action: "Отключить", danger: true }))
+		if (await confirmAction({ title: "Отключить участника?", text: `${name} выйдет из лобби.`, action: "Отключить", danger: true }))
 			await broker("kick", { value: el.dataset.id ?? "" });
 	},
 	"revoke-operator": async (el) => {
@@ -343,7 +345,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 	discovery: (el) => run("discovery", { enabled: el.dataset.value === "true" }),
 	device: async (el) => {
 		const revoke = el.dataset.revoke === "true";
-		if (revoke && !(await confirmAction({ title: "Отозвать доступ?", text: "Игроки отключатся, а комната перестанет быть доступна из интернета.", action: "Отозвать", danger: true }))) return;
+		if (revoke && !(await confirmAction({ title: "Отозвать доступ?", text: "Игроки отключатся, а лобби перестанет быть доступно из интернета.", action: "Отозвать", danger: true }))) return;
 		await run("device", { revoke });
 	},
 	"pick-package": () => run("pick-package"),

@@ -42,14 +42,17 @@ export interface Runtime {
 	closedFieldPilot?: boolean;
 	platformReady?: boolean;
 	guestOpen?: boolean;
+	/** The lobby is in the open list of the site and of this program. */
 	listed?: boolean;
+	/** The game has one link for everybody: entering by code is no choice of the organizer. */
+	codeAlways?: boolean;
 	hasRoomPassword?: boolean;
 	mode?: string;
 	modeChosen?: boolean;
 	code?: string | null;
 	data?: string;
 	catalog?: Listing[];
-	games?: { id: string; title: string }[];
+	games?: { id: string; title: string; version?: string; installed?: boolean }[];
 	gameId?: string;
 	gameTitle?: string;
 	summary?: string;
