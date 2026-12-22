@@ -7,9 +7,11 @@
 | Задание | Что проверяет | Запуск вручную |
 | --- | --- | --- |
 | `networks` | Комнаты между раздельными сетями с разными роутерами, обрывы, смена сети, провайдер, который замораживает соединения с сервером | Linux, root: `sudo env "PATH=$PATH" node --test tests/field-net.mjs` |
-| `firefox`, `msedge`, `webkit`, `safari`, `ios`, `android` | Один вечер в четырёх играх: «Счётчик», Lotomal, «Поле чудес», «Своя игра» | `SHOWBASE_ENGINE=msedge node --test tests/engines.mjs` |
+| `firefox`, `msedge`, `webkit on linux`, `android` | Один вечер в четырёх играх: «Счётчик», Lotomal, «Поле чудес», «Своя игра» | `SHOWBASE_ENGINE=msedge node --test tests/engines.mjs` |
 | `OBS Studio 33.0.3`, `OBS Studio 32.2.1` | Сцена Lotomal в источнике «Браузер» официальной portable-сборки: числа 17 и 42, прозрачный фон, 1920×1080, без кнопок | `node tests/lotomal-obs.mjs`, см. «Локальный OBS Studio на Windows» |
 | `One lobby for a whole evening` | 12 минут на push, час ночью: раунды с падениями Host, пропажей сайта, обновлением страниц | `node tests/long-lobby.mjs <минуты>` |
+
+С 23 декабря 2026 стенды не запрашивают машины Mac, это решение владельца. Движок Safari проверяется на Linux. Сам Safari и iPhone после версии 0.9.2 не проверялись.
 
 Стенд показывает, как продукт ведёт себя за роутером известного вида. Какой вид сети у конкретного провайдера, он не знает.
 

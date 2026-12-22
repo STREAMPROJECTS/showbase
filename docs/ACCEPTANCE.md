@@ -67,8 +67,8 @@
   **ВНЕ ПЛАНА:** по решению владельца общение только голосом.
 - [ ] Windows clean machine install, no Node/Docker requirement, startup/shutdown/tray, runtime crash restore, firewall behavior, signed release/updates, rollback, no update while room active. Linux headless later. If unavailable locally, explicitly BLOCKED, not PASS.
   **PARTIAL:** установка на чистую Windows GitHub без Node, сбой, откат, обновление: CI. Брандмауэр обычного компьютера не проверен.
-- [x] E2E on mobile Safari/Chrome and desktop Chrome/Edge/Firefox; layout, focus, keyboard, error/offline states, reduced motion. OBS browser source works in real OBS, not just Chrome.
-  **PASS:** `Field stands`: Android, iPhone, Safari, WebKit, Firefox, Edge, OBS 32 и 33. Телефоны эмулированные.
+- [ ] E2E on mobile Safari/Chrome and desktop Chrome/Edge/Firefox; layout, focus, keyboard, error/offline states, reduced motion. OBS browser source works in real OBS, not just Chrome.
+  **PARTIAL:** `Field stands`: Android, WebKit на Linux, Firefox, Edge, OBS 32 и 33. Телефоны эмулированные. Safari и iPhone прошли на 0.9.2, для 1.0.0 не проверены: машины Mac не используются по решению владельца.
 
 ## Load and economics
 

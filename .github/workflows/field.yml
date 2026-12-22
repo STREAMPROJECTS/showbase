@@ -10,8 +10,7 @@ on:
     - cron: '17 2 * * *'
 permissions:
   contents: read
-# A new push replaces the jobs of the last one, except on macOS: those wait long for a machine, and a busy day
-# would cancel them forever.
+# A new push replaces the jobs of the last one. No Macs: the owner does not want them asked for (23 December 2026).
 jobs:
   networks:
     runs-on: ubuntu-latest
@@ -74,17 +73,12 @@ jobs:
           - { engine: firefox, os: windows-latest, rid: win-x64, install: 'firefox', silent: '1' }
           - { name: firefox with sound, engine: firefox, os: ubuntu-24.04, rid: linux-x64, install: 'firefox' }
           - { engine: msedge, os: windows-latest, rid: win-x64 }
-          # Intel Macs: GitHub drops a job that found no free ARM Mac in fifteen minutes, and on 18 December none did.
-          - { engine: webkit, os: macos-15-intel, rid: osx-x64, install: 'webkit' }
-          # The same engine where a machine always comes; Safari itself stays above and below.
+          # The engine of Safari on Linux. Safari itself and the iPhone need a Mac and are not checked here.
           - { name: webkit on linux, engine: webkit, os: ubuntu-24.04, rid: linux-x64, install: 'webkit' }
-          - { engine: safari, os: macos-15-intel, rid: osx-x64 }
-          # The simulator's touches never count as a person's, so its Safari stays silent; the sound is heard in Safari above.
-          - { engine: ios, os: macos-15-intel, rid: osx-x64, silent: '1' }
           - { engine: android, os: ubuntu-latest, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     concurrency:
-      group: field-${{ matrix.name || matrix.engine }}-${{ startsWith(matrix.os, 'macos') && github.sha || github.ref }}
+      group: field-${{ matrix.name || matrix.engine }}-${{ github.ref }}
       cancel-in-progress: true
     timeout-minutes: 40
     defaults:
@@ -119,17 +113,6 @@ jobs:
           sudo apt-get install -y pulseaudio > /dev/null
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=quiet
-      - name: Safari driver
-        if: matrix.engine == 'safari' || matrix.engine == 'ios'
-        run: sudo safaridriver --enable
-      - name: iPhone simulator
-        if: matrix.engine == 'ios'
-        run: |
-          udid=$(xcrun simctl list devices available -j | node -e 'const { devices } = JSON.parse(require("fs").readFileSync(0)); const phones = Object.entries(devices).filter(([name]) => name.includes("iOS")).flatMap(([, list]) => list).filter((d) => d.name.startsWith("iPhone")); console.log(phones.at(-1).udid)')
-          xcrun simctl bootstatus "$udid" -b
-          node tests/engines/warm-iphone.mjs "$udid"
-          xcrun simctl list devices booted
-          echo "SHOWBASE_IOS_UDID=$udid" >> "$GITHUB_ENV"
       - name: Android phone
         if: matrix.engine == 'android'
         run: |
