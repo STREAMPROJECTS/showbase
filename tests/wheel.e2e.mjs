@@ -87,9 +87,9 @@ async function nameWord(owner, word, hint) {
  * The next step looks again; a button that is really dead leaves the round unfinished, and that is checked at the end.
  */
 const attempt = (control) => control.click({ timeout: 1000 }).catch(() => sleep(60));
-/** One move on `page`: whatever the table asks for. `letter` is named when the wheel asks for one. */
-async function move(page, letter) {
-	switch (await phase(page)) {
+/** One move on `page`: what the table asked for when the caller looked. `letter` is named when the wheel asks for one. */
+async function move(page, now, letter) {
+	switch (now) {
 		case "turn": {
 			await attempt(page.getByRole("button", { name: "Крутить барабан", exact: true }));
 			return until(page, "turn", "letter", "open", "box", "done");
@@ -159,7 +159,7 @@ describe("«Поле чудес» with real browsers", { concurrency: atOnce(3) 
 			}
 			const letter = [..."МОЛОКО"].find((ch) => !open.includes(ch));
 			const before = await page.locator("#line").textContent();
-			await move(page, letter);
+			await move(page, now, letter);
 			await page.waitForFunction((text) => document.querySelector("#line").textContent !== text, before, { timeout: 1500 }).catch(() => {});
 		}
 		for (const page of [...pages, viewer, overlay]) {
