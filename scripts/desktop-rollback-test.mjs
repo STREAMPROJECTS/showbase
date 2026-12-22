@@ -52,9 +52,10 @@ for (const [iteration, install] of [oldBuild, newBuild, oldBuild].entries()) {
 	async function command(cmd) {
 		lastError = undefined;
 		await new Promise((done, fail) => {
+			// The program itself gives a lobby 40 seconds on a loaded computer; the test must not give up earlier.
 			const timer = setTimeout(
 				() => fail(Error("Supervisor timed out: " + cmd)),
-				20000,
+				50000,
 			);
 			wait = () => {
 				clearTimeout(timer);
