@@ -287,7 +287,7 @@ ${sql("select pid,usename,state,wait_event_type,wait_event,left(query,120) from 
 			password: randomBytes(18).toString("hex"),
 			name: "Алиса",
 		};
-	assert.equal((await adapter.games()).length, 4);
+	assert.equal((await adapter.games()).length, 5);
 	assert.deepEqual(await adapter.lobbies(), []);
 	if (process.env.SHOWBASE_DB_ONLY === "account") {
 		await accountDeletionAlone({ sql, adapter, fixtureAccount, context });

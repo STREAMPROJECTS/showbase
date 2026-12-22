@@ -83,11 +83,17 @@ const iconButton = (name: Icon, label: string, run: () => unknown, className = "
 	el.append(icon(name));
 	return el;
 };
-const roomButton = h("button", { type: "button", class: "room", "aria-controls": "rail", onclick: () => {
+function toggleRail() {
 	railOpen = !railOpen;
 	if (!narrow.matches) localStorage.setItem(railKey, railOpen ? "open" : "closed");
 	draw();
-} });
+	if (narrow.matches) (railOpen ? byId("rail").querySelector<HTMLElement>(".icon-button") : roomButton)?.focus();
+}
+const roomButton = h("button", { type: "button", class: "room", "aria-controls": "rail", onclick: toggleRail });
+narrow.addEventListener("change", () => draw());
+addEventListener("keydown", (event) => {
+	if (event.key === "Escape" && railOpen && narrow.matches && !document.querySelector(".gate")) toggleRail();
+});
 byId("tools").append(iconButton("help", "Комбинации", help));
 if (!session.local && document.fullscreenEnabled)
 	byId("tools").append(iconButton("full", "Во весь экран", () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()), "wide-only"));
@@ -300,10 +306,14 @@ function draw() {
 	const panel = byId("rail");
 	panel.hidden = !railOpen;
 	byId("game").classList.toggle("with-rail", railOpen);
+	// What lies under the panel cannot be pressed or reached with the keyboard.
+	for (const under of [byId("table"), byId("dock"), byId("tools")]) under.inert = railOpen && narrow.matches;
 	// An open list stays open: the panel is drawn anew when it closes.
 	if (railOpen && !(document.activeElement instanceof HTMLSelectElement && panel.contains(document.activeElement))) {
-		const shut = iconButton("cross", "Закрыть", () => roomButton.click(), "ghost narrow-only");
-		rebuild(panel, () => [h("header", { class: "rail-head narrow-only" }, h("h2", { text: atDesk ? "Ведущий" : "Комната" }), shut), ...rail(context())]);
+		const shut = iconButton("cross", "Закрыть", toggleRail, "ghost narrow-only");
+		// The table is not seen from here: whose turn it is says the panel itself.
+		const call = mine && !atDesk ? h("button", { type: "button", class: "primary", text: "Ваш ход", onclick: toggleRail }) : null;
+		rebuild(panel, () => [h("header", { class: "rail-head narrow-only" }, call ?? h("h2", { text: atDesk ? "Ведущий" : "Комната" }), shut), ...rail(context())]);
 	}
 	drawSheet();
 	tick();

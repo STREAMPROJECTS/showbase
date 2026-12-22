@@ -241,7 +241,9 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 			await page.click({ css: ".move.check, .move.call", enabled: true });
 			for (const until = Date.now() + 15000; (await turn(page)).mark === mark; await sleep(100)) assert.ok(Date.now() < until, "The move is taken");
 		}
-		await player.see({ css: ".chair:not(.own) .cards .card[data-suit]" });
+		// The last to bet shows first and a beaten hand stays closed: one of the two sees the cards of the other.
+		const seen = (page) => page.read(() => document.querySelectorAll(".chair:not(.own) .cards .card[data-suit]").length);
+		for (const end = Date.now() + 5000; !(await seen(player)) && !(await seen(owner)); await sleep(100)) assert.ok(Date.now() < end, "A hand is opened to the other");
 		if (films) await film(player, "The player after a reload");
 		await direct(host);
 	});

@@ -93,7 +93,7 @@ export const empty = (
 export function joinForm() {
 	return (
 		'<form id="join" class="join-form" action="/" method="get"><label for="room-code">Код лобби</label><div class="code-box"><input id="room-code" name="room" placeholder="A1B2 C3D4" pattern="[0-9a-fA-F]{8}" minlength="8" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button aria-label="Подключиться по коду">' +
-		'Подключиться ' + icon("arrow") +
+		"<span>Подключиться</span>" + icon("arrow") +
 		'</button></div><small class="field-message" role="status"></small></form>'
 	);
 }
@@ -114,7 +114,7 @@ export function homeShelf(games: Game[]) {
 	</article>`).join("")}</div>`;
 }
 export function gameTokens(games: Game[]) {
-	return games.slice(0, 3).map(game =>
+	return games.slice(0, 4).map(game =>
 		`<a class="game-token" data-tone="${tone(game)}" href="${gameLink(game)}" aria-label="${html(game.title)}" title="${html(game.title)}"><img width="88" height="88" src="${sticker(game)}" alt=""></a>`
 	).join('<span class="token-or" aria-hidden="true">или</span>');
 }
@@ -465,7 +465,7 @@ export function unlockProfile(root: ParentNode, stats: ProfileStats) {
 	const badge = root.querySelector<HTMLElement>(".title-badge");
 	if (badge) {
 		const title = titles.get(badge.dataset.title ?? "");
-		badge.textContent = title ? `🏆 ${title}` : "";
+		badge.innerHTML = title ? icon("trophy") + html(title) : "";
 		badge.hidden = !title;
 	}
 }

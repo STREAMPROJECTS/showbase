@@ -123,6 +123,14 @@ describe("the poker table with real browsers", { concurrency: atOnce(3) }, () =>
 		await owner.locator("#rail").getByRole("button", { name: "Начать турнир" }).click();
 		const first = await active(pages);
 		await shot(first, "phone-turn");
+		// The room's panel covers the table of a phone: it calls back to the move, and nothing under it can be reached.
+		await press(first, "Комната");
+		assert.equal(await first.evaluate(() => ["table", "dock", "tools"].every((id) => document.getElementById(id).inert)), true);
+		await press(first, "Ваш ход");
+		await first.locator(".move.fold").waitFor();
+		await press(first, "Комната");
+		await first.keyboard.press("Escape");
+		await first.locator("#rail").waitFor({ state: "hidden" });
 		const hands = await Promise.all(pages.map(own));
 		assert.equal(new Set(hands.flat()).size, 6);
 		// Closed cards of the others are nowhere in the page, not even hidden.
