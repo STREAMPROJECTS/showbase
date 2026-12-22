@@ -490,6 +490,19 @@ test("SIGame plays the sound and the video of a pack to a player away from the o
 		t.diagnostic(`${kind}: the players may press ${press.at - content.at} ms after it came`);
 		assert.ok(press.at - content.at < 20000, `The game waited for the ${kind} for ${press.at - content.at} ms`);
 		assert.deepEqual(now.blocked, []);
+		if (kind === "sound") {
+			// The border that runs out while the players may press must leave a weak phone its time for the button: until
+			// 0.9.0 it changed the size of four bars in every frame, and the page did nothing else.
+			const cdp = await player.context().newCDPSession(player);
+			await cdp.send("Performance.enable");
+			const layouts = async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "LayoutCount").value;
+			await player.locator(".topBorder.animate").waitFor();
+			const before = await layouts();
+			await sleep(1000);
+			const made = (await layouts()) - before;
+			t.diagnostic(`the running border: ${made} layouts in a second`);
+			assert.ok(made < 20, `The running border makes ${made} layouts in a second`);
+		}
 		if (late) continue;
 		late = await open(links.player, "LateQA", () => {
 			for (const name of ["playing", "ended"])

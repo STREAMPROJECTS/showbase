@@ -90,14 +90,24 @@
 		rgba(0, 0, 0, var(--border-edge-opacity)) 100%);
 }
 
+/* Showbase: scaled, not resized. A new width in every frame is a new layout in every frame, and a weak phone
+   had no time left for the answer button while the border was running. */
 @keyframes animateWidth {
+	0% {
+		transform: translateX(-50%) scaleX(1);
+	}
+
 	100% {
-		width: 0;
+		transform: translateX(-50%) scaleX(0);
 	}
 }
 
 @keyframes animateHeight {
+	0% {
+		transform: translateY(-50%) scaleY(1);
+	}
+
 	100% {
-		height: 0;
+		transform: translateY(-50%) scaleY(0);
 	}
 }
