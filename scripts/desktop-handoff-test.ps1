@@ -61,6 +61,41 @@ if([Text.Encoding]::UTF8.GetString($data).Contains($cookie.Value)){throw 'Cookie
 $entropy=$type.GetField('sessionEntropy',$static).GetValue($null)
 $payload=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($data,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)) | ConvertFrom-Json
 if($payload.($cookie.Name).Value -cne $cookie.Value -or $payload.($cookie.Name).ExpiresUtc -ne $cookie.Expires.ToUniversalTime().Ticks){throw 'DPAPI round trip or cookie expiry mismatch'}
+# Windows has started and the network has not: the saved sign-in waits and comes back by itself. The window is built and
+# never shown, no lobby process starts, and the site is answered from here.
+Add-Type -ReferencedAssemblies System.Net.Http -TypeDefinition @'
+using System.Net; using System.Net.Http; using System.Threading; using System.Threading.Tasks;
+public class LateNetwork : HttpMessageHandler {
+    public int Asked; public bool Online;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) {
+        Asked++;
+        if (!Online) { var lost = new TaskCompletionSource<HttpResponseMessage>(); lost.SetException(new HttpRequestException("no network")); return lost.Task; }
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request,
+            Content = new StringContent("{\"user\":{\"id\":\"restored\",\"name\":\"Restored\",\"twitchLinked\":true},\"library\":[]}") });
+    }
+}
+'@
+$env:SHOWBASE_CLASSIC_UI='1'
+$late=[Activator]::CreateInstance($type,$true)
+try {
+    $network=[LateNetwork]::new()
+    $type.GetField('http',$flags).SetValue($late,[Net.Http.HttpClient]::new($network))
+    $restore=$type.GetMethod('RestoreOnce',$flags)
+    function Restore { [void]$restore.Invoke($late,@()); $until=[DateTime]::UtcNow.AddSeconds(1); while([DateTime]::UtcNow -lt $until){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20} }
+    Restore
+    $again=$type.GetField('restoreAfter',$flags)
+    if($network.Asked -ne 1){throw "The saved sign-in was not tried: $($network.Asked)"}
+    if($type.GetField('accountId',$flags).GetValue($late)){throw 'Signed in without the site'}
+    if($again.GetValue($late) -le [DateTime]::UtcNow){throw 'No second attempt is planned'}
+    if(!(Test-Path -LiteralPath $file.FullName)){throw 'The saved sign-in was lost with the network'}
+    Restore
+    if($network.Asked -ne 1){throw 'The site is asked without a pause'}
+    $network.Online=$true
+    $again.SetValue($late,[DateTime]::UtcNow.AddSeconds(-1))
+    Restore
+    if($network.Asked -ne 2 -or $type.GetField('accountId',$flags).GetValue($late) -cne 'restored'){throw 'The sign-in did not come back with the network'}
+} finally { $late.Dispose() }
+Write-Output 'PASS the saved sign-in waits for the network and comes back by itself'
 $type.GetField('accountId',$flags).SetValue($window,'')
 [void]$save.Invoke($window,@())
 if(Test-Path -LiteralPath $file.FullName){throw 'Signed-out session persisted'}
