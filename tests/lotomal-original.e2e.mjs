@@ -218,7 +218,8 @@ test("original Lotomal from Host: role projections, original controls, victory a
 			admin.players.every((p) => !("card" in p) && !("markedCells" in p)),
 		);
 		const draw = async (number) => {
-			await operator.waitForFunction(() => !adminMutating);
+			// Numbers go to the Host in the order they were pressed; the last one has been confirmed.
+			await operator.waitForFunction(() => !onWay.length);
 			await operator.locator("#numberInput").fill(String(number));
 			await operator.locator("#numberInput").press("Enter");
 			await overlay.waitForFunction(
