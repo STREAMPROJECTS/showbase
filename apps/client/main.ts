@@ -117,6 +117,11 @@ function draw() {
 		if (current) button.setAttribute("aria-current", "page");
 		else button.removeAttribute("aria-current");
 	}
+	// The arrows of the header tell whether there is a screen to go to.
+	for (const [act, open] of [["back", position > 0], ["forward", position < history.length - 1]] as const) {
+		const arrow = document.querySelector<HTMLButtonElement>(`button.round[data-act=${act}]`);
+		if (arrow) arrow.disabled = !open;
+	}
 	regions.top.innerHTML = topActions(model);
 	regions.rail.innerHTML = route.tab === "library" ? rail(model) : "";
 	regions.view.innerHTML = view(model, route);

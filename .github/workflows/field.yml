@@ -31,6 +31,39 @@ jobs:
       - run: pnpm build
       - name: Rooms between home, mobile and closed networks
         run: sudo env "PATH=$PATH" "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" node --test tests/field-net.mjs
+  controls:
+    # Every button of the program, of the site and of the rooms is pressed; one that does nothing fails the job.
+    name: every control, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [client, site, rooms]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: field-controls-${{ matrix.part }}-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.part == 'rooms'
+        with:
+          global-json-file: global.json
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm run build:site
+      - name: SIGame engine for this system
+        if: matrix.part == 'rooms'
+        run: |
+          dotnet build games/sigame/host -c Release -r linux-x64 -p:RestoreLockedMode=false
+          echo "SHOWBASE_SIGAME_HOST=$PWD/games/sigame/host/bin/Release/net10.0/linux-x64/sigame-host.dll" >> "$GITHUB_ENV"
+      - run: node scripts/press-every.mjs dist/press-every --${{ matrix.part }} --pages 4
   browsers:
     name: ${{ matrix.name || matrix.engine }}
     strategy:
