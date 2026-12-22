@@ -60,7 +60,7 @@
 ## Network, media, installer
 
 - [ ] Real cross-network test: separate home ISPs, mobile network and CGNAT/restricted networks if available; no manual router config; test TLS and browser permissions on real HTTPS origin. Document ISP/device/browser, not exact personal IP.
-  **NOT TESTED:** не проверено: настоящих домашних и мобильных сетей не было, есть стенд `field-net`.
+  **PARTIAL:** живые вечера 22 декабря 2026: ведущий за домашним роутером без настройки, действующий HTTPS-сайт, гости Chrome, Firefox, Edge и Chrome на Android из сетей GitHub, напрямую и через сервер. Мобильные операторы, вторая домашняя сеть и физические телефоны не проверены, для них есть стенд `field-net`.
 - [ ] Public protected mode does not disclose host public IP to participants through page/API/ICE candidates; direct mode warning and opt-in. Test TURN-only path, TURN outage and fallback; no automatic unsafe downgrade.
   **PARTIAL:** защищённый режим и TURN: `turn.e2e`, `browser.e2e`. По [решению владельца](adr/0030-direct-mode-profile-rewards-quiz.md) основной путь прямой.
 - [ ] For video: three players + presenter, camera permission denied/allowed, device selection, mute, camera toggle, reconnect, OBS capture and audio; no raw media tracks to ordinary spectators; no recording by default.

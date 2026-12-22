@@ -250,7 +250,8 @@ try {
 	for (const [id, program] of programs) {
 		await play[id](program);
 		for (const guest of [...program.here()]) await program.command("kick", guest.id).catch((error) => say(`could not let a guest go: ${error.message}`));
-		await sleep(1500);
+		// A phone far away comes back once more to hear that it was let go: a lobby closed sooner leaves it waiting.
+		await sleep(8000);
 		await program.command("stop");
 	}
 	assert.deepEqual(errors, [], "Errors of the organizer's pages");
