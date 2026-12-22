@@ -6,7 +6,7 @@
 // Usage: pnpm build && node scripts/build-site.mjs && node scripts/press-every.mjs <out dir> [--client] [--site] [--rooms [--game <id>]] [--pages <n>]
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { randomUUID } from "node:crypto";
@@ -17,7 +17,9 @@ assert.ok(out && !out.startsWith("--"), "Pass a directory for the report");
 await mkdir(out, { recursive: true });
 const both = !["--client", "--site", "--rooms"].some((flag) => process.argv.includes(flag));
 const at = process.argv.indexOf("--pages");
-const pages = at > 0 ? Number(process.argv[at + 1]) : 6;
+// Two pages and a low priority on somebody's own computer: eight took all of it. The stands ask for more by --pages.
+const pages = at > 0 ? Number(process.argv[at + 1]) : 2;
+setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
 
 // Runs in the page before its own scripts: counts what a press changes.
 function watch() {
