@@ -32,6 +32,7 @@ jobs:
       - run: npm install --global vercel@68.2.0
       - name: Deploy verified main to Vercel Hobby
         env:
+          GH_TOKEN: ${{ github.token }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
@@ -65,6 +66,10 @@ jobs:
           for asset in Showbase-Setup.exe Showbase-Alpha-Setup.exe updates.json updates.sig; do
             curl --fail --silent --show-error --location --head "$release/$asset" --output /dev/null
           done
+          # Both names lead to the file of the signed manifest: GitHub knows the digest of what it gives away.
+          sum=$(curl -fsSL "$release/updates.json" | jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))')
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v$version" | \
+            jq -e --arg sum "sha256:$sum" '[.assets[] | select(.name=="Showbase-Setup.exe" or .name=="Showbase-Alpha-Setup.exe") | .digest] == [$sum,$sum]'
           bytes=$(curl -fsSL "$release/updates.json" | jq -er --arg version "$version" 'select(.version==$version) | .bytes | select(type=="number")')
           url=$(vercel deploy --prod --skip-domain --yes --scope showbase --build-env "SHOWBASE_BUILD_SHA=$sha" \
             --build-env "SHOWBASE_RELEASE_URL=$release/Showbase-Setup.exe" --build-env "SHOWBASE_RELEASE_BYTES=$bytes")

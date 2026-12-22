@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cp, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
@@ -17,9 +17,11 @@ const option = (name) => {
 const built = option("--exe") && resolve(option("--exe"));
 if (!built || !existsSync(built)) throw Error("Pass --exe with a built ShowbaseHost.exe");
 // A copy of the program, whose lobby process also writes down what the window says to it.
-const root = resolve("dist", `client-host-${process.pid}-${Date.now().toString(36)}`);
+// Many people have a Windows name in Russian letters, and the program lives in their folder.
+const root = resolve("dist", `Иван Петров ${process.pid}-${Date.now().toString(36)}`);
 const app = join(root, "app");
-cpSync(dirname(built), app, { recursive: true });
+// Not cpSync: in Node 24 it copies to a garbled place when the path has letters outside ASCII.
+await cp(dirname(built), app, { recursive: true });
 const executable = join(app, basename(built));
 const heard = join(root, "heard.txt");
 writeFileSync(heard, "");

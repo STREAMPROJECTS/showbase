@@ -305,7 +305,7 @@
 	const messages = {
 		FORBIDDEN: "Ссылка устарела или уже использована. Попросите ведущего прислать новую.",
 		UNAUTHENTICATED: "Ссылка устарела. Попросите ведущего прислать новую.",
-		ROOM_NOT_FOUND: "Такого лобби нет. Проверьте ссылку.",
+		ROOM_NOT_FOUND: "Лобби закрыто. Если ведущий откроет новое, он пришлёт новую ссылку.",
 		ROOM_FULL: "Лобби заполнено.",
 		NO_SPECTATORS: "В Лотомаль играют все, кто в комнате: смотрите игру на стриме ведущего или войдите по ссылке игрока.",
 		ROOM_LIMIT: "Лобби заполнено.",
@@ -326,7 +326,8 @@
 		// The seat was here a moment ago: the link is fine, the organizer has let the person go.
 		else if (code === "FORBIDDEN" && saved.joined && role !== "owner" && role !== "overlay") cause = "Ведущий убрал вас из лобби.";
 		else if (!away) cause = (messages[code] || "Не удалось подключиться к лобби.") + (again ? " Пробуем ещё раз…" : "");
-		if (!again && code !== "HOST_OFFLINE" && code !== "RATE_LIMITED") {
+		// A lobby that has just been opened may still be on its way to the server: it is asked for again.
+		if (!again && !["HOST_OFFLINE", "ROOM_NOT_FOUND", "RATE_LIMITED"].includes(code)) {
 			stopped = true;
 			notice(cause, false);
 			if (code === "DIRECT_UNAVAILABLE" || code === "ROOM_FULL")
@@ -936,8 +937,8 @@
 .sb-dialog-actions button{flex:1;margin-top:0}
 .sb-dialog-actions .sb-primary{background:#f5c542;color:#1c1830}`;
 	document.head.append(style);
-	/** Is the lobby of this link away? Asked at the door, so that nobody signs in for a lobby that is over. No answer is no «yes». */
-	function away() {
+	/** Asked at the door, so that nobody signs in for a lobby that is over: the server's refusal, "" for an open lobby, nothing without an answer. */
+	function askLobby() {
 		return new Promise((resolve) => {
 			const target = new URL("/room", relay);
 			if (target.hostname.endsWith(".workers.dev")) target.searchParams.set("room", room);
@@ -948,7 +949,7 @@
 				socket.close();
 				resolve(answer);
 			};
-			const timer = setTimeout(done, 6000, false);
+			const timer = setTimeout(done, 6000);
 			socket.onopen = () => socket.send(JSON.stringify({ v: 1, type: "join", room, role, name: roles[role], proof: hex(), resume: false }));
 			socket.onmessage = (event) => {
 				let said;
@@ -958,9 +959,9 @@
 					return;
 				}
 				// The grant is not used: nobody enters.
-				if (said?.type === "reject" || said?.type === "grant") done(["HOST_OFFLINE", "ROOM_NOT_FOUND"].includes(said.code));
+				if (said?.type === "reject" || said?.type === "grant") done(said.code || "");
 			};
-			socket.onclose = () => done(false);
+			socket.onclose = () => done();
 		});
 	}
 	async function choose() {
@@ -978,13 +979,18 @@
 				gate.querySelector("a").focus();
 				const title = gate.querySelector("h2"), text = gate.querySelector("p");
 				const usual = [title.textContent, text.textContent];
-				// The organizer may come later: the words change by themselves.
+				const away = {
+					HOST_OFFLINE: ["Ведущий не в сети", "Можно войти заранее: игра откроется сама, когда ведущий вернётся."],
+					ROOM_NOT_FOUND: ["Лобби закрыто", `Игра ${room} уже закончилась или в коде ошибка. Попросите у ведущего новую ссылку.`],
+				};
+				// The organizer may come later: the words change by themselves. A tab that nobody looks at asks nothing.
 				void (async () => {
-					for (let n = 0; n < 60 && gate.isConnected; n++) {
-						const closed = !document.hidden && (await away());
-						[title.textContent, text.textContent] = closed ? ["Лобби сейчас закрыто", `Проверьте код ${room}: ведущий не в сети или игра уже закончилась. Можно войти заранее — игра откроется сама, когда лобби появится.`] : usual;
-						if (!closed && !document.hidden) return;
-						await new Promise((next) => setTimeout(next, 15000));
+					for (let n = 0; gate.isConnected; n++) {
+						if (document.hidden) await new Promise((seen) => document.addEventListener("visibilitychange", seen, { once: true }));
+						const answer = await askLobby(), words = away[answer];
+						if (words || answer !== undefined) [title.textContent, text.textContent] = words || usual;
+						if (answer !== undefined && !words) return;
+						await new Promise((next) => setTimeout(next, n < 40 ? 15000 : 60000));
 					}
 				})();
 			};

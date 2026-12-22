@@ -16,8 +16,8 @@ const run = (file, args) => {
 	assert.ifError(child.error);
 	return child;
 };
-const entry = () => {
-	const { status, stdout } = run("reg.exe", ["query", `HKCU\\${key}`]);
+const entry = (name = key) => {
+	const { status, stdout } = run("reg.exe", ["query", `HKCU\\${name}`]);
 	return status ? undefined : Object.fromEntries([...stdout.matchAll(/^ {4}(\w+) {4}REG_\w+ {4}(.*?)\r?$/gm)].map((m) => [m[1], m[2]]));
 };
 const install = () => {
@@ -41,6 +41,8 @@ try {
 	assert.equal(listed.UninstallString, `"${join(folder, "Uninstall.exe")}"`);
 	assert.ok(Number(listed.EstimatedSize) > 100_000, `Size ${listed.EstimatedSize} KB`);
 	mkdirSync(join(root, "my notes"));
+	const autostart = (path) => assert.equal(run("reg.exe", ["add", `HKCU\\${key}-run`, "/v", "ShowbaseHost", "/d", `"${path}"`, "/f"]).status, 0);
+	autostart(join(folder, "ShowbaseHost.exe"));
 	mkdirSync(join(root, "0.9.0-0123456789ABCDEF", "runtime"), { recursive: true });
 	assert.equal(run(join(folder, "Uninstall.exe"), ["--all"]).status, 2);
 	assert.ok(existsSync(folder));
@@ -48,12 +50,29 @@ try {
 	// Earlier versions go too; what somebody else has put there stays, and so do the rooms and packs.
 	assert.deepEqual(readdirSync(root), ["my notes"]);
 	assert.ok(existsSync(join(profile, "host.json")));
+	assert.equal(entry(`${key}-run`)?.ShowbaseHost, undefined, "Windows would still start the removed program");
+	folder = install();
+	autostart("C:\\Other\\ShowbaseHost.exe");
+	const rooms = join(work, "disk", "ShowbaseData");
+	mkdirSync(rooms, { recursive: true });
+	writeFileSync(join(profile, "host.json"), JSON.stringify({ data: rooms }));
+	// A build for tests keeps its profile inside this one.
+	const other = join(profile, "lotomal-lab");
+	mkdirSync(join(profile, "data"));
+	mkdirSync(other);
+	writeFileSync(join(other, "host.json"), "{}");
+	await remove(folder, "--data");
+	for (let i = 0; i < 40 && readdirSync(profile).length > 1; i++) await sleep(250);
+	assert.deepEqual(readdirSync(profile), ["lotomal-lab"], "The data of this build goes, that of another stays");
+	rmSync(other, { recursive: true });
 	folder = install();
 	await remove(folder, "--data");
 	for (let i = 0; i < 40 && existsSync(profile); i++) await sleep(250);
 	assert.equal(existsSync(profile), false, "The data was to be removed as well");
+	assert.ok(existsSync(rooms), "A folder that the person has chosen is theirs");
+	assert.ok(entry(`${key}-run`)?.ShowbaseHost, "The autostart of another folder is not ours");
 	console.log("PASS Windows lists the program; removing it leaves the data and foreign files, and takes the data when asked");
 } finally {
-	run("reg.exe", ["delete", `HKCU\\${key}`, "/f"]);
+	for (const name of [key, `${key}-run`]) run("reg.exe", ["delete", `HKCU\\${name}`, "/f"]);
 	rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }

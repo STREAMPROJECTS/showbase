@@ -45,12 +45,15 @@ export async function cloudflare({ dir: room, site, port }) {
 	const key = join(dir, "stand.key"), cert = join(dir, "stand.pem"), request = join(dir, "openssl.cnf");
 	await writeFile(request, "[req]\ndistinguished_name=dn\n[dn]\n");
 	execFileSync(openssl(), ["req", "-x509", "-config", request, "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", `/CN=${name}`, "-addext", `subjectAltName=DNS:${name}`], { stdio: "ignore" });
-	// The database knows every room and every device of the stand.
-	const asked = [];
+	// The database knows every room and every device of the stand, until a lobby is closed: its device is withdrawn then.
+	const asked = [],
+		withdrawn = new Set();
 	const base = createServer(async (req, res) => {
-		for await (const _ of req);
+		let body = "";
+		for await (const part of req) body += part;
 		asked.push(req.url);
-		res.writeHead(200, { "Content-Type": "application/json" }).end(req.method === "POST" && req.url === "/rest/v1/rpc/sb_gateway_room" ? "true" : "[]");
+		const room = req.method === "POST" && req.url === "/rest/v1/rpc/sb_gateway_room";
+		res.writeHead(200, { "Content-Type": "application/json" }).end(room ? String(!withdrawn.has(JSON.parse(body).p_code)) : "[]");
 	});
 	const settings = JSON.parse(await readFile("deploy/cloudflare/wrangler.jsonc", "utf8"));
 	const config = join(dir, "wrangler.json");
@@ -111,6 +114,7 @@ export async function cloudflare({ dir: room, site, port }) {
 	await start();
 	return {
 		asked,
+		withdraw: (code) => withdrawn.add(code),
 		start: () => start(),
 		stop,
 		door: () => inner,

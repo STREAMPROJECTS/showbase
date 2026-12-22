@@ -137,7 +137,7 @@ async function room(t, game) {
 		}
 	});
 	const device = await lab.setup("fixture");
-	await lab.relay();
+	const relay = await lab.relay();
 	const host = await lab.host(device);
 	await host.ready("room_online");
 	browser = await chromium.launch({ channel: "chrome", headless: true, args: browserArgs });
@@ -168,7 +168,7 @@ async function room(t, game) {
 	const start = owner.getByRole("button", { name: "Начать игру" });
 	await start.waitFor();
 	return {
-		links: host.links, open, owner, start, host, data: device.env.SHOWBASE_DATA,
+		links: host.links, open, owner, start, host, relay, data: device.env.SHOWBASE_DATA,
 		// The program keeps its local address over a restart; the organizer's page comes back by it.
 		again: () => lab.host({ env: { ...device.env, SHOWBASE_LOCAL_PORT: new URL(host.links.local_owner).port } }),
 	};
@@ -189,15 +189,29 @@ test("A signed-out player gets a working Twitch button on the quiz invitation", 
 // Whoever opens yesterday's link used to be sent to Twitch first and learned only then that nobody plays.
 for (const id of ["quiz-board", "lotomal"]) {
 	test(`A signed-out player of ${id} reads that the lobby is closed before signing in, and sees it open again`, async (t) => {
-		const { links, open, host, again } = await room(t, id);
+		const { links, open, host, relay, again } = await room(t, id);
+		const player = await open(links.player, "Игрок");
+		await player.locator("body:not(:has(.gate, .sb-gate))").waitFor();
 		host.child.kill("SIGKILL");
 		await host.done;
 		const guest = await open(links.player, null);
-		await guest.getByRole("heading", { name: "Лобби сейчас закрыто" }).waitFor();
+		await guest.getByRole("heading", { name: "Ведущий не в сети" }).waitFor();
 		// Signing in beforehand stays possible.
 		await guest.getByRole("link", { name: "Войти через Twitch" }).click({ trial: true });
-		await (await again()).ready("room_online");
+		const back = await again();
+		await back.ready("room_online");
 		await guest.getByText("Играем по Twitch").waitFor({ timeout: 30000 });
+		// The organizer closes the lobby for good: the program withdraws it, and the server knows no such room any more.
+		const code = new URL(links.player).searchParams.get("room");
+		const other = links.player.replace(code, code === "00000000" ? "11111111" : "00000000");
+		relay.withdraw?.("00000000");
+		relay.withdraw?.("11111111");
+		await (await open(other, null)).getByRole("heading", { name: "Лобби закрыто" }).waitFor();
+		if (!relay.withdraw) return;
+		relay.withdraw(code);
+		back.child.kill("SIGKILL");
+		await back.done;
+		await player.getByText("Лобби закрыто. Если ведущий откроет новое").first().waitFor({ timeout: 60000 });
 	});
 }
 

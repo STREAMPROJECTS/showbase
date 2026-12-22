@@ -132,7 +132,7 @@ export async function stand(options = {}) {
 				await once(real.pages, "listening");
 				real.server = await cloudflare({ dir, site: base.SHOWBASE_WEB_ORIGIN, port: real.port });
 			}
-			return { stop: real.server.stop, asked: real.server.asked, stats: () => assert.fail("The Workers runtime does not count its lines for a test") };
+			return { stop: real.server.stop, asked: real.server.asked, withdraw: real.server.withdraw, stats: () => assert.fail("The Workers runtime does not count its lines for a test") };
 		}
 		const p = run("dist/apps/relay/main.js");
 		await p.ready("relay_ready");

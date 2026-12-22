@@ -323,6 +323,14 @@ export class PilotRoom {
 		const live = this.currentHost()?.deserializeAttachment();
 		if (!(live && Date.now() <= live.validUntil)) {
 			const known = await gateway(this.env, url.searchParams.get("room")).catch(() => undefined);
+			// A page of a browser cannot read the status of a refused line: it is told in words that the lobby is closed.
+			if (known === false && !isHost) {
+				const [theirs, ours] = Object.values(new WebSocketPair());
+				ours.accept();
+				send(ours, { v: 1, type: "reject", code: "ROOM_NOT_FOUND" });
+				ours.close(4003, "ROOM_NOT_FOUND");
+				return new Response(null, { status: 101, webSocket: theirs });
+			}
 			if (!known) return new Response(null, { status: known === false ? 404 : 503 });
 		}
 		const hosts = this.ctx.getWebSockets("host").filter((s) => !isHost || s.readyState === 1);

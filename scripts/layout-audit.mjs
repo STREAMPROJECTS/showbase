@@ -69,6 +69,12 @@ function inspect() {
 		const over = Math.max(left - r.left, r.right - right);
 		if (over > 2) findings.push({ kind: ps.overflowX === "visible" ? "sticks-out" : "clipped-box", where: where(el), detail: `${Math.round(over)}px` });
 	}
+	// A circle that a narrow row has squeezed into an oval.
+	for (const el of all) {
+		if (getComputedStyle(el).borderRadius !== "50%" || moved(el)) continue;
+		const { offsetWidth: w, offsetHeight: h } = el;
+		if (w > 8 && Math.abs(w - h) > 1) findings.push({ kind: "not-round", where: where(el), detail: `${w} × ${h}` });
+	}
 	// Text cut without an ellipsis: the element clips and its own text is wider than the box.
 	for (const el of all) {
 		const style = getComputedStyle(el);

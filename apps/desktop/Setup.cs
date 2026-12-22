@@ -52,7 +52,9 @@ namespace Showbase.Setup
             BackColor = ground;
             ForeColor = Color.White;
             DoubleBuffered = true;
-            Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
+            // Windows gives no icon for a file that is started from a network folder.
+            try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); }
+            catch (ArgumentException) { }
             Font = new Font(HostDesign.TextFace, 10.5f);
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("brand.png")) mark = new Bitmap(stream);
             status.SetBounds(D(32), D(136), D(496), D(74));
@@ -192,10 +194,11 @@ namespace Showbase.Setup
                 var all = data.Checked;
                 try
                 {
-                    await Task.Run(() => Place.Remove(all));
+                    var rooms = await Task.Run(() => Place.Remove(all));
                     done = true;
                     data.Visible = false;
-                    status.Text = "Showbase Host удалён." + (all ? "" : " Лобби, паки и настройки остались на случай, если вы установите программу снова.");
+                    status.Text = "Showbase Host удалён." + (!all ? " Лобби, паки и настройки остались на случай, если вы установите программу снова."
+                        : rooms != null ? " Папка с лобби, которую вы выбрали сами, осталась: " + rooms : "");
                     action.Text = action.AccessibleName = "Закрыть";
                 }
                 catch (Exception e)
@@ -289,7 +292,21 @@ namespace Showbase.Setup
             return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path : null;
         }
 
-        internal static void Remove(bool data)
+        // «Запускать вместе с Windows» from the settings of the program (ClientShell.cs).
+        static void ForgetAutostart()
+        {
+            var name = Testing ? (ListKey == null ? null : ListKey + "-run") : @"Software\Microsoft\Windows\CurrentVersion\Run";
+            if (name == null || ReleaseInfo.Scope.Length != 0) return;
+            using (var key = Registry.CurrentUser.OpenSubKey(name, true))
+            {
+                var launch = key == null ? null : key.GetValue("ShowbaseHost") as string;
+                if (launch != null && launch.Trim().Trim('"').StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) key.DeleteValue("ShowbaseHost", false);
+            }
+        }
+
+        /// <summary>Takes the program away, with the data when asked. Returns the folder of rooms that the person has chosen in the
+        /// settings, if it is outside the profile: it is theirs, so it is only named.</summary>
+        internal static string Remove(bool data)
         {
             if (Running()) throw new IOException("Программа ещё открыта.");
             if (Directory.Exists(root))
@@ -311,12 +328,24 @@ namespace Showbase.Setup
                     if (link != null) File.Delete(link);
                 }
             }
+            ForgetAutostart();
             if (ListKey != null) Registry.CurrentUser.DeleteSubKeyTree(ListKey, false);
-            if (!data) return;
+            if (!data) return null;
             var profile = Testing ? Environment.GetEnvironmentVariable("SHOWBASE_PROFILE")
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Showbase", "Alpha", ReleaseInfo.Scope);
-            if (String.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)) return;
-            Again(delegate { Directory.Delete(profile, true); });
+            if (String.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)) return null;
+            var settings = Path.Combine(profile, "host.json");
+            var chosen = File.Exists(settings) ? Regex.Match(File.ReadAllText(settings), "\"data\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"") : Match.Empty;
+            var rooms = chosen.Success ? Regex.Unescape(chosen.Groups[1].Value) : "";
+            // The builds for tests keep their own profiles in folders of this one.
+            var others = new DirectoryInfo(profile).GetDirectories().Where(d => File.Exists(Path.Combine(d.FullName, "host.json")) || Directory.Exists(Path.Combine(d.FullName, "client-webview"))).Select(d => d.FullName).ToArray();
+            if (others.Length == 0) Again(delegate { Directory.Delete(profile, true); });
+            else
+            {
+                foreach (var folder in Directory.GetDirectories(profile).Except(others)) { var one = folder; Again(delegate { Directory.Delete(one, true); }); }
+                foreach (var file in Directory.GetFiles(profile)) { var one = file; Again(delegate { File.Delete(one); }); }
+            }
+            return rooms.Length != 0 && Directory.Exists(rooms) ? rooms : null;
         }
         // The program closes a moment after its window, and the first Uninstall.exe still leaves the folder.
         static void Discard(DirectoryInfo folder)
@@ -400,8 +429,10 @@ namespace Showbase.Setup
                 }
                 ClearOld(version);
             }
-            Links(version, executable);
             Enlist(version, executable, total);
+            // The program is in place already: a desktop that takes no icons is no failed installation.
+            try { Links(version, executable); }
+            catch (Exception) { }
             return executable;
         }
 

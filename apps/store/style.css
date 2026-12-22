@@ -194,7 +194,7 @@ footer a:not(.brand):hover { color:var(--text) }
 .playbar { padding:36px 0 52px; text-align:center }
 .game-tokens { display:flex; align-items:center; justify-content:center; gap:14px }
 .game-token {
- display:grid; place-items:center; width:104px; height:104px; border-radius:50%;
+ display:grid; flex:none; place-items:center; width:104px; height:104px; border-radius:50%;
  background:var(--tone,var(--violet)); box-shadow:0 0 0 4px var(--bg),0 0 0 6px rgba(255,255,255,.14);
  transition:transform 220ms var(--spring);
 }
@@ -521,7 +521,8 @@ main[data-page="settings"] .panel { font:500 14px/1.7 var(--mono); color:var(--s
  nav { grid-template-columns:1fr 1fr }
  nav a { padding:0 14px }
  .playbar { padding:18px 0 36px }
- .game-token { width:76px; height:76px }
+ .game-tokens { gap:10px }
+ .game-token { width:68px; height:68px }
  .token-or { font-size:17px; padding:6px 10px }
  .home-title h1 { margin-top:24px; font-size:clamp(44px,13vw,64px) }
  .hero-lead { font-size:17px }
@@ -540,8 +541,15 @@ main[data-page="settings"] .panel { font:500 14px/1.7 var(--mono); color:var(--s
  .detail h1 { font-size:clamp(40px,12vw,56px) }
  footer { gap:10px 18px } footer .brand { width:100% }
 }
+@media (max-width:420px) {
+ .game-tokens { gap:8px }
+ .game-token { width:60px; height:60px }
+ .token-or { font-size:15px; padding:5px 9px }
+}
 @media (max-width:360px) {
- .game-token { width:64px; height:64px }
+ .game-tokens { gap:6px }
+ .game-token { width:50px; height:50px }
+ .token-or { font-size:14px; padding:5px 8px }
  .purchase { padding:18px }
  .purchase .button { padding:0 12px }
 }

@@ -11,6 +11,9 @@ $signer=[Security.Cryptography.RSACryptoServiceProvider]::new($p)
 try {
  if($signer.ToXmlString($false) -ne (Get-Content -LiteralPath 'apps/desktop/assets/release-public.xml' -Raw).Trim()){throw 'Signing key differs from the embedded release key'}
  $setup=Get-Item -LiteralPath (Join-Path $Assets 'Showbase-Alpha-Setup.exe')
+ # The site gives the same file under a plain name.
+ $plain=Join-Path $Assets 'Showbase-Setup.exe'
+ if((Get-FileHash -LiteralPath $plain).Hash -ne (Get-FileHash -LiteralPath $setup.FullName).Hash){throw 'The two installers differ'}
  $binaryVersion=[Version]::Parse([Diagnostics.FileVersionInfo]::GetVersionInfo($setup.FullName).FileVersion)
  if($binaryVersion.ToString(3) -ne $Version){throw 'Installer version differs from manifest'}
  $m=[ordered]@{version=$Version;expiresUtc=[datetime]::UtcNow.AddDays(180).ToString("yyyy-MM-ddTHH:mm:ssZ");platform='windows-x64';bytes=$setup.Length;sha256=(Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()}

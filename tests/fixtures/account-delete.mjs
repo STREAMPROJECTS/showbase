@@ -20,6 +20,13 @@ export async function accountDeletionScenario({ sql, adapter, person, friend, lo
 		(xpath('/row/n/text()',query_to_xml(format('select count(*) n from %s where %I=%L',c.conrelid::regclass,a.attname,'${id}'),false,true,'')))[1]::text::int n
 		from pg_constraint c join pg_attribute a on a.attrelid=c.conrelid and a.attnum=c.conkey[1]
 		where c.contype='f' and c.confrelid='auth.users'::regclass) x where x.n>0`) || "{}");
+	// A computer of the person, one of the friend that publishes its lobby as this person, and a sign-in left half way.
+	const [own, foreign] = ["a", "b"].map((letter) => letter.repeat(64));
+	sql(`insert into public.sb_devices(id,owner_id,directory_user) values('${own}','${person.id}','${person.id}'),('${foreign}','${friend.id}','${person.id}');
+		insert into auth.flow_state(id,user_id,auth_code,code_challenge_method,code_challenge,provider_type,authentication_method)
+			values(gen_random_uuid(),'${person.id}','left-half-way','s256','fixture','twitch','oauth')`);
+	const journal = (id) => Number(sql(`select count(*) from auth.audit_log_entries where payload::text like '%${id}%'`));
+	assert.ok(journal(person.id) > 0 && journal(friend.id) > 0, "The sign-in service keeps no journal here");
 	assert.ok(Object.keys(rows(person.id)).length >= least, JSON.stringify(rows(person.id)));
 	assert.throws(() => sql("set role anon; select public.sb_delete_account()"), /permission denied/);
 	for (const who of [person, lone]) {
@@ -34,11 +41,15 @@ export async function accountDeletionScenario({ sql, adapter, person, friend, lo
 			}
 		}
 		assert.deepEqual(rows(who.id), {});
+		assert.equal(journal(who.id), 0);
 		assert.equal(sql(`select count(*) from auth.users where id='${who.id}'`), "0");
 		assert.equal((await adapter.session(who.ctx)).user, null);
 	}
 	assert.equal(sql("select leader_id from public.sb_squads where name='Прощание'"), friend.id);
 	assert.equal((await adapter.session(friend.ctx)).user.id, friend.id);
+	assert.equal(sql(`select string_agg(id,',') from public.sb_devices where id in ('${own}','${foreign}')`), foreign);
+	assert.equal(sql("select count(*) from auth.flow_state where auth_code='left-half-way'"), "0");
+	assert.ok(journal(friend.id) > 0);
 	console.log("PASS an account deleted by its person: nothing of it stays, the clan goes on, nobody else is touched");
 }
 
