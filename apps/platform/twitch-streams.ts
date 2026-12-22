@@ -204,7 +204,8 @@ export class TwitchDirectory {
 							.parse(await res.json());
 						rows = upstream.data.flatMap((s) => {
 							if (s.type !== "live" || !ids.includes(s.user_id)) return [];
-							const parsed = stream.parse({
+							// One odd broadcast is left out; the others stay on the page.
+							const parsed = stream.safeParse({
 								id: s.user_id,
 								login: s.user_login,
 								name: s.user_name,
@@ -215,7 +216,7 @@ export class TwitchDirectory {
 								viewers: s.viewer_count,
 								language: s.language,
 							});
-							return [parsed];
+							return parsed.success ? [parsed.data] : [];
 						});
 					}
 				} catch (error) {

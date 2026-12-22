@@ -209,9 +209,10 @@ export function createPlatform(options: Options) {
 						.writeHead(200, {
 							"Content-Type": image.type,
 							"Content-Length": image.bytes.length,
-							// Every upload gets a new ?v= address, so one address never changes; the CDN keeps it too.
-							"Cache-Control": "public, max-age=31536000, immutable",
-							"CDN-Cache-Control": "public, max-age=31536000, immutable",
+							// Every upload gets a new ?v= address. The database does not say which version it gave, so somebody
+							// who asks for the next address early gets the old picture under it: a day later it is right again.
+							"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+							"CDN-Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
 							"Content-Security-Policy": "default-src 'none'; sandbox",
 							"Cross-Origin-Resource-Policy": "cross-origin",
 						})

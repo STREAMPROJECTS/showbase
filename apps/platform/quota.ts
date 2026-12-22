@@ -40,7 +40,7 @@ export const quotaGroups = new Map([
 ]);
 
 export const unmetered = new Map([
-	// A picture by a versioned address: the CDN keeps it for a year, so the function sees one request per
+	// A picture by a versioned address: the CDN keeps it for a day, so the function sees one request a day per
 	// picture, and an organizer's room of 1000 players must not use up the visitor's «read» budget.
 	["GET /api/avatar", "CDN cache and a per-instance limit"],
 	["GET /api/twitch/config", "answers a constant, no database"],
@@ -55,6 +55,9 @@ export function refuse(req: IncomingMessage, res: ServerResponse, status: 429 | 
 	const path = req.url?.split("?")[0];
 	const signingIn = req.method === "GET" && (path === "/api/twitch/start" || path === "/api/twitch/callback");
 	const pause = signingIn ? 4 + Math.floor(Math.random() * 8) : status === 429 ? 60 : 5;
+	// A queue moves by itself. An outage may last: the person reads what is wrong and decides, the page does not spin.
+	const busy = status === 429;
+	const link = "color:#c8f560;display:inline-block;margin:16px 16px 0 0";
 	res.writeHead(status, {
 		"Content-Type": `${signingIn ? "text/html" : "application/json"}; charset=utf-8`,
 		"Cache-Control": "no-store",
@@ -63,7 +66,7 @@ export function refuse(req: IncomingMessage, res: ServerResponse, status: 429 | 
 	});
 	res.end(
 		signingIn
-			? `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="${pause}"><title>Вход · Showbase</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font:18px/1.5 system-ui,sans-serif"><p style="max-width:22em;padding:24px">Сейчас входит много людей. Вход продолжится сам через несколько секунд.</p></body></html>`
+			? `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${busy ? `<meta http-equiv="refresh" content="${pause}">` : ""}<title>Вход · Showbase</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font:18px/1.5 system-ui,sans-serif"><p style="max-width:22em;padding:24px">${busy ? "Сейчас входит много людей. Вход продолжится сам через несколько секунд." : `Вход через Twitch сейчас не отвечает. Это на нашей стороне, попробуйте через минуту.<br><a style="${link}" href="">Попробовать ещё раз</a><a style="${link}" href="/">На главную</a>`}</p></body></html>`
 			: JSON.stringify({ error: status === 429 ? "Слишком много запросов. Повторите через минуту." : "Сервис временно недоступен." }),
 	);
 }

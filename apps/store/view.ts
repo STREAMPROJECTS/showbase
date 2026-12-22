@@ -388,7 +388,7 @@ export function profileForm(user: ProfileUser) {
 	return `<form id="profile-form" class="fields profile-form">
 		<label>Ник<input name="name" required maxlength="40" autocomplete="off" value="${html(user.name)}"></label>
 		<label>О себе<input name="bio" maxlength="140" autocomplete="off" placeholder="Например: закрываю карточку быстрее, чем ведущий тянет бочонок" value="${html(style?.bio ?? "")}"></label>
-		<label>Титул под ником<select name="title" data-current="${html(style?.title ?? "")}"><option value="">Без титула</option></select></label>
+		<label>Титул под ником<select name="title" data-current="${html(style?.title ?? "")}"><option value="">Без титула</option>${style?.title ? `<option value="${html(style.title)}" selected data-kept>Текущий титул</option>` : ""}</select></label>
 		<fieldset class="picks"><legend>Аватар</legend>${avatars}</fieldset>
 		<label class="button secondary upload">${uploaded ? "Загрузить другую картинку" : "Загрузить свою картинку"}<input type="file" accept="image/png,image/jpeg,image/webp" id="avatar-file" hidden></label>
 		<p class="hint">Картинку уменьшим до 256×256 и покажем друзьям и в игровых комнатах. Без пошлости: ведущий может выгнать за неё из комнаты.</p>
@@ -416,11 +416,15 @@ export function unlockProfile(root: ParentNode, stats: ProfileStats) {
 		} else if (name) label.title = `${label.title}. Откроется с достижением «${name}»`;
 	}
 	const select = root.querySelector<HTMLSelectElement>('select[name="title"]');
-	if (select)
-		for (const [id, title] of earned) {
-			const option = new Option(title, id, false, select.dataset.current === id);
-			select.append(option);
-		}
+	if (select) {
+		// The form may have been touched while the statistics were on their way: the choice stays.
+		const chosen = select.value;
+		const kept = select.querySelector<HTMLOptionElement>("[data-kept]");
+		const name = kept && (earned.get(kept.value) ?? titles.get(kept.value));
+		if (kept && name) kept.textContent = name;
+		for (const [id, title] of earned) if (id !== kept?.value) select.append(new Option(title, id));
+		select.value = chosen;
+	}
 	const badge = root.querySelector<HTMLElement>(".title-badge");
 	if (badge) {
 		const title = titles.get(badge.dataset.title ?? "");

@@ -5,7 +5,10 @@ export const displayName = z
 	.trim()
 	.min(1)
 	.max(40)
-	.regex(/^[^\p{Cc}]+$/u);
+	.regex(/^[^\p{Cc}]+$/u)
+	// Marks that turn the text around or cannot be seen: with them a nickname looks like somebody else's or like nothing.
+	.refine((name) => !/[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u.test(name), "В нике есть невидимые знаки.")
+	.refine((name) => /[^\p{Z}\p{C}\p{M}\u115F\u1160\u2800\u3164\uFFA0]/u.test(name), "Ник не может быть пустым.");
 // The profile's look, as in Steam: avatar, background, frame, accent colour, a title and a short bio.
 // An uploaded picture is the only free-form part; everything else is a preset. Achievements in any game
 // unlock extra backgrounds, frames and titles (ADR 0030).

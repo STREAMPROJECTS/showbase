@@ -242,8 +242,14 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await shot(p, "web-profile", { mask: [p.locator(".profile-head p")] });
 	// Any picture: the page crops and shrinks it, the platform stores it and serves it under a versioned address.
 	const picture = await p.screenshot({ clip: { x: 0, y: 0, width: 320, height: 200 } });
+	// The picture is saved at once; what is still being written on the form stays.
+	await p.getByLabel("О себе").fill("Ещё пишу");
+	await p.locator('.pick:has(input[name="background"][value="violet"])').click();
 	await p.locator("#avatar-file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: picture });
 	await p.getByText("Новая аватарка на месте. Хороша!").waitFor();
+	assert.equal(await p.getByLabel("О себе").inputValue(), "Ещё пишу");
+	assert.equal(await p.locator('.pick:has(input[name="background"][value="violet"]) input').isChecked(), true);
+	assert.equal(await p.locator(".profile-head").getAttribute("data-bg"), "violet");
 	const uploaded = await p.locator(".profile-head .avatar img").getAttribute("src");
 	assert.match(uploaded ?? "", /\/api\/avatar\?u=[0-9a-f-]{36}&v=1$/);
 	const served = await p.request.get(uploaded ?? "");

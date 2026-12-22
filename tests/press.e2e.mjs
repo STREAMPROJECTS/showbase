@@ -59,7 +59,10 @@ async function room(t, id) {
 	await lab.relay();
 	const host = await lab.host(device);
 	await host.ready("room_online");
-	const open = async (url, name, ticket = (route) => route.fulfill({ json: { name, ticket: randomUUID() } }), line) => {
+	const open = async (url, name, ticket, line) => {
+		// The site gives one account the same ticket in a room, also after a reload.
+		const own = randomUUID();
+		ticket ??= (route) => route.fulfill({ json: { name, ticket: own } });
 		const context = await browser.newContext();
 		t.after(() => context.close());
 		await context.route("**/api/play-ticket", ticket);
@@ -227,6 +230,26 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		await holding(owner, tab, () => anna.close());
 		await owner.locator("[role=tab][aria-selected=true]").filter({ hasText: "Создать пак" }).waitFor();
 	});
+	test("«Своя игра»: a number the organizer is writing outlives a player who comes in", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "quiz-board");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		await owner.getByText("Тонкие настройки").click();
+		const field = owner.locator(".fine-settings input[type=number]").first();
+		const id = await field.getAttribute("id");
+		const old = await field.inputValue();
+		const next = String(Number(old) + 1);
+		await field.fill(next);
+		await open(host.links.player, "Аня");
+		await owner.locator("#people li").first().waitFor();
+		const kept = await owner.evaluate(() => [document.activeElement?.id, document.activeElement?.value]);
+		assert.deepEqual(kept, [id, next]);
+		// Leaving the field saves it, as if nobody had come.
+		await owner.keyboard.press("Tab");
+		await sleep(500);
+		await owner.reload();
+		await owner.getByText("Тонкие настройки").click();
+		assert.equal(await field.inputValue(), next);
+	});
 	test("the client: the Host reports while «Остановить» is being pressed", { timeout: 60000 }, async (t) => {
 		const port = await freePort();
 		const preview = processFor("scripts/client-preview.mjs", process.env, [String(port)]);
@@ -238,5 +261,86 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		if (!(await stop.isVisible())) await page.locator(".tabs [data-tab=lobby]").click();
 		await holding(page, stop, () => page.evaluate(() => dispatchEvent(new Event("fixture:push"))));
 		await page.locator("#modal button[type=submit]").waitFor();
+	});
+});
+describe("an evening of Lotomal", { concurrency: 3 }, () => {
+	test("whoever comes in the middle of a round waits for the next one and plays it", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "lotomal");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		const anna = await open(host.links.player, "Аня");
+		await anna.getByText("Ждём начала игры").first().waitFor();
+		await owner.getByRole("button", { name: "Начать игру" }).click();
+		await anna.locator(".cell[data-number]").first().waitFor();
+		const boris = await open(host.links.player, "Борис");
+		await boris.getByText("Раунд уже идёт. Вы получите карточку в следующем.").waitFor();
+		assert.equal(await boris.locator("#returnToCardBtn").isVisible(), false);
+		// Anna covers the whole card. The numbers are called faster than the Host answers, as in a real show.
+		const numbers = await anna.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => cell.dataset.number));
+		const operator = await open(host.links.admin, "Оператор");
+		const field = operator.locator("#numberInput");
+		await operator.locator("body[data-status=playing]").waitFor();
+		await operator.getByText("со следующего раунда").waitFor();
+		for (const number of numbers) {
+			await field.fill(number);
+			await field.press("Enter");
+		}
+		await operator.locator("#drawnCount").getByText("15", { exact: true }).waitFor();
+		for (const number of numbers) {
+			await anna.locator("#gameDrawnList").getByText(number, { exact: true }).waitFor();
+			await anna.locator(`.cell[data-number="${number}"]`).click();
+			await anna.locator(`.cell.marked[data-number="${number}"]`).waitFor();
+		}
+		await operator.locator("#playersPanelTitle").getByText("ЛОТО у Аня").waitFor();
+		await boris.getByText("Ждём начала игры").first().waitFor();
+		const again = owner.locator("#startLobbyGameBtn");
+		if (!(await again.isVisible())) await owner.locator("#gameScreen .back-btn").first().click();
+		await again.click();
+		await boris.locator(".cell[data-number]").first().waitFor();
+		await operator.locator("#playersPanelTitle").getByText("Игроки (3)").waitFor();
+	});
+	test("a new lobby takes its players along: one who watched, and one whose phone was asleep", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "lotomal");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		const anna = await open(host.links.player, "Аня");
+		let cut = false;
+		const lines = new Set();
+		const boris = await open(host.links.player, "Борис", undefined, (page) => {
+			if (cut) return void page.close({ code: 1011 });
+			const server = page.connectToServer();
+			lines.add({ page, server });
+		});
+		await owner.getByText("3 / 1000").waitFor();
+		cut = true;
+		for (const { page, server } of lines) {
+			void page.close({ code: 1011 });
+			void server.close({ code: 1011 });
+		}
+		await owner.getByText("Управление лобби").click();
+		await owner.getByRole("button", { name: "Закрыть лобби" }).click();
+		await owner.getByRole("button", { name: "Закрыть", exact: true }).click();
+		await anna.getByText("Ведущий закрыл лобби").waitFor();
+		await owner.getByRole("button", { name: "Создать лобби" }).first().click();
+		await owner.locator("#createLobbyScreen button[type=submit]").click();
+		await owner.locator("#lobbyWaitScreen").waitFor();
+		cut = false;
+		for (const page of [anna, boris]) await page.locator("#lobbyWaitScreen").getByText("Ждём начала игры").waitFor({ timeout: 20000 });
+		await owner.getByText("3 / ").first().waitFor();
+		await owner.getByRole("button", { name: "Начать игру" }).click();
+		for (const page of [anna, boris]) await page.locator(".cell[data-number]").first().waitFor();
+	});
+	test("the second window of one account shows the same card", { timeout: 60000 }, async (t) => {
+		const { host, open } = await room(t, "lotomal");
+		const owner = await open(host.links.local_owner, "Ведущий");
+		const ticket = randomUUID(), person = "a".repeat(64);
+		const who = (route) => route.fulfill({ json: { name: "Аня", ticket, person } });
+		const phone = await open(host.links.player, "Аня", who);
+		await phone.getByText("Ждём начала игры").first().waitFor();
+		await owner.getByRole("button", { name: "Начать игру" }).click();
+		const card = (page) => page.locator(".cell[data-number]").evaluateAll((cells) => cells.map((cell) => cell.dataset.number));
+		await phone.locator(".cell[data-number]").first().waitFor();
+		const computer = await open(host.links.player, "Аня", who);
+		await computer.locator(".cell[data-number]").first().waitFor();
+		assert.deepEqual(await card(computer), await card(phone));
+		assert.equal((await card(phone)).length, 15);
 	});
 });

@@ -847,7 +847,9 @@ test("uploaded avatars: checked pictures, versioned public addresses and tickets
 	const image = await fetch(String(user.picture));
 	expect(image.status).toBe(200);
 	expect(image.headers.get("content-type")).toBe("image/png");
-	expect(image.headers.get("cache-control")).toContain("immutable");
+	// Kept by browsers and the CDN for a day, never for good: the address may be asked for before its picture is there.
+	expect(image.headers.get("cache-control")).toContain("max-age=86400");
+	expect(image.headers.get("cache-control")).not.toContain("immutable");
 	expect(Buffer.from(await image.arrayBuffer()).equals(png(32))).toBe(true);
 	expect((await anna.ticket("ABCDEF12")).body).toMatchObject({ avatar: `${app.origin}/api/avatar?u=${anna.id}&v=1` });
 	// A new upload is a new address; a preset can be chosen and the picture chosen again.

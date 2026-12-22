@@ -300,6 +300,7 @@ function player(code: string, port?: number, gameId?: string) {
 	url.searchParams.set("room", code);
 	return url.href;
 }
+const streamRoom = (code: string, gameId?: string) => player(code, undefined, gameId);
 async function destination(code: string) {
 	if (location.hostname !== "127.0.0.1") return player(code, undefined, internetRoomGame);
 	try {
@@ -477,11 +478,16 @@ async function loadStats(id: number) {
 	try {
 		const stats = await request(statsData, "profile-stats");
 		if (id !== epoch || !target.isConnected) return;
-		if (!target.hidden) target.innerHTML = profileStats(stats);
+		// The editor needs the rewards only; its note about a failure goes away.
+		const rewards = "rewards" in target.dataset;
+		target.hidden = rewards;
+		target.innerHTML = rewards ? "" : profileStats(stats);
 		unlockProfile(main, stats);
 		target.dataset.loaded = "";
 	} catch (error) {
 		if (id !== epoch || !target.isConnected) return;
+		// Without it the rewards in the editor stay locked for no visible reason.
+		target.hidden = false;
 		// The server explains an expired session, a limit, an outage or a pending update.
 		target.innerHTML = statsFailed(
 			error instanceof ApiError && [401, 429, 503].includes(error.status)
@@ -531,13 +537,13 @@ async function loadStreams(id: number, gameId?: string) {
   try { channel = await loadChannel(screen.slice(9)); }
   catch (error) { unavailable = !(error instanceof ApiError && error.status === 404); }
   if (id !== epoch || serial !== streamRequestId || document.hidden) return;
-  updateStreamsRegion(channelProfile(channel, unavailable, games, player));
+  updateStreamsRegion(channelProfile(channel, unavailable, games, streamRoom));
  } else {
   const feed = await request(streamFeed, "streams").catch(() => ({ status: "unavailable" as const, streams: [] }));
   if (id !== epoch || serial !== streamRequestId) return;
   const group = byId("streams-list").closest<HTMLElement>(".game-activity > section");
   if (group) group.hidden = feed.status !== "ok" || !feed.streams.some(stream => stream.gameId === gameId);
-  updateStreamsRegion(streamCards(feed, games, player, gameId, screen === "home" ? 3 : 100));
+  updateStreamsRegion(streamCards(feed, games, streamRoom, gameId, screen === "home" ? 3 : 100));
   stat("streams", feed.status === "ok" ? feed.streams.length : undefined);
  }
 	if (!document.hidden)
@@ -630,10 +636,10 @@ function render() {
 						'</p><a href="#download">Скачать Host</a></div>' +
 						cards(library)
 					: empty(
-							"Здесь появятся ваши игры",
-							"Откройте страницу доступной игры и добавьте её в библиотеку.",
-							"#catalog",
-							"Открыть каталог",
+							"Игры живут в Showbase Host",
+							"Программа ставится на компьютер ведущего, игры каталога уже внутри. Игроки входят по ссылке в браузере, им ничего ставить не нужно.",
+							"#download",
+							"Скачать Host",
 						));
 	} else if (/^user\/[0-9a-f-]{36}$/.test(path)) {
 		// Anyone's profile, open without signing in, as Steam's public profile.
@@ -647,7 +653,7 @@ function render() {
 				'<section class="panel narrow">' +
 				profileHead(session.user) +
 				profileForm(session.user) +
-				'<div id="profile-stats" hidden></div><a class="textlink" href="#profile">Вернуться к профилю</a></section>'
+				'<div id="profile-stats" data-rewards hidden></div><a class="textlink" href="#profile">Вернуться к профилю</a></section>'
 			: empty("Вы ещё не вошли", "Войдите, чтобы оформить профиль.", "#login", "Войти", "user");
 	} else if (path === "profile") {
 		page =
@@ -948,8 +954,21 @@ main.addEventListener("change", (event) => {
 	void (async () => {
 		try {
 			if (message) message.textContent = "Загружаем картинку…";
-			session = await request(sessionData, "avatar", await avatarImage(file));
+			const picture = await avatarImage(file);
+			const typed = new FormData(form);
+			session = await request(sessionData, "avatar", picture);
 			render();
+			// The picture is saved at once; everything else on the form is still being edited.
+			const fresh = main.querySelector<HTMLFormElement>("#profile-form");
+			if (fresh) {
+				for (const [name, value] of typed) {
+					if (name === "avatar" || typeof value !== "string") continue;
+					const field = fresh.elements.namedItem(name);
+					if (field instanceof HTMLSelectElement && ![...field.options].some((o) => o.value === value)) field.append(new Option("Выбранный титул", value));
+					if (field instanceof RadioNodeList || field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.value = value;
+				}
+				fresh.querySelector("input")?.dispatchEvent(new Event("change", { bubbles: true }));
+			}
 			announce("Новая аватарка на месте. Хороша!");
 		} catch (error) {
 			if (message) message.textContent = error instanceof Error ? error.message : "Не удалось загрузить картинку.";

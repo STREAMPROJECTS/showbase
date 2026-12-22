@@ -35,6 +35,14 @@ describe("production quota admission", () => {
 			expect(Number(head["Retry-After"])).toBeGreaterThan(3);
 		}
 	});
+	it("does not spin the sign-in page while the service is down", () => {
+		let head: Record<string, string> = {}, body = "";
+		refuse({ method: "GET", url: "/api/twitch/start" } as IncomingMessage, { writeHead: (_: number, h: Record<string, string>) => { head = h; }, end: (text: string) => { body = text; } } as unknown as ServerResponse, 503);
+		expect(head["Content-Type"]).toMatch(/^text\/html/);
+		expect(body).not.toContain("http-equiv");
+		expect(body).toContain("Попробовать ещё раз");
+		expect(body).toContain('href="/"');
+	});
 	const req = {
 		method: "POST",
 		url: "/api/device",

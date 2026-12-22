@@ -440,6 +440,8 @@ test("mock Helix honors batching, cached app credentials, 401 retry, 429 backoff
 			}
 			return Response.json({
 				data: [
+					// A broadcast with an address nobody expects: it is left out, the others stay.
+					{ user_id: "101", user_name: "", user_login: "", type: "live", title: "", viewer_count: -1, language: "ru", thumbnail_url: "nowhere" },
 					{
 						user_id: "101",
 						user_name: "Channel",

@@ -529,7 +529,7 @@ export class LocalPlatform implements PlatformStore {
 			result = work(now);
 			this.db.exec("COMMIT");
 		} catch (error) {
-			this.db.exec("ROLLBACK");
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw error;
 		}
 		if (typeof result === "string") throw socialError(result);
@@ -830,7 +830,7 @@ export class LocalPlatform implements PlatformStore {
 			this.db.exec("COMMIT");
 			return result;
 		} catch (error) {
-			this.db.exec("ROLLBACK");
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw error;
 		}
 	}
