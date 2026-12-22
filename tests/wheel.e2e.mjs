@@ -62,7 +62,9 @@ async function room(t, words = []) {
 const press = (page, name) => page.getByRole("button", { name, exact: true }).first().click();
 const phase = (page) => page.evaluate(() => document.body.dataset.phase);
 const until = async (page, ...phases) => {
-	await page.waitForFunction((list) => list.includes(document.body.dataset.phase), phases, { timeout: 12000 });
+	await page.waitForFunction((list) => list.includes(document.body.dataset.phase), phases, { timeout: 12000 }).catch(async (e) => {
+		throw Error(`${e.message}\nWaited for ${phases}; the page is in «${await phase(page)}» and says: ${await page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 500))}`);
+	});
 	return phase(page);
 };
 const board = (page) => page.locator(".board .tile").allTextContents();
@@ -80,22 +82,24 @@ async function nameWord(owner, word, hint) {
 	await owner.getByLabel("Загаданное слово или фраза").fill(word);
 	await owner.getByLabel("Задание, которое видят все").fill(hint);
 }
+/**
+ * The answer to the last press may still be on its way: the buttons are off, and then the move belongs to another phone.
+ * The next step looks again; a button that is really dead leaves the round unfinished, and that is checked at the end.
+ */
+const attempt = (control) => control.click({ timeout: 1000 }).catch(() => sleep(60));
 /** One move on `page`: whatever the table asks for. `letter` is named when the wheel asks for one. */
 async function move(page, letter) {
 	switch (await phase(page)) {
 		case "turn": {
-			// The wheel may have stopped a moment ago and given the turn to another phone: the next step asks again.
-			const spin = page.getByRole("button", { name: "Крутить барабан", exact: true });
-			if (!(await spin.isVisible())) return sleep(60);
-			await spin.click();
+			await attempt(page.getByRole("button", { name: "Крутить барабан", exact: true }));
 			return until(page, "turn", "letter", "open", "box", "done");
 		}
 		case "letter":
-			return press(page, letter);
+			return attempt(page.getByRole("button", { name: letter, exact: true }).first());
 		case "open":
-			return page.locator("button.tile").first().click();
+			return attempt(page.locator("button.tile").first());
 		case "box":
-			return page.locator(".chest").first().click();
+			return attempt(page.locator(".chest").first());
 		default:
 			return undefined;
 	}
@@ -146,8 +150,11 @@ describe("«Поле чудес» with real browsers", { concurrency: atOnce(3) 
 			if (!back && now === "letter") {
 				// The tab reloads in the middle of the move: the same seat and the same sector.
 				back = true;
+				const left = Date.now();
 				await page.reload();
+				const loaded = Date.now() - left;
 				await until(page, "letter");
+				t.diagnostic(`the page loaded in ${loaded} ms and was back at its move in ${Date.now() - left} ms`);
 				await page.getByText("Ваш ход", { exact: true }).waitFor();
 			}
 			const letter = [..."МОЛОКО"].find((ch) => !open.includes(ch));
