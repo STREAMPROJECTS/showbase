@@ -167,7 +167,11 @@ async function room(t, game) {
 	const owner = await open(host.links.local_owner, "Owner");
 	const start = owner.getByRole("button", { name: "Начать игру" });
 	await start.waitFor();
-	return { links: host.links, open, owner, start, host, data: device.env.SHOWBASE_DATA };
+	return {
+		links: host.links, open, owner, start, host, data: device.env.SHOWBASE_DATA,
+		// The program keeps its local address over a restart; the organizer's page comes back by it.
+		again: () => lab.host({ env: { ...device.env, SHOWBASE_LOCAL_PORT: new URL(host.links.local_owner).port } }),
+	};
 }
 
 test("A signed-out player gets a working Twitch button on the quiz invitation", async (t) => {
@@ -543,7 +547,7 @@ test("SIGame: a page opened anew in the middle of its own turn still has the tur
 });
 
 test("SIGame: the table says why it stands still, and a player the organizer has removed reads it on the whole page", { timeout: 110000 }, async (t) => {
-	const { links, open, owner, start, host, data } = await room(t, "quiz-board");
+	const { links, open, owner, start, host, data, again } = await room(t, "quiz-board");
 	const guests = [];
 	for (const name of ["GuestLeft", "GuestStays"]) guests.push(await open(links.player, name));
 	const [left, stays] = guests;
@@ -567,6 +571,14 @@ test("SIGame: the table says why it stands still, and a player the organizer has
 	const words = await notice.innerText();
 	assert.match(words, /Связь с ведущим прервалась|Ведущий сейчас не в сети|Соединение потеряно/);
 	assert.ok(!words.includes("разорвано"), words);
+	// The engine keeps a game in memory only: everybody hears that it is gone, and the organizer is back in the lobby.
+	await again();
+	await stays.getByText("Игра прервалась: компьютер ведущего перезапускал Showbase. Ждём, когда ведущий начнёт заново.").first().waitFor();
+	await owner.waitForURL(/host\.html/, { waitUntil: "commit" });
+	await owner.getByText("Игра прервалась").first().waitFor();
+	await owner.getByRole("button", { name: "Начать игру" }).click();
+	await stays.getByRole("button", { name: "Готов к игре" }).waitFor({ timeout: 30000 });
+	await owner.getByRole("button", { name: "Готов к игре" }).waitFor({ timeout: 30000 });
 	if (process.env.SHOTS) {
 		await sleep(1500);
 		await left.screenshot({ path: `${process.env.SHOTS}/removed.png` });

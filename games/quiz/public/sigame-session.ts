@@ -31,6 +31,8 @@ let backlog: EngineMessage[] = [];
 let lastStatus: ShowbaseStatus = { state: "connecting" };
 let ended = false;
 let removed = false;
+const showman = session.role === "owner" || session.role === "admin";
+const lobbyPage = `host.html?room=${encodeURIComponent(session.room)}&role=${session.role}`;
 
 // ---- the waiting screen, until the engine seats this person ----
 const screen = document.createElement("div");
@@ -83,10 +85,14 @@ paint("Подключаемся к ведущему…");
 function waitingText() {
 	if (lastStatus.state === "failed" || lastStatus.state === "offline") return lastStatus.text ?? "Нет связи с ведущим.";
 	if (!lobby) return "Подключаемся к ведущему…";
-	if (lobby.notice && !lobby.running) return lobby.notice;
+	if (lobby.notice && !lobby.running) return forMe(lobby.notice);
 	if (!lobby.running) return "Ведущий ещё выбирает пак. Игра начнётся здесь сама.";
 	if (seat && seat.result !== "Success") return refusal(seat.result);
 	return "Садимся за стол…";
+}
+/** The room words its notice for the organizer; everybody else only waits. */
+function forMe(notice: string) {
+	return showman ? notice : notice.replace("Начните игру заново.", "Ждём, когда ведущий начнёт заново.");
 }
 function refusal(result: string) {
 	switch (result) {
@@ -173,7 +179,10 @@ session.onNote((text) => {
 session.onFrame((frame: AppFrame) => {
 	if (frame.lobby) {
 		lobby = frame.lobby;
-		repaint();
+		// The engine keeps a game in memory only. After a fall of the program the room is back and the game is not:
+		// the table must not stand there as if the next question were coming.
+		if (!lobby.running && seat?.result === "Success" && !ended) finish(forMe(lobby.notice ?? "Игра прервалась."));
+		else repaint();
 		void keepLight(session, lobby);
 	}
 	// People first: the client asks for the table as soon as it is seated.
@@ -190,16 +199,20 @@ session.onFrame((frame: AppFrame) => {
 	}
 	if (frame.si) deliver(frame.si, frame.mime ?? {});
 	if (typeof frame.closed === "string") {
-		ended = true;
-		seat = undefined;
-		for (const listener of closedListeners) listener(frame.closed);
-		paint(frame.closed, "Следующая игра откроется здесь же.");
-		// The client keeps the old table: the next game starts from a clean page. Who was sent away waits for the end
-		// of this game, or for the organizer to change their mind.
+		// Who was sent away waits for the end of this game, or for the organizer to change their mind.
 		removed = frame.removed === true;
-		if (!removed) setTimeout(() => location.reload(), 4000);
+		finish(frame.closed);
 	} else if (removed && (frame.seat || frame.lobby?.running === false)) location.reload();
 });
+
+/** The game is over for this page. The client keeps the old table: the next game starts from a clean page. */
+function finish(reason: string) {
+	ended = true;
+	seat = undefined;
+	for (const listener of closedListeners) listener(reason);
+	paint(reason, showman ? "Возвращаемся в лобби." : "Следующая игра откроется здесь же.");
+	if (!removed) setTimeout(() => (showman ? location.replace(lobbyPage) : location.reload()), 4000);
+}
 
 function gameInfo() {
 	return {
@@ -260,10 +273,8 @@ const api = {
 		closedListeners.push(listener);
 	},
 	async leave() {
-		const params = new URLSearchParams(location.search);
-		const role = params.get("role");
-		if (role === "owner" || role === "admin") {
-			location.href = `host.html?room=${encodeURIComponent(session.room)}&role=${role}`;
+		if (showman) {
+			location.href = lobbyPage;
 			return;
 		}
 		// Leaving the page frees the seat after the usual short wait, as a lost connection would.

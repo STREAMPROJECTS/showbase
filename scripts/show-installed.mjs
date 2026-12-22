@@ -146,7 +146,7 @@ try {
 	const working = [];
 	for (const p of [vera, oleg]) {
 		await p.reload();
-		if (await p.getByText(/Ссылка устарела|Ссылка уже/).first().waitFor({ timeout: 6000 }).then(() => false, () => true)) working.push(p);
+		if (await p.getByText(/Ведущий убрал вас из лобби/).first().waitFor({ timeout: 6000 }).then(() => false, () => true)) working.push(p);
 	}
 	assert.equal(working.length, 1, "Exactly one operator keeps the controls");
 	const numbers = await player.locator(".cell[data-number]").evaluateAll((cells) => cells.map((c) => Number(c.dataset.number)));

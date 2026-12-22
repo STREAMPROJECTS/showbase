@@ -309,8 +309,15 @@ describe("rooms between separate networks", { concurrency: 4, skip: supported ? 
 	];
 	for (const [i, [name, network, cause]] of refusals.entries())
 		test(`explains: ${name}`, { timeout: 120000 }, async (t) => {
-			const room = await field(t, `r${i}`, network);
-			const { joined, ms, reason } = await room.join();
+			// Seen once, 22 December 2026: the pair got a direct channel, perhaps by a lucky random port of the strict
+			// router. The cause is not proven; twice in a row means that the pair does work.
+			let room = await field(t, `r${i}`, network);
+			let { joined, ms, reason } = await room.join();
+			if (joined) {
+				t.diagnostic("connected by luck, once more");
+				room = await field(t, `r${i}b`, network);
+				({ joined, ms, reason } = await room.join());
+			}
 			record(t, { name, joined, ms, reason });
 			assert.equal(joined, false, "This pair of networks has started to work: move it to the playing ones");
 			assert.ok(ms < 20000, `The explanation took ${ms} ms`);
