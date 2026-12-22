@@ -213,12 +213,17 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 			await nameWord(owner, word, "Задание раунда");
 			await press(owner, "Начать раунд");
 			await until(overlay, "turn");
-			const angle = () => overlay.locator(".wheel g").first().getAttribute("transform");
+			// Every angle of the spin itself, six seconds of it: a wheel that only jumps to its sector afterwards does not turn.
+			await overlay.evaluate(() => {
+				window.angles = new Set();
+				new MutationObserver(() => document.body.dataset.phase === "spin" && window.angles.add(document.querySelector(".wheel g").getAttribute("transform")))
+					.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["transform"] });
+			});
 			await press(owner, "Крутить барабан");
 			await until(overlay, "spin");
-			const seen = new Set();
-			for (let n = 0; n < 6; n++, await sleep(120)) seen.add(await angle());
-			assert.ok(seen.size > 3, `${word}: the wheel stands still`);
+			await overlay.waitForFunction(() => window.angles.size > 3 || document.body.dataset.phase !== "spin");
+			const turned = await overlay.evaluate(() => window.angles.size);
+			assert.ok(turned > 3, `${word}: the wheel stands still, ${turned} positions in a spin`);
 			await until(owner, "turn", "letter", "open", "box");
 			await press(owner, "Открыть слово и закончить");
 			await press(owner.getByRole("alertdialog"), "Открыть слово");

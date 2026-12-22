@@ -64,14 +64,51 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 		appDispatch(onMediaEnded({ contentType: 'video', contentValue: uri }));
 	}, [appDispatch, uri]);
 
+	/** A page nobody has touched may play only in silence: it shows the video and tells its end, the sound joins with the first touch. */
+	const start = useCallback((video: HTMLVideoElement) => {
+		playPromiseRef.current = video.play().catch((e) => {
+			if (e instanceof DOMException && e.name === 'NotAllowedError' && !video.muted) {
+				video.muted = true;
+				return video.play().catch((again) => operationError(getErrorMessage(again)));
+			}
+
+			operationError(getErrorMessage(e));
+		});
+	}, [operationError]);
+
 	const play = useCallback(() => {
 		const video = videoRef.current;
 
 		if (video) {
-			playPromiseRef.current = video.play().catch((e) => operationError(getErrorMessage(e)));
 			video.muted = false;
+			start(video);
 		}
-	}, [operationError]);
+	}, [start]);
+
+	useEffect(() => {
+		const sound = () => {
+			if (videoRef.current) {
+				videoRef.current.muted = false;
+			}
+		};
+
+		document.addEventListener('click', sound);
+		document.addEventListener('keydown', sound);
+
+		return () => {
+			document.removeEventListener('click', sound);
+			document.removeEventListener('keydown', sound);
+		};
+	}, []);
+
+	// The browser says nothing when it refuses to start the video by itself: the video just stands still
+	const onCanPlay = useCallback(() => {
+		const video = videoRef.current;
+
+		if (video && video.paused && !isMediaStopped && isVisible && !completedRef.current) {
+			start(video);
+		}
+	}, [isMediaStopped, isVisible, start]);
 
 	// ComponentDidMount equivalent
 	useEffect(() => {
@@ -136,7 +173,7 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 					video.pause();
 				}
 			} else if (!completedRef.current) {
-				playPromiseRef.current = video.play().catch((e) => operationError(getErrorMessage(e)));
+				start(video);
 			}
 		}
 
@@ -158,7 +195,7 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 			isVisible,
 			autoPlayEnabled
 		};
-	}, [uri, soundVolume, isMediaStopped, isVisible, autoPlayEnabled, operationError, play]);
+	}, [uri, soundVolume, isMediaStopped, isVisible, autoPlayEnabled, start, play]);
 
 	// Report the time left to the countdown shown to the showman
 	const onTimeUpdate = useCallback(() => {
@@ -183,6 +220,7 @@ export const VideoContent: React.FC<VideoContentProps> = ({
 				autoPlay={!isMediaStopped && isVisible}
 				onEnded={onVideoEnded}
 				onTimeUpdate={onTimeUpdate}
+				onCanPlayThrough={onCanPlay}
 				crossOrigin="anonymous"
 				onLoadedData={() => appDispatch(onMediaLoaded())}>
 				<source src={getPreloadedVideoUri(uri) ?? file} />

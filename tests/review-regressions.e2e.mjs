@@ -461,6 +461,10 @@ test("SIGame plays the sound and the video of a pack to a player away from the o
 	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
 	await toTheBoard(player, owner);
 	await listen(player);
+	// Somebody who comes by the link in the middle and has not touched the page: the browser forbids it to sound.
+	// Every look of Playwright into a page counts as a touch, so this one tells of itself.
+	const untouched = [];
+	let late;
 	for (const [price, kind] of [["100", "sound"], ["200", "video"]]) {
 		await player.getByText(price, { exact: true }).first().click({ timeout: 60000 });
 		const state = () => player.evaluate(() => ({ heard: window.heard, played: window.played, blocked: window.blocked }));
@@ -486,7 +490,16 @@ test("SIGame plays the sound and the video of a pack to a player away from the o
 		t.diagnostic(`${kind}: the players may press ${press.at - content.at} ms after it came`);
 		assert.ok(press.at - content.at < 20000, `The game waited for the ${kind} for ${press.at - content.at} ms`);
 		assert.deepEqual(now.blocked, []);
+		if (late) continue;
+		late = await open(links.player, "LateQA", () => {
+			for (const name of ["playing", "ended"])
+				document.addEventListener(name, () => console.log(`late: ${name}, touched: ${navigator.userActivation.hasBeenActive}`), true);
+		});
+		late.on("console", (m) => m.text().startsWith("late: ") && untouched.push(m.text()));
+		await player.waitForFunction(() => window.heard.some((m) => m.text.includes("LateQA")));
 	}
+	for (let i = 0; i < 40 && untouched.length < 2; i++) await sleep(250);
+	assert.deepEqual(untouched, ["late: playing, touched: false", "late: ended, touched: false"], "An untouched page shows the video to its end");
 	assert.equal(await player.getByText(/не поддерживается|не удалось|Ошибка/i).count(), 0, await player.evaluate(() => document.body.innerText));
 });
 
