@@ -168,13 +168,15 @@ export function gamePage(g: Game, session: Session, back = "#catalog") {
 	const guide = Object.hasOwn(guides, g.id) ? guides[g.id] : undefined;
 	const added = session.library.includes(g.id);
 	let action = "";
+	// A game inside the Host is played from there: the download comes first, the library beside it.
+	const rank = bundled(g) ? "secondary" : "primary";
 	if (g.status === "available") {
-		if (added) action = '<a class="button primary" href="#library">В библиотеке ' + icon("check") + "</a>";
-		else if (g.free) action = '<button class="button primary" id="acquire">Добавить в библиотеку ' + icon("library") + "</button>";
+		if (added) action = `<a class="button ${rank}" href="#library">В библиотеке ${icon("check")}</a>`;
+		else if (g.free) action = `<button type="button" class="button ${rank}" id="acquire">Добавить в библиотеку ${icon("library")}</button>`;
 		else if (!bundled(g)) action = "<p>Покупка пока недоступна.</p>";
 	}
-	if (!action && bundled(g)) {
-		action = `<p>Чтобы провести игру, скачайте Showbase Host — «${html(g.title)}» уже внутри. Игроки входят по одной ссылке в браузере.</p>` + hostDownload("button primary");
+	if (bundled(g)) {
+		action = `<p>Чтобы провести игру, скачайте Showbase Host — «${html(g.title)}» уже внутри. Игроки входят по одной ссылке в браузере.</p>` + hostDownload("button primary") + action;
 	}
 	return `<a class="crumb" href="${html(back)}">${icon("back")} ${back === "/" ? "На главную" : back === "#library" ? "В библиотеку" : "В каталог"}</a>
 		<section class="game-spread" data-tone="${tone(g)}"><div class="game-banner"><img width="480" height="360" src="${sticker(g)}" alt=""></div>

@@ -7,11 +7,12 @@ import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
+import { atOnce, browserArgs } from "./cloudflare.mjs";
 import { sleep, stand } from "./stand.mjs";
 
 let browser;
 before(async () => {
-	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome" });
+	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome", args: browserArgs });
 });
 after(() => browser.close());
 
@@ -32,7 +33,7 @@ function closedNetwork() {
 	});
 }
 
-describe("a closed network and the server", { concurrency: 3 }, () => {
+describe("a closed network and the server", { concurrency: atOnce(3) }, () => {
 	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 60000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
@@ -66,7 +67,7 @@ describe("a closed network and the server", { concurrency: 3 }, () => {
 
 // The network is gone, and nothing tells the browser: bytes just stop, as in a lift. A browser without WebRTC plays
 // only through the server, so the page has to notice this by itself.
-describe("the server's path goes silent", { concurrency: 4 }, () => {
+describe("the server's path goes silent", { concurrency: atOnce(4) }, () => {
 	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 70000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
@@ -126,7 +127,7 @@ describe("the server's path goes silent", { concurrency: 4 }, () => {
 
 // The organizer's program is away while the server goes on answering: the network of the player is in order, and the
 // page must not begin to spare its line.
-describe("only the organizer goes silent", { concurrency: 3 }, () => {
+describe("only the organizer goes silent", { concurrency: atOnce(3) }, () => {
 	for (const [id, inside] of [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 150000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
@@ -182,7 +183,7 @@ describe("only the organizer goes silent", { concurrency: 3 }, () => {
 
 // Some providers let a connection to a foreign server carry a few kilobytes, and then both directions go silent while
 // the connection stays. The program and the pages take short lines there and change them in time.
-describe("a provider freezes the line to the server", { concurrency: 3 }, () => {
+describe("a provider freezes the line to the server", { concurrency: atOnce(3) }, () => {
 	// The organizer sits behind such a provider: the program notices it, and the guests do not.
 	test("the organizer's own line", { timeout: 360000 }, async (t) => {
 		const lab = await stand({ SHOWBASE_GAME_ID: "showbase.test-game", SHOWBASE_TRANSPORT: "prefer-direct", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
@@ -194,7 +195,7 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 		let limit = 7;
 		const provider = createServer((client) => {
 			lines++;
-			const server = connect(Number(lab.base.SHOWBASE_PORT), "127.0.0.1");
+			const server = connect(lab.door(), "127.0.0.1");
 			let got = 0;
 			server.on("data", (data) => { if (++got <= limit) client.write(data); });
 			// The relay answers only to its own address.
@@ -214,7 +215,7 @@ describe("a provider freezes the line to the server", { concurrency: 3 }, () => 
 			provider.close();
 			for (const socket of sockets) socket.destroy();
 		});
-		device.env.SHOWBASE_RELAY_ORIGIN = `ws://127.0.0.1:${provider.address().port}`;
+		device.env.SHOWBASE_RELAY_ORIGIN = await lab.through(provider.address().port);
 		const host = await lab.host(device);
 		const roster = async () => {
 			const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
@@ -415,7 +416,7 @@ test("a provider spoils the change of the organizer's line", { timeout: 120000 }
 			current.dead = true;
 			spoiled++;
 		}
-		const server = connect(Number(lab.base.SHOWBASE_PORT), "127.0.0.1");
+		const server = connect(lab.door(), "127.0.0.1");
 		if (act !== "next") current = line;
 		server.on("data", (data) => {
 			line.got++;
@@ -444,7 +445,7 @@ test("a provider spoils the change of the organizer's line", { timeout: 120000 }
 		provider.close();
 		for (const socket of sockets) socket.destroy();
 	});
-	device.env.SHOWBASE_RELAY_ORIGIN = `ws://127.0.0.1:${provider.address().port}`;
+	device.env.SHOWBASE_RELAY_ORIGIN = await lab.through(provider.address().port);
 	const host = await lab.host(device);
 	const roster = async () => {
 		const answer = once(host.child, "message", { signal: AbortSignal.timeout(15000) });
@@ -477,7 +478,7 @@ test("a provider spoils the change of the organizer's line", { timeout: 120000 }
 	assert.equal((await roster()).guests.length, 1);
 });
 
-describe("a refused direct connection", { concurrency: 3 }, () => {
+describe("a refused direct connection", { concurrency: atOnce(3) }, () => {
 	for (const [id, inside] of [["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]])
 		test(id, { timeout: 120000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id, SHOWBASE_TRANSPORT: "direct-only", SHOWBASE_ACCEPT_IP_EXPOSURE: "yes" });
@@ -514,7 +515,7 @@ describe("a refused direct connection", { concurrency: 3 }, () => {
 
 // One address that never answers (a dead IPv6 route, closed UDP) must not eat the time given to the connection:
 // both sides go on with the addresses they already know.
-describe("a STUN server that keeps silent", { concurrency: 4 }, () => {
+describe("a STUN server that keeps silent", { concurrency: atOnce(4) }, () => {
 	const games = [["showbase.test-game", ""], ["lotomal", "Ждём начала игры"], ["quiz-board", "Ведущий ещё выбирает пак"], ["wheel-show", "Ведущий готовит раунд."]];
 	for (const [id, inside] of games)
 		test(id, { timeout: 60000 }, async (t) => {
@@ -543,7 +544,7 @@ describe("a STUN server that keeps silent", { concurrency: 4 }, () => {
 
 // Every new link of the organizer stops the previous one. The window that already stands there gets the new link as
 // a #fragment: it enters with it when its own was spent, and plays on undisturbed when it is in the room.
-describe("the organizer's screen with a spent link", { concurrency: 3 }, () => {
+describe("the organizer's screen with a spent link", { concurrency: atOnce(3) }, () => {
 	for (const [id, inside] of [["lotomal", "Начать игру"], ["quiz-board", "Библиотека паков"], ["wheel-show", "Начать раунд"]])
 		test(id, { timeout: 60000 }, async (t) => {
 			const lab = await stand({ SHOWBASE_GAME_ID: id });

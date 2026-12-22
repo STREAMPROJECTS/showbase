@@ -3,6 +3,7 @@
 // node tests/long-lobby.mjs [minutes]
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { browserArgs } from "./cloudflare.mjs";
 import { freePort, sleep, stand } from "./stand.mjs";
 
 const minutes = Number(process.argv[2] ?? 1);
@@ -24,7 +25,7 @@ try {
 	let host = await lab.host(device);
 	await host.ready("room_online");
 	const links = host.links;
-	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome" });
+	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome", args: browserArgs });
 	const errors = [];
 	const open = async (url, phone) => {
 		const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
@@ -68,8 +69,8 @@ try {
 		}],
 		// Nobody is thrown out: three barrels are drawn with the site away, then it returns.
 		["сайт пропал на 5 секунд", async () => {
-			relay.child.kill("SIGKILL");
-			await relay.done;
+			relay.child?.kill("SIGKILL");
+			await relay.stop();
 			await sleep(1000);
 			return async () => {
 				await sleep(4000);

@@ -49,12 +49,20 @@ async function pages(t, id) {
 		t.diagnostic(`steps: ${steps.slice(-40).join(" | ")}`);
 		// The log is public: what the pages say, without room codes and addresses.
 		const said = () => document.body.innerText.replace(/\s+/g, " ").replace(/[0-9A-F]{4} ?[0-9A-F]{4}/g, "<code>").slice(0, 700);
-		for (const [who, page] of [["player", player], ["owner", owner]]) t.diagnostic(`${who}: ${await page.read(said).catch((error) => error.message)}`);
+		// A page that is on the screen while its browser still says "loading": how far it is and which of its files came.
+		const loaded = () => {
+			const [page] = performance.getEntriesByType("navigation");
+			const files = performance.getEntriesByType("resource").map((e) => `${new URL(e.name).pathname.split("/").pop()} ${Math.round(e.responseEnd)}`);
+			return `${document.readyState}, load ${Math.round(page?.loadEventEnd ?? -1)}, now ${Math.round(performance.now())}, ${document.visibilityState}; ${files.slice(0, 25).join(", ")}`;
+		};
+		for (const [who, page] of [["player", player], ["owner", owner]])
+			for (const [what, ask] of [["", said], [" page", loaded]]) t.diagnostic(`${who}${what}: ${await page.read(ask).catch((error) => error.message)}`);
 	});
 	return { host, owner, player };
 }
 /** Pages enter through the server; moments later the round goes between the browser and the organizer's computer. */
 async function direct(host, least = 1) {
+	if (process.env.SHOWBASE_WAY === "server") return assert.equal((await host.stats()).rtc.ready, 0, "The game goes through the server");
 	for (const until = Date.now() + 15000; (await host.stats()).rtc.ready < least; await new Promise((done) => setTimeout(done, 200)))
 		assert.ok(Date.now() < until, `The game goes over direct channels; the Host says: ${host.events.filter((e) => e.event === "no_direct_way").map((e) => e.reason).join(", ") || "nothing"}`);
 }
@@ -67,8 +75,8 @@ const pack = zip([
 	{ name: "Images/флаг.png", data: png },
 	{ name: "Audio/гимн.wav", data: tone(1.3) },
 ]);
-// Rooms do not depend on each other; only Safari's driver holds a single session.
-const atOnce = engine === "safari" || engine === "ios" ? 1 : 3;
+// Rooms do not depend on each other; only Safari's driver holds a single session, and the Workers runtime is heavy.
+const atOnce = engine === "safari" || engine === "ios" || process.env.SHOWBASE_TEST_WRANGLER ? 1 : 3;
 describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 	before(async () => {
 		// One after another takes longer than the five minutes an organizer's link lives: those rooms open in their turn.

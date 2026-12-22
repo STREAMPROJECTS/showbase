@@ -143,11 +143,12 @@ test("existing local sessions persist with isolated libraries; new sessions requ
 	assert.notEqual((await app.api("session", { cookie: second })).body.user.id, alice.body.user.id);
 	const acquire = (gameId, cookie) => app.api("library", { data: { gameId }, cookie });
 	assert.equal((await acquire("?", first)).status, 400);
-	assert.equal((await acquire("lotomal", first)).status, 409);
+	assert.equal((await acquire("no-such-game", first)).status, 409);
 	assert.equal((await acquire("showbase.test-game")).status, 401);
 	for (let i = 0; i < 2; i++)
 		assert.deepEqual((await acquire("showbase.test-game", first)).body.library, ["showbase.test-game"]);
 	assert.deepEqual((await app.api("session", { cookie: second })).body.library, []);
+	assert.deepEqual((await acquire("lotomal", second)).body.library, ["lotomal"]);
 	assert.equal((await app.api("profile", {cookie: second, data: { id: alice.body.user.id, name: "XX" }})).status, 400);
 	assert.equal((await app.api("profile", {cookie: first, data: {name: "Анна"}})).body.user.name, "Анна");
 	const again = await launch(dir);

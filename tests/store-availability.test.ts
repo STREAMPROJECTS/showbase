@@ -17,7 +17,8 @@ test("Lotomal inside Showbase Host is offered with every catalog revision", () =
 		expect(page).not.toContain(game.version || "0.");
 		expect(page).not.toContain("Установка станет доступна");
 		expect(page).not.toContain("Покупка пока недоступна");
-		expect(page).not.toContain('id="acquire"');
+		// The download stays in the first place; a released game can be added to the library as well.
+		expect(page.includes('id="acquire"')).toBe(game.status === "available");
 	}
 	const current = lotomal;
 	expect(home([current])).not.toContain("Весь каталог");
@@ -33,6 +34,9 @@ test("an upcoming or unreleased module never inherits the local Host offer", () 
 	}
 	const released = { ...lotomal, status: "available" as const, free: true };
 	expect(gamePage(released, loggedOut())).toContain('id="acquire"');
+	expect(gamePage({ ...released, free: false }, loggedOut())).not.toContain('id="acquire"');
+	expect(gamePage(released, { ...loggedOut(), library: ["lotomal"] })).toContain('href="#library">В библиотеке');
+	expect(catalog.every((game) => game.free)).toBe(true);
 	expect(cards([released])).not.toContain("Локально в Host");
 });
 

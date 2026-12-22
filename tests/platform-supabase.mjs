@@ -318,9 +318,10 @@ ${sql("select pid,usename,state,wait_event_type,wait_event,left(query,120) from 
 		]);
 	assert.deepEqual((await adapter.session(b)).library, []);
 	await assert.rejects(
-		() => adapter.acquire("lotomal", b),
+		() => adapter.acquire("no-such-game", b),
 		(e) => e.status === 409,
 	);
+	assert.deepEqual((await adapter.acquire("lotomal", b)).library, ["lotomal"]);
 	const oldRefresh = a.tokens.refresh;
 	a.tokens.access = "invalid";
 	const resumed = await adapter.session(a);

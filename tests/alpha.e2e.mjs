@@ -297,7 +297,16 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		.waitFor();
 	await p.unroute("**/api/devices");
 
-	// An explicitly injected SDK fixture exercises acquisition while the public shelf has no free module.
+	// All games are free. They were marked as paid once, and nobody could add one to the library.
+	await page("library", "Библиотека");
+	await p.getByRole("heading", { name: "В библиотеке пока пусто" }).waitFor();
+	await page("game/quiz-board", "Своя игра");
+	await p.locator(".purchase").getByRole("link", { name: "Скачать Showbase Host" }).waitFor();
+	await p.getByRole("button", { name: "Добавить в библиотеку" }).click();
+	await p.getByRole("link", { name: "В библиотеке", exact: true }).click();
+	await p.getByRole("heading", { name: "Своя игра" }).waitFor();
+
+	// An explicitly injected SDK fixture exercises acquisition of a game that is not inside the Host.
 	const { diagnosticModule } = await import("../dist/apps/platform/catalog.js");
 	const sdkCatalog = async route => {
 		const response = await route.fetch();

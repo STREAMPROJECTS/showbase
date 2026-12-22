@@ -266,6 +266,12 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
 		if (id && id !== model?.runtime.gameId) await broker("select", { value: id });
 		if (route.tab !== "library") navigate({ tab: "library", sub: "" });
 	},
+	/** One button for a person: the game opens in the library here and, for a signed-in one, stays in the account. */
+	add: async (el) => {
+		const { id = "", account } = el.dataset;
+		await actions.select?.(el);
+		if (account) await run("acquire", { gameId: id });
+	},
 	broker: (el) => broker(el.dataset.cmd ?? ""),
 	start: async (el) => {
 		await startLobby(el.dataset.where === "local" ? "local" : "public", el.dataset.rehearsal === "true");

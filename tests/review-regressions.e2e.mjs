@@ -18,6 +18,7 @@ const { TwitchFlow } = await local("dist/apps/platform/twitch-flow.js");
 const { openQuiz } = await local("dist/games/quiz/showbase.js");
 const { openLotomal } = await local("games/lotomal-original/showbase.mjs");
 const { stand, processFor, sleep, freePort, tone } = await local("tests/stand.mjs");
+const { browserArgs } = await local("tests/cloudflare.mjs");
 const { zip } = await local("dist/tests/fixtures/quiz-zip.js");
 const { testPack } = await local("dist/tests/fixtures/quiz-draft.js");
 const engine = resolve("games/sigame/host/bin/Release/net10.0/win-x64/sigame-host.exe");
@@ -136,7 +137,7 @@ async function room(t, game) {
 	await lab.relay();
 	const host = await lab.host(device);
 	await host.ready("room_online");
-	browser = await chromium.launch({ channel: "chrome", headless: true });
+	browser = await chromium.launch({ channel: "chrome", headless: true, args: browserArgs });
 	const tickets = new Map();
 	async function open(url, profile, watch) {
 		const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });

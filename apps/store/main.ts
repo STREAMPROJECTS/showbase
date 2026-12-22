@@ -636,10 +636,10 @@ function render() {
 						'</p><a href="#download">Скачать Host</a></div>' +
 						cards(library)
 					: empty(
-							"Игры живут в Showbase Host",
-							"Программа ставится на компьютер ведущего, игры каталога уже внутри. Игроки входят по ссылке в браузере, им ничего ставить не нужно.",
-							"#download",
-							"Скачать Host",
+							"В библиотеке пока пусто",
+							"Откройте игру в каталоге и нажмите «Добавить в библиотеку»: она останется в вашем аккаунте, здесь и в Showbase Host. Все игры бесплатны.",
+							"#catalog",
+							"Открыть каталог",
 						));
 	} else if (/^user\/[0-9a-f-]{36}$/.test(path)) {
 		// Anyone's profile, open without signing in, as Steam's public profile.

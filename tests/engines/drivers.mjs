@@ -2,6 +2,7 @@
 // device and real Safari (macOS and the iPhone simulator), which only speaks WebDriver.
 import { execFileSync, spawn } from "node:child_process";
 import { _android, chromium, firefox, webkit } from "playwright-core";
+import { browserArgs } from "../cloudflare.mjs";
 import { freePort } from "../stand.mjs";
 
 /** Runs in the page: the first visible element with this selector and text. */
@@ -59,6 +60,8 @@ async function desktop(engine, options, phone) {
 		version: browser.version(),
 		async open(size = phone) {
 			const context = await browser.newContext({ viewport: size });
+			// A network where the two computers do not see each other: the whole game goes through the server.
+			if (process.env.SHOWBASE_WAY === "server") await context.addInitScript(() => delete window.RTCPeerConnection);
 			return playwrightPage(await context.newPage());
 		},
 		close: () => browser.close(),
@@ -180,7 +183,7 @@ async function safari(capabilities) {
 /** The player's browser, and the one of the organizer: the same engine where it can show two pages at once. */
 export async function browsers(name, ports) {
 	const phone = { width: 390, height: 844 };
-	const own = { chrome: [chromium, { channel: "chrome" }], msedge: [chromium, { channel: "msedge" }], firefox: [firefox, {}], webkit: [webkit, {}] }[name];
+	const own = { chrome: [chromium, { channel: "chrome", args: browserArgs }], msedge: [chromium, { channel: "msedge", args: browserArgs }], firefox: [firefox, {}], webkit: [webkit, {}] }[name];
 	if (own) {
 		const player = await desktop(own[0], own[1], phone);
 		return { player, owner: player, close: player.close };

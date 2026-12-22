@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
+import { createServer as http } from "node:http";
 import { WebSocket } from "ws";
+import { address, cloudflare, hostEnv, wrangler } from "./cloudflare.mjs";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function freePort() {
 	const s = createServer().listen(0, "127.0.0.1");
@@ -75,6 +77,8 @@ export function processFor(entry, env, args = [], within = []) {
 export async function stand(options = {}) {
 	const dir = await mkdtemp(join(tmpdir(), "showbase-net-")),
 		port = await freePort();
+	// The same checks with the server of the public site: it serves no pages, so they come from here.
+	const real = wrangler && !options.SHOWBASE_RELAY_ORIGIN ? { port: await freePort() } : undefined;
 	const base = {
 		...process.env,
 		SHOWBASE_TRANSPORT: "protected",
@@ -87,6 +91,7 @@ export async function stand(options = {}) {
 		SHOWBASE_RELAY_ORIGIN: `ws://127.0.0.1:${port}`,
 		SHOWBASE_RELAY_ONLY: "0",
 		SHOWBASE_LOCAL_PORT: "0",
+		...(real ? { SHOWBASE_RELAY_ORIGIN: address(real.port), ...hostEnv(dir) } : {}),
 		...options,
 	};
 	delete base.SHOWBASE_STUN;
@@ -119,13 +124,23 @@ export async function stand(options = {}) {
 		};
 	}
 	async function relay() {
+		if (real) {
+			if (real.server) await real.server.start();
+			else {
+				const { site } = await import("../dist/apps/web/serve.js");
+				real.pages = http(site(`127.0.0.1:${port}`, base.SHOWBASE_RELAY_ORIGIN)).listen(port, "127.0.0.1");
+				await once(real.pages, "listening");
+				real.server = await cloudflare({ dir, site: base.SHOWBASE_WEB_ORIGIN, port: real.port });
+			}
+			return { stop: real.server.stop, asked: real.server.asked, stats: () => assert.fail("The Workers runtime does not count its lines for a test") };
+		}
 		const p = run("dist/apps/relay/main.js");
 		await p.ready("relay_ready");
 		return p;
 	}
 	async function wire(path = "/room", opts = {}) {
-		const ws = new WebSocket(base.SHOWBASE_RELAY_ORIGIN + path, {
-			...(path === "/room" ? { origin: base.SHOWBASE_WEB_ORIGIN } : {}),
+		const ws = new WebSocket((real ? `ws://127.0.0.1:${real.server.door()}` : base.SHOWBASE_RELAY_ORIGIN) + path, {
+			...(path.split("?")[0] === "/room" ? { origin: base.SHOWBASE_WEB_ORIGIN } : {}),
 			...opts,
 		});
 		sockets.add(ws);
@@ -145,7 +160,7 @@ export async function stand(options = {}) {
 				? {}
 				: { invite: new URL(h.links[role]).hash.slice(1) }),
 		};
-		const c = await wire();
+		const c = await wire(real ? `/room?room=${h.code}` : "/room");
 		c.send({ ...req, resume: Boolean(saved) });
 		const challenge = (await c.next()).m;
 		assert.equal(challenge.type, "grant");
@@ -157,9 +172,15 @@ export async function stand(options = {}) {
 	async function close() {
 		for (const ws of sockets) ws.terminate();
 		await Promise.all(procs.map((p) => p.stop()));
-		await rm(dir, { recursive: true, force: true });
+		await real?.server?.close();
+		real?.pages?.closeAllConnections();
+		real?.pages?.close();
+		await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 	}
-	return { dir, base, run, setup, host, relay, wire, enter, close };
+	/** Where the server itself listens, and its address for a Host whose provider stands at this port. */
+	const door = () => real?.server.door() ?? port;
+	const through = async (provider) => (await real?.server.through(provider)) ?? `ws://127.0.0.1:${provider}`;
+	return { dir, base, run, setup, host, relay, wire, enter, close, door, through };
 }
 export async function openWire(ws) {
 	const queue = [];

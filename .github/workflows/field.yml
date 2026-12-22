@@ -183,6 +183,54 @@ jobs:
           echo "SHOWBASE_OBS_ROOT=$(cygpath -w "$PWD/obs")" >> "$GITHUB_ENV"
       - name: The Lotomal scene in a Browser Source
         run: node tests/lotomal-obs.mjs
+  cloudflare:
+    # The server of the public site is a program for Cloudflare's own runtime. The other stands take its twin for Node;
+    # here the games go through the code that is published, under a name in workers.dev.
+    name: Cloudflare server, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [games, breaks, crowd]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: field-cloudflare-${{ matrix.part }}-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: SIGame engine for this system
+        run: |
+          dotnet build games/sigame/host -c Release -r linux-x64 -p:RestoreLockedMode=false
+          echo "SHOWBASE_SIGAME_HOST=$PWD/games/sigame/host/bin/Release/net10.0/linux-x64/sigame-host.dll" >> "$GITHUB_ENV"
+      - name: Cloudflare's runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/wrangler" --no-save --no-audit --no-fund wrangler@4.170.0
+          echo "SHOWBASE_TEST_WRANGLER=$RUNNER_TEMP/wrangler/node_modules/wrangler/bin/wrangler.js" >> "$GITHUB_ENV"
+      - name: Four games, directly
+        if: matrix.part == 'games'
+        run: node --test --test-force-exit tests/engines.mjs
+      - name: Four games, all through the server
+        if: matrix.part == 'games'
+        run: SHOWBASE_WAY=server node --test --test-force-exit tests/engines.mjs
+      - name: The server goes away, a provider freezes the lines, people come back
+        if: matrix.part == 'breaks'
+        run: node --test --test-force-exit --test-concurrency=1 tests/refusal.e2e.mjs tests/wheel.e2e.mjs tests/review-regressions.e2e.mjs tests/press.e2e.mjs
+      - name: An evening, and five hundred guests
+        if: matrix.part == 'crowd'
+        run: |
+          node tests/long-lobby.mjs 6
+          node scripts/worker-capacity.mjs "$SHOWBASE_TEST_WRANGLER" 500
   evening:
     name: One lobby for a whole evening
     runs-on: ubuntu-latest

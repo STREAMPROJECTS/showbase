@@ -10,6 +10,7 @@ import { createServer as https } from "node:https";
 import { createServer as tls } from "node:tls";
 import { connect } from "node:net";
 import { chromium } from "playwright-core";
+import { openssl } from "./cloudflare.mjs";
 import { stand, freePort } from "./stand.mjs";
 import { writeSite } from "../scripts/site-files.mjs";
 import { writePortal } from "../scripts/alpha-site.mjs";
@@ -17,14 +18,6 @@ import { createPlatform } from "../apps/platform/server.mjs";
 import { desktopDeployment } from "../dist/apps/desktop/deployment.js";
 import { assets } from "../dist/apps/web/assets.js";
 
-function openssl() {
-	if (process.env.SHOWBASE_OPENSSL) return process.env.SHOWBASE_OPENSSL;
-	if (process.platform !== "win32") return "openssl";
-	const git = execFileSync("where.exe", ["git.exe"], {
-		encoding: "utf8",
-	}).split(/\r?\n/)[0];
-	return resolve(dirname(git), "../usr/bin/openssl.exe");
-}
 test("static HTTPS origin + dedicated WSS relay serve the room page and the original Lotomal pages", {
 	timeout: 120000,
 }, async (t) => {

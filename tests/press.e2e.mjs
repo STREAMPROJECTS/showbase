@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
+import { atOnce, browserArgs } from "./cloudflare.mjs";
 import { freePort, processFor, sleep, stand } from "./stand.mjs";
 
 let browser;
 before(async () => {
-	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome" });
+	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome", args: browserArgs });
 });
 after(() => browser.close());
 
@@ -101,7 +102,7 @@ test("a busy site keeps nobody at the door: the player comes in at once, the pro
 		assert.equal(asked, 4);
 	}));
 });
-describe("a press is not lost when the page has news", { concurrency: 3 }, () => {
+describe("a press is not lost when the page has news", { concurrency: atOnce(3) }, () => {
 	test("«Поле чудес»: the organizer and a player", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "wheel-show");
 		const owner = await open(host.links.local_owner, "Ведущий");
@@ -262,8 +263,29 @@ describe("a press is not lost when the page has news", { concurrency: 3 }, () =>
 		await holding(page, stop, () => page.evaluate(() => dispatchEvent(new Event("fixture:push"))));
 		await page.locator("#modal button[type=submit]").waitFor();
 	});
+	// There were two buttons, for the program and for the account, and nobody could tell them apart.
+	test("the client: one button puts a game into the library, here and in the account", { timeout: 60000 }, async (t) => {
+		const port = await freePort();
+		const preview = processFor("scripts/client-preview.mjs", process.env, [String(port)]);
+		t.after(() => preview.stop());
+		for (const scene of ["idle", "guest"]) {
+			const page = await browser.newPage();
+			t.after(() => page.close());
+			for (const until = Date.now() + 10000; !(await page.goto(`http://127.0.0.1:${port}/?scene=${scene}`).catch(() => null)); await sleep(100)) assert.ok(Date.now() < until);
+			await page.locator(".tabs [data-tab=store]").click();
+			await page.locator('[data-act=go][data-sub="game:quiz-board"]').first().click();
+			assert.equal(await page.getByRole("button", { name: "Добавить в аккаунт" }).count(), 0);
+			await page.getByRole("button", { name: "Добавить в библиотеку" }).click();
+			await page.locator('.rail-item.current[data-id="quiz-board"]').waitFor();
+			await page.locator(".tabs [data-tab=store]").click();
+			await page.locator('[data-act=go][data-sub="game:quiz-board"]').first().click();
+			await page.locator(".detail-actions").waitFor();
+			assert.equal(await page.getByText("В библиотеке аккаунта").count(), scene === "idle" ? 1 : 0, scene);
+			assert.equal(await page.getByRole("button", { name: "Добавить в аккаунт" }).count(), 0);
+		}
+	});
 });
-describe("an evening of Lotomal", { concurrency: 3 }, () => {
+describe("an evening of Lotomal", { concurrency: atOnce(3) }, () => {
 	test("whoever comes in the middle of a round waits for the next one and plays it", { timeout: 60000 }, async (t) => {
 		const { host, open } = await room(t, "lotomal");
 		const owner = await open(host.links.local_owner, "Ведущий");

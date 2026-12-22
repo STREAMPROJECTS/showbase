@@ -168,13 +168,14 @@ function storeGame(m: Model, id: string) {
 	const selected = r.gameId === g.id;
 	const playable = g.status === "available" || g.id === "lotomal";
 	const inAccount = m.account.library.includes(g.id);
+	const forAccount = Boolean(m.account.id) && g.free && g.status === "available" && !inAccount;
 	let primary: string;
 	if (selected && r.installed) primary = `<button class="pill lime large" type="button" data-act="go" data-tab="library">${icon("play")}Открыть в библиотеке</button>`;
 	else if (playable && selected) primary = `<button class="pill lime large" type="button" data-act="go" data-tab="library">${icon("download-simple")}Установить в библиотеке</button>`;
-	else if (playable) primary = `<button class="pill lime large" type="button" data-act="select" data-id="${esc(g.id)}"${dis(!idle(m) || Boolean(r.running))}>${icon("books")}Добавить в библиотеку</button>`;
+	else if (playable) primary = `<button class="pill lime large" type="button" data-act="add" data-id="${esc(g.id)}"${forAccount ? ' data-account="true"' : ""}${dis(!idle(m) || Boolean(r.running))}>${icon("books")}Добавить в библиотеку</button>`;
 	else primary = `<button class="pill large" type="button" disabled>${icon("clock")}Скоро в Showbase</button>`;
 	const account =
-		m.account.id && g.free && g.status === "available" && !inAccount
+		forAccount && selected
 			? `<button class="pill" type="button" data-act="acquire" data-id="${esc(g.id)}">${icon("plus")}Добавить в аккаунт</button>`
 			: inAccount
 				? `<span class="meta-chip">${icon("check")}В библиотеке аккаунта</span>`

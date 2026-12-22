@@ -8,13 +8,14 @@ import { join } from "node:path";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
 import { TaskList } from "../dist/games/wheel/store.js";
+import { atOnce, browserArgs } from "./cloudflare.mjs";
 import { sleep, stand } from "./stand.mjs";
 
 const shots = process.env.SHOWBASE_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 let browser;
 before(async () => {
-	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
+	browser = await chromium.launch({ channel: process.env.SHOWBASE_BROWSER ?? "chrome", args: ["--autoplay-policy=no-user-gesture-required", ...browserArgs] });
 });
 after(() => browser.close());
 
@@ -100,7 +101,7 @@ async function move(page, letter) {
 	}
 }
 
-describe("«Поле чудес» with real browsers", { concurrency: 3 }, () => {
+describe("«Поле чудес» with real browsers", { concurrency: atOnce(3) }, () => {
 	test("a tour on three phones, with the scene, a viewer and a page that comes back", { timeout: 150000 }, async (t) => {
 		const { owner, open, host, shot } = await room(t);
 		await shot(owner, "desk-empty");
