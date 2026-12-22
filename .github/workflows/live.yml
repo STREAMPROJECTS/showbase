@@ -1,0 +1,70 @@
+name: Live evening
+# Players from other networks for a real room: the organizer's program runs on a real computer at home, the guests come
+# through the public site and the public server, each from a machine of its own. Started by hand, for one evening:
+# tests/live/room.mjs opens the lobbies and says where they are.
+on:
+  workflow_dispatch:
+    inputs:
+      rooms:
+        description: Links of the three lobbies, as rooms.json has them
+        required: true
+  # GitHub starts by hand only what it has seen once: a change of this file shows it.
+  push:
+    branches: ['codex/**']
+    paths: ['.github/workflows/live.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    if: github.event_name == 'workflow_dispatch'
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Chrome on Linux, engine: chrome, os: ubuntu-latest, guest: Хром }
+          - { name: Edge on Windows, engine: msedge, os: windows-latest, guest: Эдж }
+          - { name: Firefox on Linux, engine: firefox, os: ubuntu-24.04, guest: Лиса, install: firefox }
+          - { name: WebKit on macOS, engine: webkit, os: macos-15-intel, guest: Яблоко, install: webkit }
+          - { name: Chrome on Android, engine: android, os: ubuntu-latest, guest: Телефон }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      SHOWBASE_ENGINE: ${{ matrix.engine }}
+      SHOWBASE_GUEST: ${{ matrix.guest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Browser engine
+        if: matrix.install
+        run: pnpm exec playwright-core install --with-deps ${{ matrix.install }}
+      - name: Android phone
+        if: matrix.engine == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          (yes || true) | "$tools/sdkmanager" "platform-tools" "emulator" "$image" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 5
+          kill -0 $! || { cat emulator.log; exit 1; }
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { tail -30 emulator.log; exit 1; }
+          "$ANDROID_HOME/platform-tools/adb" shell dumpsys package com.android.chrome | grep -m1 versionName
+      - name: Three games in the live lobbies
+        run: node tests/live/guest.mjs

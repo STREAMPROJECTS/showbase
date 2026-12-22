@@ -51,7 +51,9 @@ function inspect() {
 	const scrollsX = (style) => style.overflowX === "auto" || style.overflowX === "scroll";
 	const svg = (el) => el instanceof SVGElement && !(el instanceof SVGSVGElement);
 	const all = [...document.body.querySelectorAll("*")].filter((el) => !svg(el) && !["SCRIPT", "STYLE", "TEMPLATE", "OPTION", "BR"].includes(el.tagName) && shown(el));
-	if (document.documentElement.scrollWidth > innerWidth + 1) findings.push({ kind: "page-scroll", detail: `${document.documentElement.scrollWidth} > ${innerWidth}` });
+	// Without the scroll bar: Windows shows it all the time, and it takes its place from the page.
+	const room = document.documentElement.clientWidth;
+	if (document.documentElement.scrollWidth > room + 1) findings.push({ kind: "page-scroll", detail: `${document.documentElement.scrollWidth} > ${room}` });
 	for (const el of all) {
 		const parent = el.parentElement;
 		if (!parent || parent === document.body || moved(el)) continue;
@@ -60,8 +62,8 @@ function inspect() {
 		const r = el.getBoundingClientRect();
 		const p = parent.getBoundingClientRect();
 		if (r.width < 2 || r.height < 2) continue;
-		// A full-bleed band (the site's ticker) spans the window on purpose.
-		if (Math.abs(r.left) < 1 && Math.abs(r.width - document.documentElement.clientWidth) < 2) continue;
+		// A full-bleed band (the site's ticker) spans the window on purpose, together with the place of the scroll bar.
+		if (r.left < 1 && r.right > room - 1 && r.width <= innerWidth + 1) continue;
 		const left = p.left + (Number.parseFloat(ps.borderLeftWidth) || 0);
 		const right = p.right - (Number.parseFloat(ps.borderRightWidth) || 0);
 		const over = Math.max(left - r.left, r.right - right);
@@ -192,7 +194,8 @@ const report = [];
 let browser;
 const stops = [];
 try {
-	browser = await chromium.launch({ channel: "chrome" });
+	// A test browser hides its scroll bars, and a page that is too wide by one looks right in it.
+	browser = await chromium.launch({ channel: "chrome", ignoreDefaultArgs: ["--hide-scrollbars"] });
 	const errors = [];
 	async function open() {
 		const page = await browser.newPage({ reducedMotion: "reduce" });
@@ -308,7 +311,8 @@ try {
 		const origin = `http://127.0.0.1:${port}`;
 		const routes = ["", "catalog", "game/lotomal", "game/quiz-board", "game/wheel-show", "streams", "lobbies", "library", "login", "profile", "profile/edit", "user/00000000-0000-4000-8000-000000000000", "download", "developers", "settings", "missing"];
 		await each([320, 360, 390, 768, 1024, 1280, 1440, 1920], async (page, width) => {
-			await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
+			// A phone draws its scroll bar over the page: the page itself gets the whole width there.
+			await page.setViewportSize({ width: width < 800 ? width + 15 : width, height: width < 800 ? 844 : 900 });
 			for (const route of routes) {
 				await page.goto(`${origin}/${route ? `#${route}` : ""}`);
 				await page.locator('main[aria-busy="false"]').waitFor();

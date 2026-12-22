@@ -29,6 +29,7 @@ export async function writePortal(out, build = buildManifest(process.env.VERCEL_
 	await mkdir(join(out, "docs"), { recursive: true });
 	for (const [source, dest] of [
 		["apps/store/style.css", "store.css"],
+		["apps/store/404.html", "404.html"],
 		["apps/store/entry.js", "entry.js"],
 		["apps/store/mark.svg", "store-mark.svg"],
 		["dist/apps/store/main.js", "store.js"],

@@ -1,5 +1,6 @@
 {
   "framework": null,
+  "regions": ["fra1"],
   "buildCommand": "pnpm run build:site",
   "outputDirectory": "dist/site",
   "headers": [
