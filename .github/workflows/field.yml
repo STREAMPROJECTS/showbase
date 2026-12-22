@@ -202,10 +202,10 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/wrangler" --no-save --no-audit --no-fund wrangler@4.170.0
           echo "SHOWBASE_TEST_WRANGLER=$RUNNER_TEMP/wrangler/node_modules/wrangler/bin/wrangler.js" >> "$GITHUB_ENV"
-      - name: Four games, directly
+      - name: Every game, directly
         if: matrix.part == 'games'
         run: node --test --test-force-exit tests/engines.mjs
-      - name: Four games, all through the server
+      - name: Every game, all through the server
         if: matrix.part == 'games'
         run: SHOWBASE_WAY=server node --test --test-force-exit tests/engines.mjs
       - name: The site, for the players who come through it
@@ -213,7 +213,7 @@ jobs:
         run: pnpm run build:site
       - name: The server goes away, a provider freezes the lines, people come back
         if: matrix.part == 'breaks'
-        run: node --test --test-force-exit --test-concurrency=1 tests/refusal.e2e.mjs tests/wheel.e2e.mjs tests/review-regressions.e2e.mjs tests/press.e2e.mjs
+        run: node --test --test-force-exit --test-concurrency=1 tests/refusal.e2e.mjs tests/wheel.e2e.mjs tests/poker.e2e.mjs tests/review-regressions.e2e.mjs tests/press.e2e.mjs
       - name: An evening, and five hundred guests
         if: matrix.part == 'crowd'
         run: |

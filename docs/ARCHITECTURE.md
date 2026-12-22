@@ -111,6 +111,8 @@ Web may serve first-party game bundles centrally to avoid host asset egress; mod
 
 ## 6. Media subsystem (not required for Lotomal)
 
+Сделано в 1.1 для «Покера»: камеры и микрофоны идут через отдельный процесс на компьютере ведущего (`apps/host-cli/camera-process.ts`), без перекодирования и записи. Страница соединена только с этим компьютером. Игра получает `RoomCameras` из SDK и сама решает, кто смотрит. Причины и измерения — [ADR 0043](adr/0043-poker-and-cameras.md). Ниже исходный план.
+
 HTTPS browser camera/mic permissions; support device choice, mute, camera off, permission denial, reconnect. First small room: 3 players + presenter, separate media from game transport. Host/OBS subscribes to cameras; participant discussion may require small mesh or selective forwarding; prototype actual topology and measure upload/download/CPU. For larger rooms evaluate host-side SFU (e.g. LiveKit) only after networking test; may need public reachable media or TURN. Public rooms relay-only media if IP privacy required (relay costs); direct mode optional. ICE negotiation and TURN credentials short-lived, bandwidth caps. Avoid blanket recording; consent and explicit enablement. OBS Browser Source: separate game overlay and optional camera sources; optional OBS WebSocket control local, scoped, credentials never in public UI. Spectators watch Twitch/YouTube/Kick video; Showbase delivers game data/interactive controls. Respect stream delay, no early answers; viewer voting windows configurable.
 
 ## 7. Security and threat model

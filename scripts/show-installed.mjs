@@ -188,10 +188,22 @@ try {
 	await frame.locator(".board .tile.closed").first().waitFor({ state: "detached" });
 	await command("stop");
 	assert.equal((await folders()).length, 2, "The rehearsal left its folder");
+	// ---- the poker from the same installer: the test players sit at the table and play hand after hand ----
+	await command("select", "poker-table");
+	await command("install");
+	await command("start", "local", { rehearsal: true });
+	await until(() => state.running && state.localReady, "the rehearsal of the poker");
+	const table = await page(await linkFor("local_owner"), { width: 1440, height: 900 });
+	await table.locator("#rail").getByRole("button", { name: "Начать турнир" }).click();
+	await frame.locator(".stage .cards .card").first().waitFor({ timeout: 20000 });
+	assert.equal(await frame.locator(".stage .chair .cards .card[data-suit]").count(), 0, "The scene shows nobody's cards by itself");
+	await until(async () => (await table.locator("#rail .log li", { hasText: "Раздача 1" }).count()) > 0, "the first hand of the test players", 90000);
+	await command("stop");
+	assert.equal((await folders()).length, 2, "The rehearsal of the poker left its folder");
 	await command("select", "lotomal");
 	await command("start", "local");
 	await until(() => state.running && state.localReady && state.online, "Lotomal again");
-	console.log("PASS «Поле чудес» from the installer: test players play, the operator does not see the word, the same OBS address shows it");
+	console.log("PASS «Поле чудес» and the poker from the installer: test players play, nobody sees what is hidden, the same OBS address shows both");
 
 	// ---- closed lobbies ----
 	await command("clear-rooms");
@@ -202,9 +214,9 @@ try {
 	await command("stop");
 	await command("clear-rooms");
 	assert.deepEqual(await folders(), []);
-	const table = join(root, "results.csv");
-	await command("export-results", table).catch((e) => assert.match(e.message, /пока нет/));
-	assert.match(await readFile(table, "utf8"), /"Дата";"Игра"/);
+	const results = join(root, "results.csv");
+	await command("export-results", results).catch((e) => assert.match(e.message, /пока нет/));
+	assert.match(await readFile(results, "utf8"), /"Дата";"Игра"/);
 	assert.deepEqual(errors, []);
 	console.log("PASS closed lobbies are counted and removed on request; the running one is left alone");
 } finally {

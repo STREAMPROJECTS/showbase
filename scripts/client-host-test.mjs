@@ -147,7 +147,8 @@ try {
 	assert.equal(exposed || announced, false, "Host opened a WebView2 debugging port outside developer mode");
 	// Port 0 lets the browser pick a free port and write it to DevToolsActivePort in its profile.
 	host = spawn(executable, [], {
-		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", SHOWBASE_CLIENT_DEBUG_PORT: "0" },
+		// A made-up camera: the owner's own one stays off. Whether a page may use it is still for the program to say.
+		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", SHOWBASE_CLIENT_DEBUG_PORT: "0", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--use-fake-device-for-media-stream" },
 		stdio: "ignore",
 	});
 	const portFile = join(profile, "client-webview", "EBWebView", "DevToolsActivePort");
@@ -264,12 +265,46 @@ try {
 	assert.doesNotMatch(lobby, /\b[0-9A-F]{4}\s?[0-9A-F]{4}\b/, "Room code shown before the organiser reveals it");
 	assert.match(await page.locator("#top-actions").innerText(), /Лобби идёт/);
 
-	await page.locator("[data-act=stop]").click();
-	await page.locator("#modal button[type=submit]").click();
-	await page.locator("#view [data-act=start][data-where=local]").first().waitFor({ timeout: 30000 });
+	// A game without cameras does not get one, even when its page asks.
+	const camera = (p) =>
+		p.evaluate(async () => {
+			try {
+				for (const track of (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks()) track.stop();
+				return "given";
+			} catch (error) {
+				return error.name;
+			}
+		});
+	assert.equal(await camera(roomPage), "NotAllowedError", "Lotomal got a camera");
+
+	const stopLobby = async () => {
+		await page.locator("[data-act=stop]").click();
+		await page.locator("#modal button[type=submit]").click();
+		await page.locator("#view [data-act=start][data-where=local]").first().waitFor({ timeout: 30000 });
+	};
+	await stopLobby();
 	assert.doesNotMatch(await page.locator("#view").innerText(), /Продолжить лобби|сохранённое лобби/);
 	// The ready Host says nothing in the top bar: no status dot, no pill.
 	assert.doesNotMatch(await page.locator("#top-actions").innerText(), /Лобби идёт|Host/);
+
+	// The table with cameras: the organizer sits down and switches the camera on in the window of the program.
+	await page.locator(".tabs [data-tab=library]").click();
+	await page.locator(".rail-item[data-id=poker-table]").click();
+	await page.locator(".playbar [data-cmd=install]").click();
+	await page.locator(".playbar [data-act=start][data-where=local]:not([data-rehearsal])").click();
+	await page.locator("[data-act=link][data-role=local_owner]").click();
+	let table;
+	for (const until = Date.now() + 30000; !table; await new Promise((ok) => setTimeout(ok, 300))) {
+		assert.ok(Date.now() < until, `The table did not open: ${context.pages().map((p) => p.url())}`);
+		table = context.pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\/poker\/\?room=/.test(p.url()));
+	}
+	await table.getByRole("button", { name: "Включить камеру" }).click();
+	await table.getByRole("button", { name: "Выключить камеру" }).waitFor({ timeout: 15000 });
+	// The picture goes to the program and is ready for the others at the table.
+	await table.getByText("Начать турнир").first().waitFor();
+	assert.equal(await camera(table), "given");
+	if (process.env.SHOWBASE_SHOTS) await table.screenshot({ path: `${process.env.SHOWBASE_SHOTS}/program-table.png` });
+	await stopLobby();
 
 	await page.locator(".tabs [data-tab=store]").click();
 	await page.locator("#view .tile").first().waitFor({ timeout: 10000 });
@@ -278,7 +313,7 @@ try {
 	await page.locator("#view [data-part=connection]").getByText("Игроки входят сразу и из любой сети").waitFor({ timeout: 10000 });
 	// The deliberate fetch above is the only expected CSP report.
 	assert.deepEqual(problems.filter((text) => !text.includes("example.invalid")), []);
-	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, original Lotomal organizer window, stop without resume, store, settings");
+	console.log("PASS WebView2 client: no debugging port outside developer mode, sandboxed page, refused bridge commands, lobby start, masked code, original Lotomal organizer window, a camera only for the poker table, stop without resume, store, settings");
 } catch (error) {
 	// What every window showed, without room codes and link secrets.
 	for (const open of browser?.contexts().flatMap((context) => context.pages()) ?? []) {

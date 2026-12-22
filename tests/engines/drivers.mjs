@@ -183,10 +183,15 @@ async function safari(capabilities) {
 /** The player's browser, and the one of the organizer: the same engine where it can show two pages at once. */
 export async function browsers(name, ports) {
 	const phone = { width: 390, height: 844 };
-	const own = { chrome: [chromium, { channel: "chrome", args: browserArgs }], msedge: [chromium, { channel: "msedge", args: browserArgs }], firefox: [firefox, {}], webkit: [webkit, {}] }[name];
+	// Made-up cameras and microphones: nothing real is switched on. WebKit has none to offer.
+	const args = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", ...browserArgs];
+	const firefoxUserPrefs = { "media.navigator.streams.fake": true, "media.navigator.permission.disabled": true };
+	const own = { chrome: [chromium, { channel: "chrome", args }], msedge: [chromium, { channel: "msedge", args }], firefox: [firefox, { firefoxUserPrefs }], webkit: [webkit, {}] }[name];
 	if (own) {
 		const player = await desktop(own[0], own[1], phone);
-		return { player, owner: player, close: player.close };
+		if (name !== "webkit") return { player, owner: player, filmer: player, close: player.close };
+		const filmer = await desktop(chromium, { channel: "chrome", args }, phone);
+		return { player, owner: player, filmer, close: () => Promise.allSettled([player.close(), filmer.close()]) };
 	}
 	const start = {
 		android: () => android(ports),
@@ -195,10 +200,10 @@ export async function browsers(name, ports) {
 			...(process.env.SHOWBASE_IOS_UDID ? { "safari:deviceUDID": process.env.SHOWBASE_IOS_UDID } : { "safari:deviceType": "iPhone" }) }),
 	}[name];
 	if (!start) throw Error(`Unknown browser: ${name}`);
-	const owner = await desktop(chromium, { channel: "chrome" }, phone);
+	const owner = await desktop(chromium, { channel: "chrome", args }, phone);
 	try {
 		const player = await start();
-		return { player, owner, close: () => Promise.allSettled([player.close(), owner.close()]) };
+		return { player, owner, filmer: owner, close: () => Promise.allSettled([player.close(), owner.close()]) };
 	} catch (error) {
 		await owner.close();
 		throw error;

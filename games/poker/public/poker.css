@@ -210,6 +210,7 @@ textarea:focus {
 	display: grid;
 	flex: none;
 	place-items: center;
+	justify-content: center;
 	width: 44px;
 	min-height: 44px;
 	padding: 0;
@@ -1731,11 +1732,35 @@ body[data-page="overlay"] {
 		left: 50%;
 		translate: -50% 0;
 	}
+	.plate {
+		gap: 4px;
+	}
+}
+/* A small camera: the combination lies above the name in one line, the winnings on the upper edge. */
+@container (max-width: 520px) or (max-height: 300px) {
+	/* The line about the winner has one row: two would push the cards of the board under the cameras. */
+	[data-phase="play"] .saying {
+		padding: 3px 12px;
+		overflow: hidden;
+		font-size: 13px;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
 	.combo {
-		font-size: 10px;
+		bottom: calc(var(--w) * 0.024 + 18px);
+		max-width: calc(100% + 12px);
+		padding: 1px 5px;
+		border-radius: 6px;
+		font-size: clamp(9px, calc(var(--w) * 0.1), 11px);
+		white-space: nowrap;
 	}
 	.combo span {
 		display: none;
+	}
+	.won {
+		top: -8px;
+		padding: 1px 10px;
+		font-size: 14px;
 	}
 }
 @container (max-height: 300px) {
@@ -1746,7 +1771,9 @@ body[data-page="overlay"] {
 		--own: calc(var(--w) * 0.25);
 		--b: 10.5cqh;
 	}
-	.street {
+	/* No room for words: the winner's chair says the same. */
+	.street,
+	[data-stage="done"] .saying {
 		display: none;
 	}
 }
@@ -1795,11 +1822,20 @@ body[data-page="overlay"] {
 	.dock:has(.words button) .bets {
 		display: none;
 	}
-	.combo {
-		font-size: 10px;
+	.dock:has(.words button) .deck {
+		grid-column: 3 / -1;
 	}
-	.combo span {
-		display: none;
+	.words {
+		flex-wrap: nowrap;
+		font-size: 15px;
+	}
+	.words .row-buttons {
+		flex: none;
+		flex-wrap: nowrap;
+	}
+	.words button {
+		min-height: 44px;
+		padding: 0 18px;
 	}
 	.seated .deck {
 		min-height: 48px;

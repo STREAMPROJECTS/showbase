@@ -29,7 +29,7 @@ const set = (el: HTMLElement, text: string) => {
 	if (el.textContent !== text) el.textContent = text;
 };
 const initials = (name: string) => {
-	const words = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/);
+	const words = name.replace(/\(.*\)$/, "").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/);
 	return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? words[0]?.[1] ?? "")).toUpperCase();
 };
 /** A chip looks its worth: small ones are white, big ones are gold. */
@@ -123,11 +123,13 @@ class Place {
 			this.signs.replaceChildren(...(c.covered ? [h("span", { class: "off", title: "Камера скрыта ведущим" }, icon("videoOff") as unknown as Node)] : []), ...(c.audio ? [h("span", { title: "Микрофон включён" }, icon("audio") as unknown as Node)] : []));
 		}
 		const idle = g.phase !== "play" ? "" : c.place ? "" : c.stack === 0 && c.state === "idle" ? (c.rebuy === "asked" ? "Просит докуп" : c.rebuy === "open" ? "Без фишек" : "Выбывает") : c.state === "idle" && g.hand > 0 && g.stage !== "wait" ? "Со следующей" : "";
-		const deed = c.deed && g.stage !== "done" && c.state !== "idle" ? deedNames[c.deed.kind] : "";
+		// All the chips are in: that stays true on every street, whatever the last word was.
+		const allin = c.state === "allin" && g.stage !== "done";
+		const deed = allin ? deedNames.allin : c.deed && g.stage !== "done" && c.state !== "idle" ? deedNames[c.deed.kind] : "";
 		set(this.deed, !c.online ? "Не в сети" : c.away ? "Отошёл" : deed || idle || (c.place ? `${c.place} место` : ""));
-		this.deed.dataset.kind = !c.online || c.away ? "away" : deed ? (c.deed?.kind ?? "") : "";
+		this.deed.dataset.kind = !c.online || c.away ? "away" : allin ? "allin" : deed ? (c.deed?.kind ?? "") : "";
 		set(this.name, c.name);
-		set(this.stack, c.state === "allin" && g.stage !== "done" ? "Ва-банк" : chips(c.stack));
+		set(this.stack, allin && c.online && !c.away ? "" : allin ? "Ва-банк" : chips(c.stack));
 		// A thrown hand leaves the table; whoever opens it afterwards shows it like any other.
 		this.cards.hidden = !o.cards.length || (c.state === "fold" && !c.cards);
 		cards(this.cards, this.cards.hidden ? [] : o.cards, g.stage === "done" && c.cards ? (c.won > 0 ? g.best.filter((x) => c.cards?.includes(x)) : undefined) : undefined);

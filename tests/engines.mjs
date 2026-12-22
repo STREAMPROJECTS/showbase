@@ -22,7 +22,7 @@ async function room(id) {
 	await host.ready("room_online");
 	return { lab, host };
 }
-async function pages(t, id) {
+async function pages(t, id, organizer = use.owner) {
 	rooms[id] ??= await room(id);
 	const { host } = rooms[id];
 	const began = performance.now();
@@ -42,7 +42,7 @@ async function pages(t, id) {
 				throw error;
 			}
 		}]));
-	const [owner, player] = [told("owner", await use.owner.open(wide)), told("player", await use.player.open())];
+	const [owner, player] = [told("owner", await organizer.open(wide)), told("player", await use.player.open())];
 	t.diagnostic(`${engine}: ${use.player.version}`);
 	t.after(async () => {
 		if (t.passed) return;
@@ -81,7 +81,7 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 	before(async () => {
 		// One after another takes longer than the five minutes an organizer's link lives: those rooms open in their turn.
 		// Every room is waited for, also after a failure of one: a program left behind keeps this process alive for hours.
-		const ready = atOnce > 1 ? await Promise.allSettled(["showbase.test-game", "lotomal", "quiz-board", "wheel-show"].map(async (id) => (rooms[id] = await room(id)))) : [];
+		const ready = atOnce > 1 ? await Promise.allSettled(["showbase.test-game", "lotomal", "quiz-board", "wheel-show", "poker-table"].map(async (id) => (rooms[id] = await room(id)))) : [];
 		try {
 			for (const one of ready) if (one.status === "rejected") throw one.reason;
 			use = await browsers(engine, Object.values(rooms).map(({ host }) => Number(new URL(host.links.player).port)));
@@ -183,6 +183,66 @@ describe(`one evening in ${engine}`, { concurrency: atOnce }, () => {
 		await player.click(button("Ответить"));
 		await player.see({ css: "#line", part: "побеждает в суперигре" });
 		await owner.see({ css: "#line", part: "побеждает в суперигре" });
+		await direct(host);
+	});
+
+	test("Покер: карты, ходы, камеры, обновление страницы", { timeout: 240000 }, async (t) => {
+		const { host, owner, player } = await pages(t, "poker-table", use.filmer);
+		const films = process.env.SHOWBASE_WAY !== "server";
+		const cards = () => player.read(() => [...document.querySelectorAll(".chair.own .cards .card")].map((card) => card.getAttribute("aria-label")));
+		const turn = (page) => page.read(() => ({ mine: document.body.classList.contains("mine"), mark: document.body.dataset.mark, stage: document.querySelector(".stage").dataset.stage }));
+		/** A picture of somebody else that moves. */
+		const film = async (page, who) => {
+			for (const end = Date.now() + 40000; !(await page.read(() => [...document.querySelectorAll(".stage .tile video")].some((v) => !v.hidden && v.videoWidth > 0 && v.currentTime > 0))); await sleep(300))
+				assert.ok(Date.now() < end, `${who} sees the camera of the other`);
+		};
+		await owner.goto(host.links.local_owner);
+		await owner.see({ css: "button", part: "Рассадить случайно" });
+		await player.goto(host.links.player);
+		await player.click(button("Хочу за стол"));
+		await owner.see({ css: "#rail .people li", part: "Игрок" });
+		await owner.click(button("Рассадить случайно"));
+		await player.see({ css: "body", part: "Вы за столом" });
+		// By chance only the guests are seated: the organizer sits down by the button next to the own name.
+		await owner.click({ css: "#rail .people button", text: "Посадить", enabled: true });
+		await owner.see({ css: ".chair.own" });
+		if (films) {
+			await owner.click({ css: "button[aria-label='Включить камеру']" });
+			await film(player, "The player");
+			// The organizer's own picture is on the page too: with the player's there are two.
+			if (["chrome", "msedge", "firefox"].includes(engine)) {
+				await player.click({ css: "button[aria-label='Включить камеру']" });
+				for (const end = Date.now() + 40000; (await owner.read(() => [...document.querySelectorAll(".stage .tile video")].filter((v) => !v.hidden && v.videoWidth > 0 && v.currentTime > 0).length)) < 2; await sleep(300))
+					assert.ok(Date.now() < end, "The organizer sees the camera of the player");
+			}
+		} else {
+			await player.click({ css: "button[aria-label='Включить камеру']" });
+			await player.see({ css: "body", part: "играем без них" });
+		}
+		await owner.click({ css: "#rail button", text: "Начать турнир", enabled: true });
+		await player.see({ css: ".chair.own .cards .card" });
+		const dealt = await cards();
+		assert.equal(new Set(dealt).size, 2);
+		// Both agree with everything until the cards are open; the phone reloads its page in the middle.
+		let moves = 0;
+		for (const end = Date.now() + 120000; ; await sleep(150)) {
+			assert.ok(Date.now() < end, "The hand comes to its end");
+			const [one, two] = [await turn(owner), await turn(player)];
+			if ([one.stage, two.stage].includes("done")) break;
+			const page = one.mine ? owner : two.mine ? player : undefined;
+			if (!page) continue;
+			if (++moves === 3) {
+				await player.reload();
+				await player.see({ css: ".chair.own .cards .card" });
+				assert.deepEqual(await cards(), dealt, "The same cards after a reload");
+				continue;
+			}
+			const { mark } = await turn(page);
+			await page.click({ css: ".move.check, .move.call", enabled: true });
+			for (const until = Date.now() + 15000; (await turn(page)).mark === mark; await sleep(100)) assert.ok(Date.now() < until, "The move is taken");
+		}
+		await player.see({ css: ".chair:not(.own) .cards .card[data-suit]" });
+		if (films) await film(player, "The player after a reload");
 		await direct(host);
 	});
 
