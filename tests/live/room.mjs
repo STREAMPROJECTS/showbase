@@ -105,16 +105,23 @@ async function gather(program, count = guests, ms = 15 * 60000) {
 	return list;
 }
 /** The program of the lobby falls in the middle of a round: it comes back by itself with everything. */
-async function fall(program) {
+async function fall(program, scene) {
 	const { execFileSync } = await import("node:child_process");
 	const rows = JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command",
 		`@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${program.child.pid}" | Where-Object { $_.CommandLine -like '*host-cli*' } | Select-Object -ExpandProperty ProcessId) | ConvertTo-Json -Compress`], { encoding: "utf8" }) || "[]");
 	const [pid] = [rows].flat();
 	assert.ok(pid, "The process of the lobby was not found");
 	const before = program.here().length, from = Date.now();
+	// Whatever happens to the program, the stream shows no word about the network.
+	const seen = new Set();
+	const watch = setInterval(() => void scene?.evaluate(() => document.body.innerText).then((text) => {
+		const words = text.match(/Связь с ведущим|Подключаемся|Соединение|не в сети/);
+		if (words) seen.add(words[0]);
+	}, () => {}), 200);
 	process.kill(pid);
 	await program.until(() => program.state.recovering || !program.state.online, "the fall", 10000);
-	await program.until(() => program.state.online && program.here().length >= before, "everybody after the fall", 90000);
+	await program.until(() => program.state.online && program.here().length >= before, "everybody after the fall", 90000).finally(() => clearInterval(watch));
+	assert.deepEqual([...seen], [], "The stream was told about the network");
 	note(`${program.id}: the program of the lobby fell; everybody was back in ${((Date.now() - from) / 1000).toFixed(1)} s — ${program.lines()}`);
 }
 
@@ -141,7 +148,7 @@ const play = {
 			const from = Date.now();
 			if (crash && n === 0) {
 				await sleep(15000);
-				await fall(program);
+				await fall(program, scene);
 			}
 			while ((await phase(owner)) !== "done") {
 				if (Date.now() - from > 5 * 60000) {
@@ -177,7 +184,7 @@ const play = {
 				await operator.locator("#numberInput").fill(String(number));
 				await operator.locator("#numberInput").press("Enter");
 				drawn++;
-				if (crash && round === 2 && drawn === 20) await fall(program);
+				if (crash && round === 2 && drawn === 20) await fall(program, scene);
 				await sleep(1100);
 			}
 			for (const end = Date.now() + 20000; !/ЛОТО/.test(await title.innerText()) && Date.now() < end; ) await sleep(300);

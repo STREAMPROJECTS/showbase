@@ -856,6 +856,8 @@
 	// ---- notices and the first choice of a player on the site ----
 	let box;
 	function notice(text, busy) {
+		// The viewers of the stream have nothing to do with a line that is being looked for; the organizer's window tells of it.
+		if (role === "overlay" && busy) return hideNotice();
 		if (!document.body) return document.addEventListener("DOMContentLoaded", () => notice(text, busy), { once: true });
 		box ??= document.body.appendChild(Object.assign(document.createElement("div"), { className: "sb-notice" }));
 		box.textContent = text;

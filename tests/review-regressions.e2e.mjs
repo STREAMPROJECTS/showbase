@@ -549,8 +549,8 @@ test("SIGame: a page opened anew in the middle of its own turn still has the tur
 test("SIGame: the table says why it stands still, and a player the organizer has removed reads it on the whole page", { timeout: 110000 }, async (t) => {
 	const { links, open, owner, start, host, data, again } = await room(t, "quiz-board");
 	const guests = [];
-	for (const name of ["GuestLeft", "GuestStays"]) guests.push(await open(links.player, name));
-	const [left, stays] = guests;
+	for (const name of ["GuestLeft", "GuestStays", "GuestLate"]) guests.push(await open(links.player, name));
+	const [left, stays, late] = guests;
 	for (const guest of guests) await guest.getByText("Ведущий ещё выбирает пак").waitFor();
 	await choosePack(owner);
 	await start.click();
@@ -565,6 +565,19 @@ test("SIGame: the table says why it stands still, and a player the organizer has
 	await sleep(6000);
 	assert.ok(await removed.isVisible(), "The reason has disappeared from the page");
 	assert.ok(await stays.locator(".si-wait").isHidden(), "The other player was told as well");
+	// This one cannot get through until the next game is on.
+	await late.getByRole("button", { name: "Готов к игре" }).click();
+	const old = late.getByRole("button", { name: "Отмена готовности" });
+	await old.waitFor();
+	await late.evaluate(() => {
+		const line = window.WebSocket;
+		window.WebSocket = class extends line {
+			constructor() {
+				super("ws://127.0.0.1:9/");
+			}
+		};
+		window.lineBack = () => (window.WebSocket = line);
+	});
 	host.child.kill();
 	const notice = stays.locator("#table .pauseLogo.warning");
 	await notice.waitFor();
@@ -579,6 +592,11 @@ test("SIGame: the table says why it stands still, and a player the organizer has
 	await owner.getByRole("button", { name: "Начать игру" }).click();
 	await stays.getByRole("button", { name: "Готов к игре" }).waitFor({ timeout: 30000 });
 	await owner.getByRole("button", { name: "Готов к игре" }).waitFor({ timeout: 30000 });
+	// The page still has the table of the game that is gone: it has to notice that this is another one.
+	assert.ok(await old.isVisible());
+	await late.evaluate(() => window.lineBack());
+	await late.getByRole("button", { name: "Готов к игре" }).waitFor({ timeout: 30000 });
+	assert.ok(await owner.getByText("GuestLate").first().isVisible());
 	if (process.env.SHOTS) {
 		await sleep(1500);
 		await left.screenshot({ path: `${process.env.SHOTS}/removed.png` });

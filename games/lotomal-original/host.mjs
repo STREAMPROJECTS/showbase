@@ -189,6 +189,8 @@ export function openOriginalLab(directory) {
 				() => {
 					for (const [key, until] of screen.grants)
 						if (until <= Date.now()) screen.grants.delete(key);
+					// The clock of the computer may have been set back a little: the invitation is looked at again.
+					if (screen.grants.size) return arm(Math.min(...screen.grants.values()));
 					if (
 						role !== "owner" &&
 						!screen.grants.size &&

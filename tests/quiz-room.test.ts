@@ -227,6 +227,40 @@ test("a person who drops out keeps the seat for a moment, then the seat is free"
 	await until("the new player", () => other.seat()?.role === "Player");
 }, 60_000);
 
+test("the table grows for those who come between «Начать игру» and the first question, up to the organizer's number", async () => {
+	const dir = await temp();
+	const { app } = lobby(dir);
+	const host = screen(app, "local/owner", owner);
+	const anya = screen(app, "a", player("a", "Аня"));
+	await savePack(app, host, dir);
+	expect(await host.send("settings", { players: 3 })).toMatchObject({ ok: true });
+	expect(await host.send("start")).toMatchObject({ ok: true });
+	await until("the first seats", () => host.seat()?.result === "Success" && anya.seat()?.role === "Player");
+	const first = host.lobby()?.game;
+	expect(first).toMatch(/^[0-9a-f]{16}$/);
+	// Two at once, one of them with a page that opens again at the same moment.
+	const borya = screen(app, "b", player("b", "Боря"));
+	app.disconnect("b");
+	const again = screen(app, "b2", player("b", "Боря"));
+	const vera = screen(app, "c", player("c", "Вера"));
+	await until("the late players", () => again.seat()?.result === "Success" && vera.seat()?.result === "Success");
+	expect([again.seat()?.role, vera.seat()?.role]).toEqual(["Player", "Player"]);
+	expect(borya.seat()).toBeUndefined();
+	const gosha = screen(app, "d", player("d", "Гоша"));
+	await until("one too many", () => gosha.seat()?.result === "Success");
+	expect(gosha.seat()?.role).toBe("Viewer");
+	const table = () => host.lobby()?.persons?.filter((p) => p.Role === "Player").map((p) => p.Name).sort();
+	await until("the table", () => table()?.length === 3);
+	expect(table()).toEqual(["Аня", "Боря", "Вера"]);
+	// The next game has another number: a page that was away between the two knows that its table is an old one.
+	expect(await host.send("stop")).toMatchObject({ ok: true });
+	await until("the end", () => host.lobby()?.running === false);
+	expect(host.lobby()?.game).toBeNull();
+	expect(await host.send("start")).toMatchObject({ ok: true });
+	await until("another game", () => typeof host.lobby()?.game === "string");
+	expect(host.lobby()?.game).not.toBe(first);
+});
+
 test("the lobby without an engine, the restart notice and frame parts", async () => {
 	const dir = await temp();
 	const { app } = lobby(dir, { helper: null });

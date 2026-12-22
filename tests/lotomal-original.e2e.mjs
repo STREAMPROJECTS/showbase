@@ -265,6 +265,22 @@ test("original Lotomal from Host: role projections, original controls, victory a
 		);
 		assert.equal(originalResult.lobby.status, "finished");
 		assert.equal(originalResult.leaderboard[0].rank, 1);
+		// The name of the winner is read by the whole stream: nothing of the scene may lie over it, in a source of any size.
+		for (const [width, height] of [[1920, 1080], [1280, 720], [800, 600], [420, 700]]) {
+			await overlay.setViewportSize({ width, height });
+			await overlay.reload();
+			await overlay.locator("#winnerCard").waitFor();
+			await overlay.waitForTimeout(400);
+			const seen = await overlay.evaluate(() => {
+				const name = document.querySelector("#winnerName");
+				const box = name.getBoundingClientRect();
+				const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+				const [a, b] = [document.querySelector("#winnerCard"), document.querySelector("#panel")].map((e) => e.getBoundingClientRect());
+				return { name: name.textContent, free: top === name, apart: !b.width || a.right <= b.left || b.right <= a.left, inside: a.left >= 0 && a.right <= innerWidth };
+			});
+			assert.ok(seen.name && seen.free && seen.apart && seen.inside, `${width}x${height}: ${JSON.stringify(seen)}`);
+			if (process.env.SHOTS) await overlay.screenshot({ path: `${process.env.SHOTS}/winner-${width}.png` });
+		}
 		if (studio) {
 			await studio.frame(numbers.at(-1));
 			console.log("Verified original OBS Browser Source at 1920x1080 through draw, undo and finish");

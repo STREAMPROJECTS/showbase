@@ -45,6 +45,8 @@ public sealed class Room : IAsyncDisposable
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
     // Who runs the table now: the engine takes table changes only from this person.
     private volatile string host;
+    // Until the game begins, a player who comes after «Начать игру» still gets a place of their own.
+    private volatile bool begun;
     private bool disposed;
 
     // The engine's own computer players: the table's «Сделать ботом» picks from these, as in SIGame, and a
@@ -72,10 +74,14 @@ public sealed class Room : IAsyncDisposable
         game = GameRunner.CreateGame(node, room, time, rules, language, document, new EngineHost(this),
             new NoShare(), Computers(ComputerNames), Computers(["Бот-ведущий"]), [], new NoAvatars(), new NoPin(), null, room.Name);
         game.PersonsChanged += (_, _, _) => Persons();
-        game.Controller.StageChanged += (_, stage, name, current, total) => events.Emit(new JsonObject
+        game.Controller.StageChanged += (_, stage, name, current, total) =>
         {
-            ["op"] = "stage", ["stage"] = stage.ToString(), ["name"] = name, ["current"] = current, ["total"] = total,
-        });
+            begun |= stage is not GameStages.Created;
+            events.Emit(new JsonObject
+            {
+                ["op"] = "stage", ["stage"] = stage.ToString(), ["name"] = name, ["current"] = current, ["total"] = total,
+            });
+        };
         // Run outside the engine lock: leaving takes the same lock.
         game.DisconnectRequested += (sender, name) =>
             _ = Task.Run(() => events.Emit(new JsonObject { ["op"] = "kick", ["name"] = name }));
@@ -163,6 +169,11 @@ public sealed class Room : IAsyncDisposable
                 return ValueTask.CompletedTask;
             };
             client.ConnectTo(node);
+            // «limit» is how many places the organizer allows: the table was laid for those who had come by the start.
+            var places = game.GetInfo().Where(p => p.Role == GameRole.Player).ToArray();
+            if (role == GameRole.Player && !begun && places.Length < ((int?)command["limit"] ?? 0) &&
+                !places.Any(p => !p.IsOnline && string.IsNullOrWhiteSpace(p.Name)))
+                await game.OnMessageReceivedAsync(new Message("CONFIG\nADDTABLE", host, NetworkConstants.GameName));
             var result = await game.AuthenticateAsync(name, (bool?)command["male"] ?? true, back ? GameRole.Viewer : role, null);
             if (result != AuthenticationResult.Ok)
             {

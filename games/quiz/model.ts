@@ -112,6 +112,8 @@ export interface EngineMessage {
 
 export interface LobbyView {
 	running: boolean;
+	/** The number of the running game. A program before 1.0 does not name it. */
+	game?: string | null;
 	ready: boolean;
 	pack: { name: string; authors: string[] } | null;
 	notice: string | null;

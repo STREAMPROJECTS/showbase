@@ -31,6 +31,8 @@ let backlog: EngineMessage[] = [];
 let lastStatus: ShowbaseStatus = { state: "connecting" };
 let ended = false;
 let removed = false;
+/** The game this page sits in. */
+let game: string | undefined;
 const showman = session.role === "owner" || session.role === "admin";
 const lobbyPage = `host.html?room=${encodeURIComponent(session.room)}&role=${session.role}`;
 
@@ -179,6 +181,15 @@ session.onNote((text) => {
 session.onFrame((frame: AppFrame) => {
 	if (frame.lobby) {
 		lobby = frame.lobby;
+		// The organizer has begun another game while this page was away: the table here is of the one that is over.
+		if (lobby.game) {
+			if (game && game !== lobby.game && (removed || (seat && !ended))) {
+				ended = true;
+				location.reload();
+				return;
+			}
+			game = lobby.game;
+		}
 		// The engine keeps a game in memory only. After a fall of the program the room is back and the game is not:
 		// the table must not stand there as if the next question were coming.
 		if (!lobby.running && seat?.result === "Success" && !ended) finish(forMe(lobby.notice ?? "Игра прервалась."));

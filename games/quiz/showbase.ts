@@ -150,6 +150,8 @@ interface Peer {
 	lobbyOnly: boolean;
 }
 interface Running {
+	/** Tells one game from the next: a page that was away between the two still has the old table. */
+	id: string;
 	helper: Helper;
 	pack: StoredPack;
 	ready: boolean;
@@ -288,6 +290,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		const pack = packOf(lobby.packId);
 		const common = {
 			running: !!game,
+			game: game?.id ?? null,
 			ready: !!game?.ready,
 			pack: pack ? { name: pack.name, authors: pack.authors } : null,
 			notice: lobby.notice ?? null,
@@ -464,7 +467,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		member.attempts++;
 		const seat = member.seat === "Player" ? placeFor(member.key, game) : undefined;
 		member.place = seat?.seat;
-		game.helper.send({ op: "join", peer: member.id, name: member.name, role: member.seat, male: true, ...seat });
+		game.helper.send({ op: "join", peer: member.id, name: member.name, role: member.seat, male: true, limit: lobby.players, ...seat });
 	}
 	const places = (running: Running) => running.persons.filter((p) => p.Role === "Player");
 	/**
@@ -631,6 +634,7 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		const command = options.helper === null ? undefined : (options.helper ?? findHelper());
 		if (!command) throw new QuizError("NO_ENGINE");
 		const running: Running = {
+			id: randomBytes(8).toString("hex"),
 			helper: undefined as unknown as Helper,
 			pack,
 			ready: false,
@@ -666,8 +670,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		});
 		game = running;
 		// As many seats as players already came, up to the organizer's number: an empty seat would get
-		// questions in the original rules. Later players take a free seat or watch. In a rehearsal the engine's
-		// computer players sit beside them.
+		// questions in the original rules. Until the game begins, later players get a seat of their own up to that
+		// number; then they take a free one or watch. In a rehearsal the engine's computer players sit beside them.
 		const people = Math.min(lobby.players, waitingPlayers().length);
 		const computers = Math.min(options.practice ?? 0, Math.max(1, lobby.players - people));
 		running.helper.send({

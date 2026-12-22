@@ -317,6 +317,7 @@
             top: 20px;
             left: 20px;
             width: 560px;
+            max-width: calc(100% - 40px);
             padding: 26px 30px 28px;
             border-radius: 28px;
             background: rgba(20, 16, 36, 0.88);
@@ -457,6 +458,19 @@
         let reconnectDelay = 1000;
 
         let status = 'waiting';
+        // The barrels of the round stay in their corner after «ЛОТО!»: the winner's card stands beside them. In a source
+        // too narrow for both the name of the winner is what matters.
+        function placeWinner() {
+            const card = document.getElementById('winnerCard');
+            const panel = document.getElementById('panel');
+            card.style.left = '';
+            if (card.hidden || panel.style.display === 'none') return;
+            const barrels = panel.getBoundingClientRect();
+            const own = card.getBoundingClientRect();
+            if (barrels.left >= own.right || barrels.right <= own.left) return;
+            if (barrels.right + 20 + own.width <= window.innerWidth) card.style.left = (barrels.right + 20) + 'px';
+            else panel.style.display = 'none';
+        }
         // The lobby card shows while players gather; the barrels take over once the round starts.
         function renderLobby(state) {
             if (state.status) status = state.status;
@@ -466,6 +480,7 @@
                 document.getElementById('winnerName').textContent = state.winnerName;
                 document.getElementById('winnerCard').hidden = status !== 'finished';
             }
+            placeWinner();
             if (typeof state.playerCount !== 'number') return;
             document.getElementById('lobbyCount').textContent = state.playerCount;
             const list = document.getElementById('lobbyRoster');
@@ -547,6 +562,7 @@
                     grid.appendChild(b);
                 });
             }
+            placeWinner();
         }
 
         // WebSocket: the server pushes only { number_drawn | numbers_updated } with the drawn list (a few hundred bytes).

@@ -1,5 +1,5 @@
 {
-  "host.mjs": "680c7dbfc2793e2780fde300cb510a6130bec948d8b8a65834186f818e226746",
+  "host.mjs": "cffd7035d120d0989c4ab864da946f20bf6eeaddc9e2a15a04169b03e3fca378",
   "public/admin.html": "3d355e5587da072f610d2afb15d4154252c4937ff753876434ca01b0200b73ce",
   "public/appearance.html": "7e34ba349cb9fadbce60b4aa871d81edccce0f4978cc73132f8a31447981d4ea",
   "public/appearance.js": "9ff2caea81fc5c4867162bb302679e4a840a32b4cadfd70cd454767b69d061c9",
@@ -16,7 +16,7 @@
   "public/lotomal-mark.svg": "75dc061a0d3d65d7e3f280f5adb73f980bb0c9e3083a6d29e7969a51cea17d7a",
   "public/Lucide-LICENSE.txt": "1e7290b35280a048667bbf0ebabac1c7fd52a75300e8b2946ac165715997f2bc",
   "public/midnight.webp": "3bd8217a0b9c55707266d38502ca71d29e54b8f722a902b6367ac0422a70f481",
-  "public/overlay.html": "061d94e8bc7195904ac593c0b3abc92d3af529bb752f312c3c77d2d17e2d30c2",
+  "public/overlay.html": "a7eb690d810ffbcd490ac8c50033d8c1a6402451e5da45883d8a302d0eb3d0d0",
   "public/paper.webp": "87bfff571b03a63d1a7eeb8eb411922de80e7ac83ab58213776ad8d134d8c2ab",
   "public/playfair-cyr.woff2": "c108681cba6a9820bff52f4a1a4a1d9edf356b347bd79b7c61e916028e8a8b54",
   "public/playfair-lat.woff2": "e0c764a8e9e1cce92163c55bac4b2ad6cd4cf8c696ce2289ab5c41565e65b7e2",
@@ -36,7 +36,7 @@
   "rules/package.json": "a7f9006b16f687ab9804b8e6d3299626ee5f8709ce5456c3f3f6b6839871464c",
   "rules/rows.js": "957a300cfac8d9336aea3fe8229e52c4d5ebd57d83fdf1e5fb8e94dc21a59645",
   "rules/util.js": "cf6a900108a0e1d6faba10ff374767338a6276117ff91c466ad2fbbc5b1225e4",
-  "showbase-session.js": "4a8567dce134e34f15b70365e5a08b885650cb304fee9d9e899ca8d2e7fd43d6",
+  "showbase-session.js": "3c946e1ac3754cebe8f622c5e7fd8d9324e827b44548776b6244b97a5674b758",
   "showbase.mjs": "58f11ac7a6ad530b3f91ac76ef3eec1bf6ecbec52fb0ff0e31a210ccd5d38d70",
   "state.mjs": "f96c713da82f6440a2822a15a6336fa2bc0aa56da2e904384abdd270beedaacb"
 }
