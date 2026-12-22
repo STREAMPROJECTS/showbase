@@ -30,7 +30,8 @@ jobs:
           - { name: Chrome on Linux, engine: chrome, os: ubuntu-latest, guest: Хром }
           - { name: Edge on Windows, engine: msedge, os: windows-latest, guest: Эдж }
           - { name: Firefox on Linux, engine: firefox, os: ubuntu-24.04, guest: Лиса, install: firefox }
-          - { name: WebKit on macOS, engine: webkit, os: macos-15-intel, guest: Яблоко, install: webkit }
+          # The engine of Safari on Linux: a free Mac may not come for hours, and an evening does not wait.
+          - { name: WebKit on Linux, engine: webkit, os: ubuntu-24.04, guest: Яблоко, install: webkit }
           - { name: Chrome on Android, engine: android, os: ubuntu-latest, guest: Телефон }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

@@ -76,6 +76,8 @@ jobs:
           - { engine: msedge, os: windows-latest, rid: win-x64 }
           # Intel Macs: GitHub drops a job that found no free ARM Mac in fifteen minutes, and on 18 December none did.
           - { engine: webkit, os: macos-15-intel, rid: osx-x64, install: 'webkit' }
+          # The same engine where a machine always comes; Safari itself stays above and below.
+          - { name: webkit on linux, engine: webkit, os: ubuntu-24.04, rid: linux-x64, install: 'webkit' }
           - { engine: safari, os: macos-15-intel, rid: osx-x64 }
           # The simulator's touches never count as a person's, so its Safari stays silent; the sound is heard in Safari above.
           - { engine: ios, os: macos-15-intel, rid: osx-x64, silent: '1' }
