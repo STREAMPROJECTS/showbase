@@ -62,6 +62,11 @@ export class Participants<S, P> {
 		const entry = peer && this.peers.get(peer);
 		const revision = this.room.game.rosterRoles && this.room.revision;
 		if (!this.room.removeGuest(id)) return false;
+		try {
+			this.app?.remove?.(id);
+		} catch {
+			// The person is out of the room whatever the game's own disk says.
+		}
 		if (peer && entry) {
 			this.peers.delete(peer);
 			this.sessions.delete(id);

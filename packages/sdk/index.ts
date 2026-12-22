@@ -67,6 +67,8 @@ export interface RoomApp {
 		relay: boolean,
 	): void;
 	receive(peer: string, payload: unknown): void;
+	/** The organizer removed this person from the room: their place in the game goes too. Comes before `disconnect`. */
+	remove?(actor: string): void;
 	disconnect(peer: string): void;
 	close(): void;
 	/** For the check before a show: whether a round can start right now, and what is missing in the organizer's words. */

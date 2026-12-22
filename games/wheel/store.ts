@@ -51,7 +51,7 @@ export class GameStore {
 			}
 			this.db.exec("COMMIT");
 		} catch (error) {
-			this.db.exec("ROLLBACK");
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw error;
 		}
 	}
@@ -89,7 +89,7 @@ export class TaskList {
 			this.db.exec(fits ? "COMMIT" : "ROLLBACK");
 			return fits;
 		} catch (error) {
-			this.db.exec("ROLLBACK");
+			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw error;
 		}
 	}

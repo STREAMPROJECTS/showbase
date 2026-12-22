@@ -203,6 +203,36 @@ describe("«Поле чудес» with real browsers", { concurrency: 3 }, () =>
 		await shot(viewer, "phone-phrase");
 	});
 
+	test("the second round starts with empty fields, and its first spin turns the wheel", { timeout: 90000 }, async (t) => {
+		const { owner, open, host } = await room(t);
+		const overlay = await open(host.links.local_overlay, scene);
+		const round = async (word) => {
+			await owner.locator(".pick select").first().selectOption("new");
+			await typed(owner, "Пётр");
+			await owner.waitForFunction(() => document.querySelector(".pick select").selectedOptions[0].textContent.startsWith("Пётр"));
+			await nameWord(owner, word, "Задание раунда");
+			await press(owner, "Начать раунд");
+			await until(overlay, "turn");
+			const angle = () => overlay.locator(".wheel g").first().getAttribute("transform");
+			await press(owner, "Крутить барабан");
+			await until(overlay, "spin");
+			const seen = new Set();
+			for (let n = 0; n < 6; n++, await sleep(120)) seen.add(await angle());
+			assert.ok(seen.size > 3, `${word}: the wheel stands still`);
+			await until(owner, "turn", "letter", "open", "box");
+			await press(owner, "Открыть слово и закончить");
+			await press(owner.getByRole("alertdialog"), "Открыть слово");
+			await until(owner, "done");
+			await press(owner, "Следующий раунд");
+			await until(owner, "setup");
+		};
+		await round("Самовар");
+		// The word everybody has just seen is not there to be played once more by a quick press.
+		assert.equal(await owner.getByLabel("Загаданное слово или фраза").inputValue(), "");
+		assert.equal(await owner.getByLabel("Задание, которое видят все").inputValue(), "");
+		await round("Карусель");
+	});
+
 	test("a list of a thousand words opens, and a long list is added at once", { timeout: 60000 }, async (t) => {
 		const hint = "Очень подробное задание. ".repeat(12).trim();
 		const { owner } = await room(t, Array.from({ length: 900 }, () => ({ word: "САМОВАР", hint })));

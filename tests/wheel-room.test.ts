@@ -426,3 +426,16 @@ test("a rehearsal plays a whole game with test players and leaves the words unsp
 	const spent = screen(real.app, "owner", "owner");
 	expect(spent.desk().hall).toEqual([]);
 }, 30_000);
+
+test("a person the organizer removed gives the place in the next round back", async () => {
+	const { app } = lobby(await temp());
+	const owner = screen(app, "owner", "owner");
+	const anya = screen(app, "anya", "player");
+	screen(app, "boris", "player");
+	owner.send("seat", { n: 0, id: "anya" });
+	expect(owner.desk().setup.seats[0]).toMatchObject({ id: "anya", online: true });
+	app.remove?.("anya");
+	app.disconnect(anya.key);
+	expect(owner.desk().setup.seats[0]).toBeNull();
+	expect(owner.desk().hall.map((p) => p.id)).toEqual(["boris"]);
+});

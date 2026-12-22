@@ -492,6 +492,13 @@ export function openWheel(options: WheelOptions): RoomApp {
 			}
 			command(peer, payload);
 		},
+		remove(id) {
+			if (!guests.delete(id) || closed) return;
+			// In a running round the seat stays, the desk answers for it; the place in the next one is free again.
+			const n = state.round ? -1 : state.setup.seats.findIndex((seat) => seat?.id === id);
+			if (n >= 0) set(setSeat(state, n, null));
+			everyone();
+		},
 		disconnect(key) {
 			const peer = peers.get(key);
 			peers.delete(key);

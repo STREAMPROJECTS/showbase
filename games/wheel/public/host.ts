@@ -16,8 +16,8 @@ let clock = { stop: () => {} };
 /** Presses on their way to the Host, in the order they were made. */
 let queue: Promise<unknown> = Promise.resolve();
 const underway = new Set<string>();
-/** The word and the task as the Host has them: the fields follow only when the Host's copy changes. */
-let sent = { word: "", hint: "" };
+/** The word and the task as the Host has them: the fields follow only when the Host's copy changes. A round takes them away. */
+let sent: { word: string; hint: string } | undefined = { word: "", hint: "" };
 let adding = false;
 /** A part of the page is drawn anew only when its own data changed: an open list or a pressed button stays. */
 const drawn = new Map<string, string>();
@@ -87,7 +87,7 @@ function setup(g: GameView, d: DeskView) {
 	const root = byId("setup");
 	const choosing = document.activeElement instanceof HTMLSelectElement && root.contains(document.activeElement);
 	if (!changed("setup", g.title, g.finalists, g.real, g.solid, d.setup, d.word, choosing || d.hall)) return;
-	if (sent.word !== (d.word ?? "") || sent.hint !== d.setup.hint) {
+	if (sent?.word !== (d.word ?? "") || sent.hint !== d.setup.hint) {
 		sent = { word: d.word ?? "", hint: d.setup.hint };
 		word.value = sent.word;
 		hint.value = sent.hint;
@@ -292,7 +292,12 @@ function draw() {
 	byId("setup").hidden = g.phase !== "setup";
 	byId("round").hidden = g.phase === "setup";
 	if (g.phase === "setup") setup(g, d);
-	else round(g, d);
+	else {
+		// A word typed by hand was played: the next round begins with empty fields.
+		sent = undefined;
+		drawn.delete("setup");
+		round(g, d);
+	}
 	hall(d);
 	words(d);
 	journal(d);

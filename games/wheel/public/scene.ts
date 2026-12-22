@@ -64,7 +64,8 @@ export class Wheel {
 	readonly el = h("div", { class: "wheel", "aria-hidden": true });
 	private disc = svg("g", {});
 	private angle = 0;
-	private spun = -1;
+	/** The spin shown last: its number starts anew with every round. */
+	private spun = "";
 	private landed: number | null = null;
 	private frame = 0;
 	constructor(private tick: () => void = () => {}) {
@@ -92,10 +93,10 @@ export class Wheel {
 		this.disc.setAttribute("transform", `rotate(${angle.toFixed(2)})`);
 		if (Math.round(angle / step) !== before) this.tick();
 	}
-	private go(index: number, until: number, length: number, now: () => number, turns: number) {
+	private go(index: number, until: number, length: number, now: () => number, turns: number, n = 0) {
 		cancelAnimationFrame(this.frame);
 		// The same stop on every screen, a little off the middle of the sector like a real wheel.
-		const lean = (((this.spun * 7919) % 9) - 4) * (step / 14);
+		const lean = (((n * 7919) % 9) - 4) * (step / 14);
 		const from = this.angle;
 		const to = from + turns * 360 + ((((-index * step + lean - from) % 360) + 360) % 360);
 		const move = () => {
@@ -108,10 +109,11 @@ export class Wheel {
 	}
 	show(game: GameView, now: () => number) {
 		const { spin, sector } = game;
-		if (spin && spin.n + game.seats.length * 1000 !== this.spun) {
-			this.spun = spin.n + game.seats.length * 1000;
+		const spun = spin ? `${game.mark?.split(".")[0]}/${spin.n}` : "";
+		if (spin && spun !== this.spun) {
+			this.spun = spun;
 			this.landed = spin.index;
-			this.go(spin.index, spin.until, spinMs, now, 5);
+			this.go(spin.index, spin.until, spinMs, now, 5, spin.n);
 		} else if (sector !== null && sector !== this.landed && game.phase !== "spin") {
 			// The sector of a real wheel: ours only points at it.
 			this.landed = sector;
