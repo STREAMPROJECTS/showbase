@@ -92,7 +92,12 @@ try {
 		await sleep(250);
 	}
 	console.log("ready");
-	await assert.rejects(connect("room", "000000FF"), /404/);
+	// A closed lobby: the page of a player hears it in words, the program of an organizer sees the status.
+	const lost = await connect("room", "000000FF");
+	const goodbye = once(lost.ws, "close", { signal: AbortSignal.timeout(4000) });
+	assert.deepEqual(await lost.next(), { v: 1, type: "reject", code: "ROOM_NOT_FOUND" });
+	assert.equal((await goodbye)[0], 4003);
+	await assert.rejects(connect("host", "000000FF"), /404/);
 
 	// A Host before 0.7 reads the answer strictly and never gives its game to the server.
 	const old = await register("direct-only");
@@ -121,7 +126,10 @@ try {
 		return guest;
 	}));
 	const peers = [];
-	while (peers.length < crowd) peers.push((await host.next((m) => m.type === "attach")).peer);
+	while (peers.length < crowd)
+		peers.push((await host.next((m) => m.type === "attach").catch((error) => {
+			throw Error(`${peers.length} of ${crowd} came in; the others were told: ${JSON.stringify(guests.flatMap((guest) => guest.frames)).slice(0, 500)}`, { cause: error });
+		})).peer);
 	console.log(JSON.stringify({ guests: crowd, withinMs: Math.round(performance.now() - started), entryP50: percentile(entry, 0.5), entryP95: percentile(entry, 0.95), questionsToDatabase: questions - asked }));
 	assert.ok(questions - asked < 10, "The crowd must not turn into questions to the database");
 

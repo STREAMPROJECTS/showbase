@@ -736,6 +736,9 @@ body[data-page="player"].mine[data-phase="box"] #wheel {
 }
 .words li {
 	display: grid;
+	/* Up to a thousand rows: those out of sight are not laid out. */
+	content-visibility: auto;
+	contain-intrinsic-size: auto 130px;
 }
 .words .who small {
 	white-space: normal;

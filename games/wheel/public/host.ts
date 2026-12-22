@@ -231,21 +231,26 @@ function hall(d: DeskView) {
 	].filter(present));
 }
 const pasted = h("textarea", { rows: 6, maxlength: 12000, "aria-label": "Слова с заданиями", placeholder: "Самовар — в нём кипятят воду для чая\nМаяк — светит кораблям" });
+/** The rows of the list: up to a thousand, so they are made anew only when the words change. */
+let rows: HTMLElement | undefined;
 function words(d: DeskView) {
-	if (!changed("words", d.owner, d.tasks, adding, game?.phase === "setup")) return;
-	byId("words").hidden = !d.owner;
 	const list = d.tasks ?? [];
+	const fresh = changed("tasks", d.tasks, game?.phase === "setup");
+	if (fresh)
+		rows = h("ul", { class: "people words" }, ...list.map((t) => h("li", {},
+			h("span", { class: "who" }, h("b", { text: t.word }), h("small", { text: `${t.used ? "уже было · " : ""}${t.hint}` })),
+			h("span", { class: "row-buttons" },
+				button("Загадать", () => send("task-pick", { id: t.id }), { disabled: game?.phase !== "setup" }),
+				button("Удалить", async () => {
+					if (await confirmDialog({ title: "Удалить слово?", text: `«${t.word}» пропадёт из списка.`, action: "Удалить", danger: true })) await send("task-del", { id: t.id });
+				}, { class: "ghost" })))));
+	if (!changed("words", d.owner, adding) && !fresh) return;
+	byId("words").hidden = !d.owner;
 	const focused = document.activeElement === pasted;
 	byId("words").replaceChildren(...[
 		h("h2", {}, "Мои слова ", h("span", { class: "count", text: String(list.length) })),
-		list.length
-			? h("ul", { class: "people words" }, ...list.map((t) => h("li", {},
-				h("span", { class: "who" }, h("b", { text: t.word }), h("small", { text: `${t.used ? "уже было · " : ""}${t.hint}` })),
-				h("span", { class: "row-buttons" },
-					button("Загадать", () => send("task-pick", { id: t.id }), { disabled: game?.phase !== "setup" }),
-					button("Удалить", async () => {
-						if (await confirmDialog({ title: "Удалить слово?", text: `«${t.word}» пропадёт из списка.`, action: "Удалить", danger: true })) await send("task-del", { id: t.id });
-					}, { class: "ghost" })))))
+		list.length && rows
+			? rows
 			: h("p", { class: "quiet", text: "Подготовьте слова заранее. Список хранится на этом компьютере и виден только вам." }),
 		adding
 			? h("form", { class: "adding", onsubmit: (event) => {
