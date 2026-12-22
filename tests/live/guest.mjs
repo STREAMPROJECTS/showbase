@@ -129,7 +129,11 @@ try {
 				failures.push(`${game}: the lobby never ended`);
 				break;
 			}
-			if (/Ведущий сейчас не в сети|Связь с ведущим прервалась|Подключаемся снова/.test(text)) {
+			// The quiz keeps every break in its chat: there only the table and the waiting page tell of this moment.
+			const line = game === "quiz-board"
+				? await page.evaluate(() => [...document.querySelectorAll("#table .pauseLogo, .si-wait:not([hidden])")].map((e) => e.innerText).join(" ")).catch(() => "")
+				: text;
+			if (/Ведущий сейчас не в сети|Связь с ведущим прервалась|Подключаемся снова|Соединение (потеряно|с сервером разорвано)/.test(line)) {
 				if (!lost) away++;
 				lost ||= Date.now();
 				if (Date.now() - lost > 90000) {
