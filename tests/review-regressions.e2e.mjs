@@ -516,6 +516,28 @@ test("SIGame plays the sound and the video of a pack to a player away from the o
 	assert.equal(await player.getByText(/не поддерживается|не удалось|Ошибка/i).count(), 0, await player.evaluate(() => document.body.innerText));
 });
 
+test("SIGame: a page opened anew in the middle of its own turn still has the turn", { timeout: 110000 }, async (t) => {
+	const { links, open, owner, start } = await room(t, "quiz-board");
+	const player = await open(links.player, "PlayerQA");
+	await player.getByText("Ведущий ещё выбирает пак").waitFor();
+	await choosePack(owner);
+	await start.click();
+	await owner.waitForURL(/\/quiz\/\?room=/, { waitUntil: "commit" });
+	await toTheBoard(player, owner);
+	const question = player.locator(".roundTable.selectable .questHeader.active", { hasText: "100" }).first();
+	await question.waitFor({ timeout: 30000 });
+	await player.reload();
+	await question.click({ timeout: 10000 });
+	await player.locator("button.can-press:enabled").click({ timeout: 30000 });
+	const yes = owner.locator("button.validationButton.acceptButton:visible").first();
+	await yes.waitFor();
+	await owner.reload();
+	await yes.waitFor({ timeout: 10000 });
+	// In a narrow panel the original client lays «×0.5» and «×2» over «Да»: press «Да» itself.
+	await yes.evaluate((button) => button.click());
+	await owner.getByText("PlayerQA: +100").first().waitFor();
+});
+
 test("Lotomal has no spectator link and gives a new account its own card", async (t) => {
 	const { links, open, owner, start } = await room(t, "lotomal");
 	assert.equal(links.spectator, undefined, "Lotomal's audience watches the stream (ADR 0027)");

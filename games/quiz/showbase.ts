@@ -93,6 +93,9 @@ const mediaAddress = /https:\/\/sbm\.invalid\/([0-9a-f]{64})/g;
 const heavyBytes = 200 * 1024;
 const heavyTypes = new Set(["image/png", "image/jpeg", "image/bmp"]);
 const graceMs = 45_000;
+/** Requests of the engine to one person, and what a person answers them with. */
+const asking = new Set(["CHOOSE", "ANSWER", "ORAL_ANSWER", "ASK_SELECT_PLAYER", "ASK_STAKE", "VALIDATION2"]);
+const deciding = new Set(["CHOICE", "DELETE", "ANSWER", "SELECT_PLAYER", "SET_STAKE", "ISRIGHT"]);
 const sharedStorage = new Storage();
 
 class QuizError extends Error {
@@ -127,6 +130,10 @@ interface Member {
 	/** Which copy of a file this person is taking: parts of two different copies would not make a picture. */
 	copies: Map<string, number>;
 	outbox: Message[];
+	/** What the engine has asked of this person and not taken back: a choice, an answer, a stake. */
+	asks: Message[];
+	/** The page has asked for the state of the table; the engine tells it from STAGE_INFO on. */
+	telling: boolean;
 	/** The place asked from the engine, while it answers. */
 	place?: number | undefined;
 	leave?: ReturnType<typeof setTimeout> | undefined;
@@ -374,6 +381,38 @@ export function openQuiz(options: QuizOptions): QuizApp {
 		}
 	}
 
+	// ---- a turn survives a broken line ----
+	// The engine tells whoever comes back what is on the table and whether the button may be pressed. Its requests go
+	// out once: a page opened anew, or away at that moment, lost the choice, the answer or the stake, and the showman
+	// lost «Да» and «Нет» while a player was answering aloud.
+	/** One system message for this person, on its way to the page. */
+	function noteAsk(member: Member, message: Message) {
+		const kind = message.Text.split("\n", 1)[0] as string;
+		if (kind === "CANCEL" || kind === "STAGE" || kind === "STOP") member.asks = [];
+		else if (kind === "ASK_VALIDATE") member.asks = [...member.asks.filter((ask) => ask.Text.startsWith("ASK_VALIDATE\n")), message];
+		else if (asking.has(kind)) member.asks = [message];
+		else if (kind === "STAGE_INFO") member.telling = true;
+		else if (kind === "PAUSE" && member.telling) {
+			member.telling = false;
+			// The rest of the state comes in the same breath; the request goes after it.
+			if (member.asks.length) setTimeout(() => askAgain(member), 100);
+		}
+	}
+	function askAgain(member: Member) {
+		if (closed || member.state !== "joined" || !member.asks.length || !members.has(member.key)) return;
+		// Answers to judge add up on the page: an open page would have each of them twice.
+		if (member.asks[0]?.Text.startsWith("ASK_VALIDATE\n")) queue(member, { IsSystem: true, Sender: "@", Text: "CANCEL" });
+		for (const ask of member.asks) queue(member, ask);
+	}
+	/** The person has decided: the engine takes the first word and does not always say CANCEL. */
+	function noteDecision(member: Member, text: string) {
+		const [kind, value] = text.split("\n");
+		if (kind === "VALIDATE") {
+			const done = member.asks.findIndex((ask) => ask.Text.split("\n")[2] === value);
+			if (done >= 0) member.asks = member.asks.filter((_, i) => i !== done);
+		} else if (deciding.has(kind as string)) member.asks = [];
+	}
+
 	// ---- seats ----
 	function memberKey(actor: QuizActor) {
 		if (actor.role === "owner" || actor.role === "admin") return "showman";
@@ -407,6 +446,8 @@ export function openQuiz(options: QuizOptions): QuizApp {
 				grants: new Set(),
 				copies: new Map(),
 				outbox: [],
+				asks: [],
+				telling: false,
 			};
 			members.set(key, member);
 		}
@@ -521,7 +562,9 @@ export function openQuiz(options: QuizOptions): QuizApp {
 						if (seat === gone) running.away.delete(key);
 						else if (seat > gone) running.away.set(key, seat - 1);
 				}
-				return queue(member, { IsSystem: event.system !== false, Sender: String(event.sender ?? "@"), Text: event.text });
+				const message = { IsSystem: event.system !== false, Sender: String(event.sender ?? "@"), Text: event.text };
+				if (message.IsSystem) noteAsk(member, message);
+				return queue(member, message);
 			}
 			case "persons":
 				running.persons = (event.persons ?? []).map((p) => ({
@@ -783,7 +826,10 @@ export function openQuiz(options: QuizOptions): QuizApp {
 					if (!game || member?.state !== "joined") throw new QuizError("NOT_SEATED");
 					if (typeof payload.text !== "string" || !payload.text || payload.text.length > 16000) throw new QuizError("BAD_COMMAND");
 					if (member.key === "showman" && payload.text.startsWith("UNBAN\n")) pardon(payload.text.split("\n")[1] as string);
-					else game.helper.send({ op: "send", peer: member.id, text: payload.text });
+					else {
+						noteDecision(member, payload.text);
+						game.helper.send({ op: "send", peer: member.id, text: payload.text });
+					}
 					if (member.key === "showman" && payload.text === "INFO" && game.removed.size)
 						tellShowman(["BANNEDLIST", ...[...game.removed].flatMap(([id, gone]) => [id, gone.name])].join("\n"));
 					return answer(peer, cid, { ok: true });

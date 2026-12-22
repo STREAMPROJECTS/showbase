@@ -108,3 +108,60 @@ test("a player the organizer sent away stays away until the organizer lets them 
 	app.remove("b");
 	await until("the place to free at once", () => seats().join() === "Аня,", 5000);
 }, 60_000);
+
+test("whoever comes back in the middle of their own turn is asked again and has it", async () => {
+	const { app, anya, borya } = await table({ grace: 20_000 });
+	const heard = (page: ReturnType<typeof screen>, start: string) => page.texts().filter((t) => t === start || t.startsWith(`${start}\n`));
+	const moved = <T>(what: string, check: () => T | undefined | false) =>
+		until(what, () => check() || void app.receive("local/owner", { op: "si", cid: `m${Math.random()}`, text: "MOVE\n1" }), 60_000);
+	/** The page closes and opens anew, as after F5 or in another network; the table asks for its state. */
+	let pages = 0;
+	const again = async (old: string, actor: Parameters<typeof screen>[2]) => {
+		app.disconnect(old);
+		await wait(300);
+		const key = `${old.startsWith("local/") ? "local/" : ""}again${++pages}`;
+		const page = screen(app, key, actor);
+		expect(page.seat()).toMatchObject({ result: "Success" });
+		await page.send("si", { text: "INFO" });
+		return { page, key };
+	};
+	// Боря has the lowest score and chooses first.
+	await moved("the choice of Боря", () => heard(borya, "CHOOSE").length);
+	const chooser = await again("b1", player("b", "Боря"));
+	await until("the choice asked again", () => heard(chooser.page, "CHOOSE").length, 5000);
+	expect(chooser.page.texts().findIndex((t) => t.startsWith("CHOOSE"))).toBeGreaterThan(chooser.page.texts().findIndex((t) => t.startsWith("TABLE")));
+	await chooser.page.send("si", { text: "CHOICE\n0\n0" });
+	await until("the button", () => heard(anya, "TRY").length, 40_000);
+	// Аня answers aloud, as a new lobby is set: the showman has «Да» and «Нет» while she speaks.
+	await anya.send("si", { text: "I" });
+	await until("the answer of Аня", () => heard(anya, "ORAL_ANSWER").length);
+	const speaker = await again("a1", player("a", "Аня"));
+	await until("the answer asked again", () => heard(speaker.page, "ORAL_ANSWER").length, 5000);
+	const showman = await again("local/owner", owner);
+	await until("the decision asked again", () => heard(showman.page, "VALIDATION2").length, 5000);
+	await showman.page.send("si", { text: "ISRIGHT\n+" });
+	await until("the points", () => heard(speaker.page, "PERSON").some((t) => t.startsWith("PERSON\n+\n0\n100")));
+	// What has been decided is not asked once more.
+	const judge = await again(showman.key, owner);
+	await until("the state", () => heard(judge.page, "PAUSE").length);
+	await wait(500);
+	expect(heard(judge.page, "VALIDATION2")).toEqual([]);
+
+	// The same with an answer in writing.
+	await judge.page.send("si", { text: "SET_OPTIONS\nOral\nFalse" });
+	await until("the choice of Аня", () => heard(speaker.page, "CHOOSE").length, 40_000);
+	const writing = await again(speaker.key, player("a", "Аня"));
+	await until("the choice asked again", () => heard(writing.page, "CHOOSE").length, 5000);
+	await writing.page.send("si", { text: "CHOICE\n0\n1" });
+	await until("the button", () => heard(writing.page, "TRY").length, 40_000);
+	await writing.page.send("si", { text: "I" });
+	await until("the field for the answer", () => heard(writing.page, "ANSWER").length);
+	const writer = await again(writing.key, player("a", "Аня"));
+	await until("the field asked again", () => heard(writer.page, "ANSWER").length, 5000);
+	await writer.page.send("si", { text: "ANSWER\nсемь или девять" });
+	await until("the decision", () => heard(judge.page, "VALIDATION2").length);
+	const last = await again(writer.key, player("a", "Аня"));
+	await until("the state", () => heard(last.page, "PAUSE").length);
+	await wait(500);
+	expect(heard(last.page, "ANSWER")).toEqual([]);
+}, 110_000);
