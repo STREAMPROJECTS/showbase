@@ -317,3 +317,110 @@ test("a rehearsal plays by itself with test players", async () => {
 	for (const f of owner.frames) if (f.game?.phase === "play") expect(chips(f.game)).toBe(20_000);
 	expect(rounds.length).toBe(owner.game().phase === "over" ? 1 : 0);
 });
+
+// ---- found by a review of the finished game ----
+/** Everybody but one throws the cards away. */
+function thrown(people: Screen[]) {
+	while (active(people)) active(people).press("fold");
+}
+test("the cards of somebody who has left are not shown to the next person in the chair, nor by them", async () => {
+	const { app, owner, people } = await table(["Аня", "Борис", "Вика"]);
+	const late = screen(app, "late", "player");
+	owner.send("start");
+	const seat = people.findIndex((p) => p === active(people));
+	const cards = people[seat]?.you().cards as Card[];
+	thrown(people);
+	expect(people[seat]?.send("stand")).toMatchObject({ ok: true });
+	expect(owner.send("seat", { n: seat, id: late.id })).toMatchObject({ ok: true });
+	expect(late.you()).toMatchObject({ seat, cards: [], canShow: false });
+	expect(late.send("show")).toMatchObject({ code: "NO_CARDS" });
+	expect(owner.game().chairs[seat]).toMatchObject({ state: "idle", deed: null, cards: null, won: 0 });
+	for (const page of [late, owner]) for (const card of cards) expect(page.raw.some((text) => text.includes(`"${card}"`))).toBe(false);
+});
+test("one account has one chair, however many pages it has open", async () => {
+	const { app, owner, people } = await table(["Аня", "Борис"]);
+	const person = "a".repeat(64);
+	const [first, second, third] = ["tab-1", "tab-2", "tab-3"].map((id, n) => {
+		const page = screen(app, id, "player");
+		app.receive(page.key, { op: "identify", ticket: ticket(20 + n), person, name: "Дважды" });
+		return page;
+	}) as [Screen, Screen, Screen];
+	expect(owner.send("seat-random")).toMatchObject({ ok: true });
+	expect([first, second, third].filter((p) => p.you().seat >= 0)).toHaveLength(1);
+	const [out] = [first, second, third].filter((p) => p.you().seat < 0) as [Screen];
+	owner.send("free", { on: true });
+	expect(out.send("sit", { seat: 7 })).toMatchObject({ code: "SEATED" });
+	expect(owner.send("seat", { n: 7, id: out.id })).toMatchObject({ code: "SEATED" });
+	owner.send("start");
+	([first, second, third].find((p) => p.you().seat >= 0) as Screen).send("stand");
+	expect(out.send("sit", { seat: 7 })).toMatchObject({ code: "ASK_FIRST" });
+	expect(people).toHaveLength(2);
+});
+test("somebody who is removed loses the chair even before opening the page again, and after the end", async () => {
+	const { app, owner, people, dir } = await table(["Аня", "Борис"]);
+	const plain = screen(app, "plain", "player");
+	owner.send("seat", { n: 5, id: plain.id });
+	owner.send("start");
+	app.close();
+	const { app: again } = lobby(dir);
+	const desk = screen(again, "owner", "owner");
+	expect(desk.game().chairs[5]).toMatchObject({ online: false });
+	again.remove?.("plain");
+	desk.send("pause", { on: false });
+	const back = people.map((p) => screen(again, p.id, "player"));
+	thrown(back);
+	expect(desk.game().chairs[5]).toBeNull();
+	pass(10_000);
+	toTheEnd(back, desk);
+	expect(desk.game().phase).toBe("over");
+	expect(back[0]?.send("stand")).toMatchObject({ ok: true });
+	expect(back[0]?.you().seat).toBe(-1);
+	desk.send("new-game");
+	expect(desk.game().chairs.filter(Boolean)).toHaveLength(1);
+});
+test("a page gets the history only when there is something new in it", async () => {
+	const { owner, people } = await table(["Аня", "Борис", "Вика"]);
+	owner.send("start");
+	const before = owner.frames.length;
+	active(people).press("call");
+	expect(owner.frames.slice(before).filter((f) => f.log)).toHaveLength(0);
+	thrown(people);
+	expect(owner.frames.slice(before).filter((f) => f.log)).toHaveLength(1);
+});
+test("a computer that has slept finds the table on pause, with the same time left", async () => {
+	const { owner, people } = await table(["Аня", "Борис", "Вика"]);
+	owner.send("start");
+	pass(5000);
+	const { blinds, turn } = owner.game();
+	vi.setSystemTime(Date.now() + 3_600_000);
+	// Whatever comes first after the sleep, a press or the clock, finds the pause.
+	const late = active(people).press("call");
+	expect(late).toMatchObject({ ok: false });
+	expect(owner.game()).toMatchObject({ pause: "restart", turn, until: null, blinds });
+	owner.send("pause", { on: false });
+	expect(owner.game().pause).toBeNull();
+	expect(active(people).press("call")).toMatchObject({ ok: true });
+	vi.setSystemTime(Date.now() - 3_600_000);
+	pass(10_000);
+	const g = owner.game();
+	expect((g.until as number) - Date.now()).toBeLessThanOrEqual(g.span);
+});
+test("in a rehearsal nobody plays for the organizer", async () => {
+	for (let round = 0; round < 12; round++) {
+		const { app } = lobby(await temp(), { practice: 3, pause: () => 900 });
+		const owner = screen(app, "owner", "owner");
+		owner.send("sit", { seat: 7 });
+		owner.send("rules", { change: { stack: 2000, turn: 120 } });
+		owner.send("start");
+		for (let i = 0; i < 120 && owner.game().phase === "play" && owner.game().hand < 12; i++) {
+			if (owner.game().stage === "done") owner.send("deal");
+			const g = owner.game();
+			if (g.turn === 7) {
+				pass(5000);
+				expect([g.mark, owner.game().turn]).toEqual([owner.game().mark, 7]);
+				owner.press(owner.you().turn?.check ? "check" : "fold");
+			} else pass(300);
+		}
+		app.close();
+	}
+});

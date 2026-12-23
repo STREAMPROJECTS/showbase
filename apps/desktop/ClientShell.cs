@@ -111,7 +111,9 @@ namespace Showbase
                 int debugPort;
                 // The automated client check asks for a debugging port here; port 0 lets the browser pick one and name it in DevToolsActivePort.
                 if (developer && Int32.TryParse(Environment.GetEnvironmentVariable("SHOWBASE_CLIENT_DEBUG_PORT"), out debugPort) && debugPort >= 0 && debugPort <= 65535)
-                    options.AdditionalBrowserArguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + debugPort;
+                    options.AdditionalBrowserArguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + debugPort
+                        // The check films nobody: the browser itself draws the picture. The real camera stays off.
+                        + (Environment.GetEnvironmentVariable("SHOWBASE_CLIENT_TEST_CAMERA") == "1" ? " --use-fake-device-for-media-stream" : "");
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Profile.Root, "client-webview"), options);
                 await shell.EnsureCoreWebView2Async(environment);
                 shellEnvironment = environment;

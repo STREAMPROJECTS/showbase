@@ -2275,6 +2275,7 @@ namespace Showbase
                                 busy = false;
                                 brokerStopped = true;
                                 state.Clear();
+                                StayAwake(false);
                                 acknowledged = false;
                                 ResetClient(PlatformOrigin());
                                 notice = "Процесс Host остановлен. Откройте клиент заново.";
@@ -2330,6 +2331,14 @@ namespace Showbase
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint flags);
+        /// <summary>The game is on this computer: while a lobby runs, it does not fall asleep because nobody touches the mouse. The screen may go dark.</summary>
+        static void StayAwake(bool on)
+        {
+            SetThreadExecutionState(on ? 0x80000001 : 0x80000000);
+        }
+
         void Message(string line)
         {
             if (closing)
@@ -2346,7 +2355,10 @@ namespace Showbase
                     state = message;
                     if (!Flag("running")) { showRoomCode = false; moreLobbyActions = false; }
                     if (wasRunning != Flag("running"))
+                    {
+                        StayAwake(Flag("running"));
                         Event(Flag("running") ? "Лобби запущено" : "Лобби остановлено");
+                    }
                     if (wasOnline != Flag("online"))
                         Event(Flag("online") ? "Связь с relay установлена" : "Связь с relay прервана");
                     if (lastPlatformReady && !(Flag("publicPilot") || Flag("platformReady")) && !cloudAccount)

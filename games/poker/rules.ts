@@ -1,6 +1,6 @@
 // The tournament around the hands: chairs, blinds that grow by the clock, breaks, coming back for new chips and the
 // winner. Pure functions over one state that is saved whole; the time always comes from outside.
-import { act, comboName, deal, type Hand, leave, type Move, next, options, refuse, show } from "./hand.js";
+import { act, comboName, deal, type Hand, type Player, leave, type Move, next, options, refuse, show } from "./hand.js";
 import type { Card } from "./public/table.js";
 import { blindsOf, chairsAtTable, choices, ladder, levelsBetweenBreaks, type Rules, usual } from "./public/table.js";
 
@@ -18,12 +18,14 @@ export interface Chair extends Person {
 	out: number | null;
 	/** Has left the table in the middle of a hand; the chair is free after it. */
 	gone: boolean;
-	covered: boolean;
+	/** The last hand this person got cards in: somebody new in the chair has nothing to do with the cards of the one before. */
+	dealt: number;
 	/** Hands won, for the report. */
 	wins: number;
 }
 /** Somebody who has left the table for good. */
 export interface Former extends Person {
+	/** The hand after which they were out; half a hand later for those who went away with chips. */
 	out: number;
 	before: number;
 	wins: number;
@@ -54,6 +56,8 @@ export interface State {
 	reported: boolean;
 	tournaments: number;
 	free: boolean;
+	/** People whose camera and microphone the organizer has hidden, wherever they sit. */
+	hidden: string[];
 	scene: { solid: boolean; cards: boolean; voices: boolean };
 	log: { at: number; text: string }[];
 }
@@ -61,17 +65,18 @@ export interface State {
 export const initial = (): State => ({
 	v: 1, move: 0, phase: "setup", rules: { ...usual }, chairs: Array(chairsAtTable).fill(null), former: [], hand: null, last: null,
 	hands: 0, clock: { spent: 0, since: null }, breaks: 0, closed: false, pause: null, until: null, span: 0, started: null, finished: null,
-	winner: null, reported: false, tournaments: 0, free: false, scene: { solid: true, cards: false, voices: false }, log: [],
+	winner: null, reported: false, tournaments: 0, free: false, hidden: [], scene: { solid: true, cards: false, voices: false }, log: [],
 });
 
 export const cleanName = (name: string) =>
 	name.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 32).trim();
 
 /** How long the table looks at the end of a hand and at every open card. */
-export const pauses = { fold: 3500, showdown: 8000, card: 1800, away: 1200, first: 1500, look: 4000 };
+export const pauses = { fold: 3500, showdown: 8000, card: 1800, away: 1200, first: 1500, look: 4000, decide: 300_000 };
 const least = 10_000;
 
-const copy = (s: State): State => ({ ...structuredClone(s), move: s.move + 1 });
+// The lines of the history never change: a page that has the last one has them all.
+const copy = (s: State): State => ({ ...structuredClone({ ...s, log: [] }), log: s.log, move: s.move + 1 });
 const note = (s: State, now: number, text: string) => {
 	s.log = [...s.log, { at: now, text }].slice(-200);
 };
@@ -89,6 +94,11 @@ export const rebuyLeft = (s: State, now: number) =>
 	s.phase === "over" || s.closed ? 0 : Math.max(0, s.rules.rebuys * 60_000 - (s.phase === "play" ? spent(s, now) : 0));
 export const seatOf = (s: State, id: string) => s.chairs.findIndex((c) => c?.id === id && !c.gone);
 const rich = (s: State) => s.chairs.flatMap((c, seat) => (c && c.stack > 0 && !c.gone ? [{ seat, stack: c.stack }] : []));
+/** The cards of the person who sits here now. */
+export function dealtTo(s: State, seat: number): Player | undefined {
+	return s.hand && s.chairs[seat]?.dealt === s.hand.n ? s.hand.players.find((p) => p.seat === seat) : undefined;
+}
+export const isHidden = (s: State, seat: number) => s.hidden.includes(s.chairs[seat]?.id ?? "");
 export const betting = (s: State) => s.hand !== null && s.hand.stage !== "done";
 const run = (s: State, now: number) => {
 	s.clock.since ??= now;
@@ -114,7 +124,7 @@ export function sit(state: State, seat: number, person: Person | null, now: numb
 		return s;
 	}
 	s.chairs[seat] = {
-		...person, stack: s.rules.stack, before: s.rules.stack, away: false, rebuy: "none", out: null, gone: false, covered: false, wins: 0,
+		...person, stack: s.rules.stack, before: s.rules.stack, away: false, rebuy: "none", out: null, gone: false, dealt: 0, wins: 0,
 	};
 	// Somebody who comes back to the table is no longer one of those who have left.
 	s.former = s.former.filter((f) => f.id !== person.id);
@@ -140,8 +150,9 @@ export function up(state: State, seat: number, now: number, sent = false): State
 	if (!chair || chair.gone) return state;
 	const s = copy(state);
 	if (s.phase !== "play") {
-		// After the end the chair stays: the table shows who has won.
+		// After the end the table still shows who has won; the next tournament begins without those who have left.
 		if (s.phase === "setup") s.chairs[seat] = null;
+		else (s.chairs[seat] as Chair).gone = true;
 		return s;
 	}
 	note(s, now, sent ? `${chair.name}: ведущий освободил место` : `${chair.name} уходит из-за стола`);
@@ -160,12 +171,12 @@ export function up(state: State, seat: number, now: number, sent = false): State
 function clear(s: State) {
 	s.chairs = s.chairs.map((c) => {
 		if (!c?.gone) return c;
-		s.former.push({ id: c.id, name: c.name, out: c.out ?? s.hands, before: c.out === null ? c.stack : c.before, wins: c.wins });
+		s.former.push({ id: c.id, name: c.name, out: c.out ?? s.hands + 0.5, before: c.out === null ? c.stack : c.before, wins: c.wins });
 		return null;
 	});
 }
 const within = <T>(list: readonly T[], x: unknown): x is T => list.includes(x as T);
-export function setRules(state: State, change: Record<string, unknown>): State {
+export function setRules(state: State, change: Record<string, unknown>, now: number): State {
 	const s = copy(state);
 	const later = ["turn", "auto"];
 	for (const [key, value] of Object.entries(change)) {
@@ -177,6 +188,8 @@ export function setRules(state: State, change: Record<string, unknown>): State {
 	}
 	if (s.rules.stack < blindsOf(s.rules.from).big * 20) refuse("SMALL_STACK", "Стартовый стек должен быть не меньше 20 больших блайндов.");
 	if (s.phase === "setup") for (const c of s.chairs) if (c) c.stack = c.before = s.rules.stack;
+	// The table that waited for the organizer goes on by itself from here.
+	if (s.phase === "play" && s.rules.auto && s.hand?.stage === "done" && (s.pause ? s.pause.left : s.until) === null) wait(s, now, pauses.fold);
 	return s;
 }
 
@@ -222,7 +235,12 @@ function dealNext(s: State, now: number, cards: readonly Card[], first = 0): Sta
 	const players = rich(s);
 	const place = positions(s.last, players.map((p) => p.seat), first);
 	s.hands++;
-	for (const c of s.chairs) if (c) c.before = c.stack;
+	// Whoever has no chips keeps what they had in their last hand: two who leave in one hand are told apart by it.
+	for (const c of s.chairs)
+		if (c?.stack) {
+			c.before = c.stack;
+			c.dealt = s.hands;
+		}
 	const { small, big, ante } = blindsOf(levelAt(s, now));
 	s.hand = deal({ n: s.hands, players, ...place, blinds: { small, big, ante }, deck: cards });
 	s.last = place;
@@ -243,9 +261,10 @@ function after(s: State, now: number, same = false): State {
 			if (!c) continue;
 			if (p.won) {
 				c.wins++;
-				note(s, now, `Раздача ${h.n}: ${c.name} забирает ${p.won.toLocaleString("ru-RU")}${p.shown ? ` · ${comboName(h, p)}` : ""}`);
+				const combo = p.shown && comboName(h, p);
+				note(s, now, `Раздача ${h.n}: ${c.name} забирает ${p.won.toLocaleString("ru-RU")}${combo ? ` · ${combo}` : ""}`);
 			}
-			if (!c.stack && !c.gone) {
+			if (!c.stack) {
 				c.out = h.n;
 				c.rebuy = "none";
 			}
@@ -276,10 +295,12 @@ function onward(s: State, now: number, cards?: readonly Card[]): State {
 		const returning = s.chairs.some((c) => c && !c.stack && (c.rebuy === "asked" || (c.rebuy === "none" && rebuyLeft(s, now) > 0)));
 		if (!returning || !left.length) return end(s, now, left[0]?.seat ?? null);
 		s.hand = null;
-		// Nobody has to press anything when the time for new chips is over.
-		wait(s, now, s.chairs.some((c) => c?.rebuy === "asked") ? null : rebuyLeft(s, now));
+		// Nobody plays, so the blinds do not grow. One who says nothing is waited for only so long.
+		stop(s, now);
+		wait(s, now, s.chairs.some((c) => c?.rebuy === "asked") ? null : Math.min(pauses.decide, rebuyLeft(s, now)));
 		return s;
 	}
+	run(s, now);
 	if (breaksDue(s, now) > s.breaks) {
 		s.breaks = breaksDue(s, now);
 		stop(s, now);
@@ -338,6 +359,7 @@ export function tick(state: State, now: number, cards: readonly Card[]): State |
 		s.until = null;
 		return s;
 	}
+	if (!h && rich(s).length < 2) for (const c of s.chairs) if (c && !c.stack && c.rebuy === "none") c.rebuy = "never";
 	return onward(s, now, cards);
 }
 /** The organizer deals the next hand without waiting. */
@@ -368,7 +390,10 @@ export function back(state: State, seat: number, now: number): State {
 	return s;
 }
 export function open(state: State, seat: number, now: number): State {
-	if (!state.hand) return refuse("NO_CARDS", "Показать карты можно после раздачи.");
+	const mine = dealtTo(state, seat);
+	if (!state.hand || !mine) return refuse("NO_CARDS", "Показать карты можно после раздачи.");
+	// Open cards are open: asking again does not hold the table.
+	if (mine.shown) return state;
 	const s = copy(state);
 	s.hand = show(state.hand, seat);
 	// Cards shown at the last moment would only flash before the next hand: the table looks at them first.
@@ -402,7 +427,14 @@ function resume(s: State, now: number, cards: readonly Card[]): State {
 	}
 	return s;
 }
-/** The program was closed in the middle: the time it was away does not count, and the table waits for the organizer. */
+/** The clock of the computer has been put back: what was to come in ten seconds still comes in ten seconds. */
+export function shift(state: State, by: number): State {
+	const s = copy(state);
+	if (s.until !== null) s.until += by;
+	if (s.clock.since !== null) s.clock.since += by;
+	return s;
+}
+/** The program was closed or the computer slept: that time does not count, and the table waits for the organizer. */
 export function wake(state: State, saved: number, now: number): State {
 	if (state.phase !== "play") return state;
 	const s = copy(state);
@@ -424,7 +456,8 @@ export function ask(state: State, seat: number, yes: boolean, now: number): Stat
 	const chair = state.chairs[seat];
 	if (!chair || chair.stack || (betting(state) && state.hand?.players.some((p) => p.seat === seat && p.state === "allin")))
 		return refuse("HAS_CHIPS", "Докупиться можно, когда фишки закончились.");
-	if (state.phase !== "play" || (yes && !rebuyLeft(state, now))) refuse("REBUYS_OVER", "Докупы закончились.");
+	if (state.phase !== "play" || chair.rebuy === "never" || (yes && !rebuyLeft(state, now))) refuse("REBUYS_OVER", "Докупы закончились.");
+	if (yes && chair.rebuy === "asked") return state;
 	const s = copy(state);
 	(s.chairs[seat] as Chair).rebuy = yes ? "asked" : "never";
 	if (yes) note(s, now, `${chair.name} просит докуп`);
@@ -462,16 +495,15 @@ export function stopNow(state: State, now: number): State {
 }
 /** The organizer hides the picture of one chair from everybody. */
 export function cover(state: State, seat: number, on: boolean): State {
-	const s = copy(state);
-	const chair = s.chairs[seat];
+	const chair = state.chairs[seat];
 	if (!chair) return refuse("NO_CHAIR", "За этим местом никого нет.");
-	chair.covered = on;
-	return s;
+	const others = state.hidden.filter((id) => id !== chair.id);
+	return { ...copy(state), hidden: on ? [...others, chair.id] : others };
 }
 export function again(state: State): State {
 	if (state.phase === "play") return refuse("RUNNING", "Турнир ещё идёт.");
-	const s = { ...initial(), move: state.move + 1, rules: state.rules, tournaments: state.tournaments, free: state.free, scene: state.scene, log: state.log };
-	s.chairs = state.chairs.map((c) => c && { ...c, stack: s.rules.stack, before: s.rules.stack, away: false, rebuy: "none", out: null, gone: false, wins: 0 });
+	const s = { ...initial(), move: state.move + 1, rules: state.rules, tournaments: state.tournaments, free: state.free, hidden: state.hidden, scene: state.scene, log: state.log };
+	s.chairs = state.chairs.map((c) => (c && !c.gone ? { ...c, stack: s.rules.stack, before: s.rules.stack, away: false, rebuy: "none", out: null, dealt: 0, wins: 0 } : null));
 	return s;
 }
 /** The places at the end: the winner, those who still have chips, then everybody in the order they left. */
@@ -481,11 +513,21 @@ export function places(s: State): (Person & { place: number; score: number; wins
 	const order = [...seated, ...former].sort((a, b) => Number(b.first) - Number(a.first) || (b.out === a.out ? b.before - a.before : b.out > a.out ? 1 : -1));
 	return order.map(({ id, name, wins, score }, i) => ({ id, name, wins, score, place: i + 1 }));
 }
+const same = (a: unknown, b: unknown) => typeof a === typeof b && Array.isArray(a) === Array.isArray(b) && (a === null) === (b === null);
+/** Whether `x` has everything the example has, each thing of the same kind; what may be empty is not looked at. */
+const like = (x: unknown, example: object): boolean =>
+	typeof x === "object" && x !== null && Object.entries(example).every(([key, value]) => value === null || same((x as Record<string, unknown>)[key], value));
+const chairLike = { id: "", name: "", stack: 0, before: 0, away: false, rebuy: "", gone: false, dealt: 0, wins: 0 };
+const handLike = { n: 0, moves: 0, players: [], button: 0, big: 0, blinds: {}, deck: [], board: [], stage: "", toCall: 0, step: 0, pots: [] };
+const playerLike = { seat: 0, cards: [], stack: 0, bet: 0, put: 0, state: "", acted: false, faced: 0, shown: false, won: 0 };
 /** A saved game, or nothing when it is not one of this version. */
 export function readState(json: string): State | undefined {
 	try {
 		const s = JSON.parse(json) as State;
-		return s?.v === 1 && Array.isArray(s.chairs) && s.chairs.length === chairsAtTable && typeof s.phase === "string" ? s : undefined;
+		const whole = s?.v === 1 && like(s, initial()) && like(s.rules, usual) && like(s.clock, { spent: 0 }) && like(s.scene, initial().scene) &&
+			s.chairs.length === chairsAtTable && s.chairs.every((c) => c === null || like(c, chairLike)) && s.log.every((line) => like(line, { at: 0, text: "" })) &&
+			(s.hand === null || (like(s.hand, handLike) && s.hand.players.every((p) => like(p, playerLike))));
+		return whole ? s : undefined;
 	} catch {
 		return undefined;
 	}

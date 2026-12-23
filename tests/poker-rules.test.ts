@@ -4,7 +4,8 @@ import { best, compare, deck, holding, nameOf, shuffle } from "../games/poker/ca
 import { act, deal, type Hand, leave, type Move, next, options, pots, show } from "../games/poker/hand.js";
 import type { Card } from "../games/poker/public/table.js";
 import {
-	again, answer, ask, back, closeRebuys, dealNow, initial, levelAt, move, open, pause, pauses, places, positions, setRules, sit, start, type State, stopNow, tick, up, wake,
+	again, answer, ask, back, closeRebuys, cover, dealNow, dealtTo, initial, isHidden, levelAt, move, open, pause, pauses, places, positions, readState, setRules, shift, sit,
+	start, type State, stopNow, tick, up, wake,
 } from "../games/poker/rules.js";
 
 const cards = (text: string) => text.split(" ") as Card[];
@@ -293,7 +294,7 @@ const cardsNow = () => shuffle(randomInt);
 function seated(n: number, change: Record<string, unknown> = {}): State {
 	let s = initial();
 	for (let i = 0; i < n; i++) s = sit(s, i, { id: `p${i}`, name: `Игрок ${i}` }, 0);
-	return setRules(s, change);
+	return setRules(s, change, 0);
 }
 const names = (s: State) => s.chairs.map((c) => c?.stack ?? null);
 /** Lets the clock run until this holds. */
@@ -467,5 +468,135 @@ test("the organizer deals by hand, ends the evening early and starts a new one w
 	expect([over.phase, over.winner]).toEqual(["over", s.chairs.findIndex((c) => (c?.stack ?? 0) > 10_000)]);
 	const fresh = again(over);
 	expect([fresh.phase, names(fresh).slice(0, 4)]).toEqual(["setup", [10_000, 10_000, 10_000, null]]);
-	expect(() => setRules(seated(2), { stack: 5000, from: 4 })).toThrow("20 больших");
+	expect(() => setRules(seated(2), { stack: 5000, from: 4 }, 0)).toThrow("20 больших");
+});
+
+// ---- found by a review of the finished game ----
+/** The hand is thrown away by everybody but one. */
+const thrown = (s: State, now: number): State => {
+	let at = s;
+	while (at.hand?.stage === "bets") at = move(at, at.hand.turn as number, { kind: "fold" }, now);
+	return at;
+};
+test("somebody new in a chair has nothing to do with the cards of the one before", () => {
+	let s = thrown(start(seated(3), 0, none, cardsNow()), 1000);
+	expect(dealtTo(s, 2)?.cards).toHaveLength(2);
+	s = sit(up(s, 2, 1100), 2, { id: "new", name: "Новый" }, 1200);
+	expect([dealtTo(s, 2), dealtTo(s, 1)?.seat]).toEqual([undefined, 1]);
+	expect(() => open(s, 2, 1300)).toThrow("после раздачи");
+	expect(s.hand?.players.find((p) => p.seat === 2)?.shown).toBe(false);
+	s = until(s, { t: 1300 }, (x) => x.hands === 2);
+	expect(dealtTo(s, 2)?.cards).toHaveLength(2);
+	expect(dealtTo(again(stopNow({ ...s, hand: null, chairs: s.chairs.map((c, i) => (c ? { ...c, stack: 1000 + i } : null)) }, 9e5)), 2)).toBeUndefined();
+});
+test("showing open cards again does not hold the table", () => {
+	let s = open(thrown(start(seated(3), 0, none, cardsNow()), 1000), 1, 2000);
+	const wait = s.until;
+	for (let at = 2500; at < 6000; at += 500) s = open(s, 1, at);
+	expect(s.until).toBe(wait);
+});
+test("the places stay as they were when the tournament goes on after two have left in one hand", () => {
+	const now = { t: 0 };
+	let s = seated(4, { rebuys: 0 });
+	s = { ...s, chairs: s.chairs.map((c, i) => c && { ...c, stack: [500, 3000, 20_000, 9000][i] as number }) };
+	s = start(s, 0, none, cardsNow());
+	const h = s.hand as Hand;
+	const order = [...h.players].sort((a, b) => ((a.seat - h.button + 31) % 32) - ((b.seat - h.button + 31) % 32)).map((p) => p.seat);
+	const laid = deal({
+		n: h.n, players: h.players.map((p) => ({ seat: p.seat, stack: p.stack + p.put })), button: h.button, small: h.small, big: h.big, blinds: h.blinds,
+		deck: stacked(order, { 0: "2h 3d", 1: "2c 3s", 2: "As Ah", 3: "Ks Kh" }, "8c 9d Tc Js 4c"),
+	});
+	s = { ...s, hand: laid };
+	while (s.hand?.stage === "bets") {
+		const seat = s.hand.turn as number, can = options(s.hand, seat);
+		s = move(s, seat, seat === 3 ? { kind: "fold" } : seat === 2 || !can?.raise ? { kind: can?.check ? "check" : "call" } : { kind: "raise", to: can.raise.max }, 0);
+	}
+	s = until(s, now, (x) => x.hand?.stage === "done");
+	expect([names(s)[0], names(s)[1]]).toEqual([0, 0]);
+	const last = () => places(s).slice(-2).map((p) => p.id);
+	expect(last()).toEqual(["p1", "p0"]);
+	s = until(s, now, (x) => x.hands === 3);
+	expect(last()).toEqual(["p1", "p0"]);
+	// Going away with chips is better than having lost them in the hand before.
+	s = up(until(s, now, (x) => x.hand?.stage === "done"), 3, now.t);
+	expect(places({ ...s, phase: "over" }).map((p) => p.id).slice(1)).toEqual(["p3", "p1", "p0"]);
+});
+test("the table goes on by itself as soon as the organizer lets it", () => {
+	const now = { t: 0 };
+	let s = until(start(seated(3, { auto: false }), 0, none, cardsNow()), now, (x) => x.hand?.stage === "done");
+	s = tick(s, s.until as number, cardsNow()) as State;
+	expect(s.until).toBeNull();
+	const paused = setRules(pause(s, true, 50_000, cardsNow()), { auto: true }, 60_000);
+	expect(paused.until).toBeNull();
+	expect(pause(paused, false, 70_000, cardsNow()).until).toBe(70_000 + pauses.fold);
+	s = setRules(s, { auto: true }, 50_000);
+	expect(s.until).toBe(50_000 + pauses.fold);
+	expect(until(s, now, (x) => x.hands === 2).hand?.stage).toBe("bets");
+});
+test("those who have left after the end are not dealt into the next tournament", () => {
+	const now = { t: 0 };
+	let s = until(start(seated(3), 0, none, cardsNow()), now, (x) => x.hand?.stage === "done");
+	s = up(stopNow(s, now.t), 1, now.t);
+	expect(places(s)).toHaveLength(3);
+	expect(names(again(s)).slice(0, 3)).toEqual([10_000, null, 10_000]);
+});
+test("a hidden camera stays hidden when its owner changes chairs", () => {
+	let s = cover(seated(3), 1, true);
+	expect(isHidden(s, 1)).toBe(true);
+	s = sit(up(s, 1, 0), 5, { id: "p1", name: "Игрок 1" }, 0);
+	expect([isHidden(s, 1), isHidden(s, 5)]).toEqual([false, true]);
+	expect(isHidden(cover(s, 5, false), 5)).toBe(false);
+});
+test("leaving during an all-in before the flop is written down in words", () => {
+	let s = start(seated(2), 0, none, cardsNow());
+	const first = s.hand?.turn as number;
+	s = move(s, first, { kind: "raise", to: options(s.hand as Hand, first)?.raise?.max as number }, 100);
+	s = move(s, s.hand?.turn as number, { kind: "call" }, 200);
+	expect([s.hand?.stage, s.hand?.board.length]).toEqual(["runout", 0]);
+	s = up(s, first, 300);
+	expect(s.hand?.stage).toBe("done");
+	expect(s.log.map((line) => line.text).join()).not.toContain("undefined");
+	expect(s.log.at(-1)?.text).toMatch(/забирает 20.000$/);
+});
+test("a press on its way still counts when somebody else leaves the table", () => {
+	const s = start(seated(4), 0, none, cardsNow());
+	const turn = s.hand?.turn as number;
+	const other = s.hand?.players.find((p) => p.seat !== turn && p.state === "in")?.seat as number;
+	const next = up(s, other, 100);
+	expect([next.hand?.moves, next.hand?.turn, next.until]).toEqual([s.hand?.moves, turn, s.until]);
+	expect(next.hand?.players.find((p) => p.seat === other)?.state).toBe("fold");
+	expect(up(s, turn, 100).hand?.moves).toBeGreaterThan(s.hand?.moves as number);
+});
+test("nobody plays while the last opponent decides: the blinds stand, and the wait has an end", () => {
+	const now = { t: 0 };
+	const s = until(bust(start(seated(2, { level: 3 }), 0, none, cardsNow()), now, 0), now, (x) => x.hand === null);
+	expect([s.clock.since, s.until]).toEqual([null, now.t + pauses.decide]);
+	expect(levelAt(s, now.t + 9e6)).toBe(0);
+	// Whoever asks in time is answered whenever the organizer comes, and the clock goes on with the next hand.
+	const later = now.t + 40 * 60_000;
+	const on = until(answer(ask(s, 0, true, now.t + 1000), 0, true, later), { t: later }, (x) => x.hand !== null);
+	expect([on.hand?.blinds.big, on.clock.since]).toEqual([100, later]);
+	expect(tick(s, s.until as number, cardsNow())?.phase).toBe("over");
+});
+test("asking for new chips again changes nothing, and a refusal is final", () => {
+	const now = { t: 0 };
+	let s = bust(start(seated(3), 0, none, cardsNow()), now, 0);
+	const poor = names(s).indexOf(0);
+	s = ask(s, poor, true, now.t);
+	expect(ask(s, poor, true, now.t)).toBe(s);
+	s = answer(s, poor, false, now.t);
+	expect(() => ask(s, poor, true, now.t)).toThrow("закончились");
+});
+test("a clock put back does not make anybody wait longer", () => {
+	const s = start(seated(3), 5_000_000, none, cardsNow());
+	const back = shift(s, -3_600_000);
+	expect([back.until, back.clock.since]).toEqual([(s.until as number) - 3_600_000, 5_000_000 - 3_600_000]);
+});
+test("a saved game is taken whole or not at all", () => {
+	const s = until(start(seated(3), 0, none, cardsNow()), { t: 0 }, (x) => x.hands === 2);
+	expect(readState(JSON.stringify(s))).toEqual(s);
+	expect(readState(JSON.stringify(initial()))).toEqual(initial());
+	for (const spoil of [{ v: 2 }, { rules: undefined }, { rules: {} }, { clock: null }, { log: "" }, { log: [1] }, { chairs: [] }, { chairs: Array(8).fill({}) }, { hand: {} }, { hand: { ...s.hand, players: [{}] } }, { hidden: 1 }])
+		expect([spoil, readState(JSON.stringify({ ...s, ...spoil }))]).toEqual([spoil, undefined]);
+	expect(readState("{")).toBeUndefined();
 });

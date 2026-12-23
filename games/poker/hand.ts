@@ -269,11 +269,12 @@ export function leave(hand: Hand, seat: number): Hand {
 	if (!p || h.stage === "done" || p.state === "fold") return h;
 	p.state = "fold";
 	p.deed = { kind: "fold", chips: 0 };
-	h.moves++;
-	if (h.stage === "runout") return alive(h).length === 1 ? finish(h) : h;
 	const turn = h.turn ?? seat;
 	const acting = at(h, turn);
-	if (turn !== seat && alive(h).length > 1 && acting && waits(h, acting)) return h;
+	// The player who decides now decides the same thing: a press that is on its way still counts.
+	if (h.stage === "bets" && turn !== seat && alive(h).length > 1 && acting && waits(h, acting)) return h;
+	h.moves++;
+	if (h.stage === "runout") return alive(h).length === 1 ? finish(h) : h;
 	return flow(h, turn);
 }
 /** The next card of an open hand, and after the river the result. */

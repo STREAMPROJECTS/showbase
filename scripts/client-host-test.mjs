@@ -46,6 +46,7 @@ for (const dll of ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wi
 const lotomal = JSON.parse(readFileSync(join(runtime, "packages", "manifest.json"), "utf8")).find((row) => row.id === "lotomal");
 assert.ok(lotomal && !lotomal.externalPackage, "Lotomal must ship inside the Host");
 
+const awakeBefore = sleepless();
 const profile = join(root, "profile");
 mkdirSync(profile, { recursive: true });
 const platformPort = await freePort();
@@ -53,6 +54,13 @@ const env = { ...process.env, SHOWBASE_PROFILE: profile, SHOWBASE_PLATFORM_PORT:
 // The negative launch gets its own profile: a WebView2 browser left from it would otherwise be reused without the debugging port.
 const quietProfile = join(root, "quiet-profile");
 mkdirSync(quietProfile, { recursive: true });
+
+/** Whether some program has asked Windows not to fall asleep: SystemExecutionState with ES_SYSTEM_REQUIRED. */
+function sleepless() {
+	const script = `Add-Type -Namespace Win -Name Power -MemberDefinition '[DllImport("powrprof.dll")] public static extern uint CallNtPowerInformation(int level, System.IntPtr give, uint size, out uint state, uint length);'
+$state = [uint32]0; [void][Win.Power]::CallNtPowerInformation(16, [IntPtr]::Zero, 0, [ref]$state, 4); $state`;
+	return (Number(spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true }).stdout.trim()) & 1) === 1;
+}
 
 // Printed only when the client does not come up, to tell a missing WebView, a blocked port and a fallback apart.
 function diagnose() {
@@ -148,7 +156,7 @@ try {
 	// Port 0 lets the browser pick a free port and write it to DevToolsActivePort in its profile.
 	host = spawn(executable, [], {
 		// A made-up camera: the owner's own one stays off. Whether a page may use it is still for the program to say.
-		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", SHOWBASE_CLIENT_DEBUG_PORT: "0", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--use-fake-device-for-media-stream" },
+		env: { ...env, SHOWBASE_CLIENT_DEVTOOLS: "1", SHOWBASE_CLIENT_DEBUG_PORT: "0", SHOWBASE_CLIENT_TEST_CAMERA: "1" },
 		stdio: "ignore",
 	});
 	const portFile = join(profile, "client-webview", "EBWebView", "DevToolsActivePort");
@@ -265,12 +273,18 @@ try {
 	assert.doesNotMatch(lobby, /\b[0-9A-F]{4}\s?[0-9A-F]{4}\b/, "Room code shown before the organiser reveals it");
 	assert.match(await page.locator("#top-actions").innerText(), /Лобби идёт/);
 
+	// The computer does not fall asleep under a running game.
+	// Another program may have asked for it too: then there is nothing to tell the two apart by.
+	if (awakeBefore) console.log("- not checked: something else on this computer keeps it awake");
+	else assert.ok(sleepless(), "Windows may put the computer to sleep while a lobby runs");
+
 	// A game without cameras does not get one, even when its page asks.
 	const camera = (p) =>
 		p.evaluate(async () => {
 			try {
-				for (const track of (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks()) track.stop();
-				return "given";
+				const tracks = (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks();
+				for (const track of tracks) track.stop();
+				return /^fake/i.test(tracks[0].label) ? "given" : "a real camera";
 			} catch (error) {
 				return error.name;
 			}

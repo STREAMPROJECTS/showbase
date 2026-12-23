@@ -171,13 +171,13 @@ export function saying(g: GameView, now: number): string {
 			? `Банк делят: ${winners.map((c) => c.name).join(", ")}`
 			: `${first.name} забирает ${chips(first.won)}${first.combo ? ` · ${first.combo}` : ""}`;
 	}
-	if (g.stage === "wait") return g.note || (g.until ? `Раздача через ${Math.max(1, Math.ceil((g.until - now) / 1000))} с` : "Ведущий начнёт следующую раздачу");
+	if (g.stage === "wait") return g.note ? `${g.note}${g.until ? ` · ${clockText(g.until - now)}` : ""}` : (g.until ? `Раздача через ${Math.max(1, Math.ceil((g.until - now) / 1000))} с` : "Ведущий начнёт следующую раздачу");
 	if (g.stage === "runout") return "Все карты открыты";
 	return "";
 }
 const pauses = {
 	organizer: ["Пауза", "Ведущий остановил игру. Время хода и блайнды стоят."],
-	restart: ["Игра восстановлена", "Программа ведущего перезапустилась. Фишки и карты на месте, ведущий продолжит игру."],
+	restart: ["Игра восстановлена", "Программа или компьютер ведущего останавливались. Фишки и карты на месте, ведущий продолжит игру."],
 	empty: ["Ждём игроков", "Никто за столом не отвечает. Игра продолжится, когда кто-нибудь вернётся."],
 	break: ["Перерыв", "Блайнды стоят. Игра продолжится сама."],
 } as const;

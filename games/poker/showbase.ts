@@ -13,8 +13,8 @@ import { holding, shuffle } from "./cards.js";
 import { comboName, comboOf, type Hand, type Move, options as optionsOf, PokerError, type Player, pots, refuse } from "./hand.js";
 import { blindsOf, type Card, type ChairView, chairsAtTable, type DeskView, type Frame, type GameView, hostSlot, seating, type YouView } from "./public/table.js";
 import {
-	again, answer, ask, back, betting, type Chair, cleanName, closeRebuys, cover, dealNow, initial, levelAt, levelLeft, move, open, pause,
-	places, readState, rebuyLeft, seatOf, setRules, shuffleSeats, sit, start, type State, stopNow, tick, up, wake,
+	again, answer, ask, back, betting, type Chair, cleanName, closeRebuys, cover, dealNow, dealtTo, initial, isHidden, levelAt, levelLeft, move, open,
+	pause, places, readState, rebuyLeft, seatOf, setRules, shift, shuffleSeats, sit, start, type State, stopNow, tick, up, wake,
 } from "./rules.js";
 
 export const manifest = {
@@ -62,6 +62,8 @@ const record = (x: unknown): x is Record<string, unknown> => typeof x === "objec
 const whole = (x: unknown) => (Number.isSafeInteger(x) ? (x as number) : -1);
 const text = (x: unknown, max = 400) => (typeof x === "string" && x.length <= max ? x : "");
 const testNames = ["Аня", "Борис", "Вика", "Гоша", "Даша", "Егор"].map((name) => `${name} (тест)`);
+/** The clock is looked at every ten seconds: a minute without a look is a computer that slept. */
+const asleep = 60_000;
 const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
 
 export function openPoker(options: PokerOptions): RoomApp {
@@ -96,7 +98,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 		const guest = guests.get(id);
 		return guest !== undefined && (guest.test || guest.peers.size > 0);
 	};
-	const inHand = (seat: number): Player | undefined => state.hand?.players.find((p) => p.seat === seat);
+	const inHand = (seat: number): Player | undefined => dealtTo(state, seat);
 	const live = (kind: "video" | "audio", id: string) => sending.get(id)?.[kind] === true;
 	const markNow = () => `${state.tournaments}.${state.hand?.n ?? 0}.${state.hand?.moves ?? 0}`;
 	function rebuyOf(c: Chair, playing: Player | undefined, now: number): ChairView["rebuy"] {
@@ -145,7 +147,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 					state: p ? p.state : "idle", away: c.away, deed: p?.deed ?? null, cards: p?.shown ? p.cards : null,
 					...(h && p?.shown ? { combo: comboName(h, p) } : {}), won: h?.stage === "done" ? (p?.won ?? 0) : 0,
 					rebuy: rebuyOf(c, p, now), ...(order ? { place: order.get(c.id) } : {}),
-					video: live("video", c.id) && !c.covered, audio: live("audio", c.id) && !c.covered, ...(c.covered ? { covered: true } : {}),
+					video: live("video", c.id) && !isHidden(state, seat), audio: live("audio", c.id) && !isHidden(state, seat), ...(isHidden(state, seat) ? { covered: true } : {}),
 				};
 			}),
 		};
@@ -239,7 +241,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 			cameras.place(peer.key, slot, { video: slot !== null && mine?.video === true, audio: slot !== null && mine?.audio === true });
 		}
 		for (let seat = 0; seat < chairsAtTable; seat++) {
-			const covered = state.chairs[seat]?.covered === true;
+			const covered = isHidden(state, seat);
 			cameras.cover(seat, { video: covered, audio: covered });
 		}
 		cameras.focus(state.hand?.turn ?? null);
@@ -269,6 +271,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 	// ---- the clock ----
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let testTimer: ReturnType<typeof setTimeout> | undefined;
+	let poorTimer: ReturnType<typeof setTimeout> | undefined;
 	function report(s: State): Record<string, unknown> {
 		const from = s.started ?? 0;
 		const seconds = Math.max(0, Math.min(14_400, Math.round(((s.finished ?? from) - from) / 1000)));
@@ -292,14 +295,40 @@ export function openPoker(options: PokerOptions): RoomApp {
 		if (closed) return;
 		clearTimeout(timer);
 		clearTimeout(testTimer);
+		clearTimeout(poorTimer);
 		if (state.until !== null) timer = setTimeout(beat, Math.min(2 ** 31 - 1, Math.max(0, state.until - clock())));
 		const turn = state.pause ? null : state.hand?.stage === "bets" ? state.hand.turn : null;
 		if (turn !== null && guests.get(state.chairs[turn]?.id ?? "")?.test) testTimer = setTimeout(testMove, muse());
 		// Test players always come back for new chips.
 		const poor = state.pause ? -1 : state.chairs.findIndex((c, seat) => c && guests.get(c.id)?.test && rebuyOf(c, inHand(seat), clock()) === "open");
-		if (poor >= 0) testTimer = setTimeout(() => testStep(() => ask(state, poor, chance(3) > 0, clock())), muse());
+		if (poor >= 0) poorTimer = setTimeout(() => testStep(() => ask(state, poor, chance(3) > 0, clock())), muse());
+	}
+	/** When this program last looked at the clock. A jump means that the computer has slept or its clock has been set. */
+	let seen = clock();
+	let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+	function missed(): boolean {
+		const now = clock();
+		const was = seen;
+		seen = now;
+		if (state.phase !== "play" || (now - was < asleep && was - now < 2000)) return false;
+		const next = now > was ? wake(state, was, now) : shift(state, now - was);
+		if (next === state) return false;
+		try {
+			set(next);
+		} catch {
+			// The disk has not taken it: the next look at the clock tries again.
+			seen = was;
+			return false;
+		}
+		everyone();
+		return true;
+	}
+	function pulse() {
+		missed();
+		if (!closed) pulseTimer = setTimeout(pulse, 10_000);
 	}
 	function beat() {
+		if (missed()) return;
 		try {
 			const next = tick(state, clock(), deck());
 			if (!next) return arm();
@@ -333,6 +362,12 @@ export function openPoker(options: PokerOptions): RoomApp {
 	function moveOf(op: string, data: Record<string, unknown>): Move {
 		return op === "raise" ? { kind: "raise", to: whole(data.to) } : { kind: op as "fold" | "check" | "call" };
 	}
+	/** One person may have several pages of one account; at the table they are one player. */
+	const samePerson = (a: string, b: string) => {
+		const person = store.accounts.get(a)?.person;
+		return a === b || (person !== undefined && person === store.accounts.get(b)?.person);
+	};
+	const twin = (id: string, at = state) => at.chairs.some((c) => c && !c.gone && c.id !== id && samePerson(c.id, id));
 	/** Of a person for themselves: the player, or the organizer who plays too. */
 	function own(guest: Guest, op: string, data: Record<string, unknown>): State | undefined {
 		const now = clock();
@@ -340,7 +375,8 @@ export function openPoker(options: PokerOptions): RoomApp {
 		if (op === "sit") {
 			if (!state.free && !guest.host) refuse("ASK_FIRST", "За стол сажает ведущий. Нажмите «Хочу за стол».");
 			// Whoever has left the tournament does not come back for new chips by themselves.
-			if (state.phase === "play" && !guest.host && state.former.some((f) => f.id === guest.id)) refuse("ASK_FIRST", "Вернуть вас в турнир может ведущий. Нажмите «Хочу за стол».");
+			if (state.phase === "play" && !guest.host && [...state.former, ...state.chairs.filter((c) => c?.gone)].some((f) => f && samePerson(f.id, guest.id))) refuse("ASK_FIRST", "Вернуть вас в турнир может ведущий. Нажмите «Хочу за стол».");
+			if (twin(guest.id)) refuse("SEATED", "Вы уже за столом: игра открыта в другой вкладке или на другом устройстве.");
 			const next = sit(state, whole(data.seat), { id: guest.id, name: guest.name }, now);
 			guest.hand = false;
 			return next;
@@ -367,11 +403,9 @@ export function openPoker(options: PokerOptions): RoomApp {
 		const free = [...guests.values()].filter((g) => here(g.id) && !g.host && seatOf(state, g.id) < 0);
 		// Those who asked go first; within a group the lot decides.
 		const line = free.map((g) => ({ g, key: (g.hand ? 0 : 1) + chance(1_000_000) / 1_000_001 })).sort((a, b) => a.key - b.key).map(({ g }) => g);
-		for (const seat of seating)
-			if (!next.chairs[seat] && line.length) {
-				const g = line.shift() as Guest;
-				next = sit(next, seat, { id: g.id, name: g.name }, clock());
-			}
+		const empty = seating.filter((seat) => !next.chairs[seat]);
+		for (const g of line)
+			if (empty.length && !twin(g.id, next)) next = sit(next, empty.shift() as number, { id: g.id, name: g.name }, clock());
 		if (next === state) refuse("EMPTY_HALL", "В зале никого нет. Отправьте игрокам ссылку.");
 		return next;
 	}
@@ -381,6 +415,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 		switch (op) {
 			case "seat": {
 				const guest = data.id ? person(data.id) : null;
+				if (guest && twin(guest.id)) refuse("SEATED", `${guest.name} уже за столом с другого устройства.`);
 				const next = sit(state, whole(data.n), guest && { id: guest.id, name: guest.name }, now);
 				if (guest) guest.hand = false;
 				return next;
@@ -397,7 +432,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 	function ownerCommand(op: string, data: Record<string, unknown>): State | undefined {
 		const now = clock();
 		switch (op) {
-			case "rules": return record(data.change) ? setRules(state, data.change) : undefined;
+			case "rules": return record(data.change) ? setRules(state, data.change, now) : undefined;
 			case "start": return start(state, now, chance, deck());
 			case "close-rebuys": return closeRebuys(state, now);
 			case "finish": return stopNow(state, now);
@@ -454,6 +489,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 		presence(guest.id);
 	}
 
+	pulse();
 	// What was finished before a restart is reported once, and the clock goes on.
 	if (state.phase === "over" && !state.reported) set(state);
 	else {
@@ -490,6 +526,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 		receive(key, payload) {
 			const peer = peers.get(key);
 			if (!peer || closed || !record(payload)) return;
+			missed();
 			const { op, cid } = payload;
 			const done = () => {
 				if (typeof cid === "string") send(peer, { ack: cid.slice(0, 64), ok: true });
@@ -513,8 +550,9 @@ export function openPoker(options: PokerOptions): RoomApp {
 			command(peer, payload);
 		},
 		remove(id) {
-			if (!guests.has(id) || closed) return;
 			const seat = seatOf(state, id);
+			// After a restart somebody may have a chair without having opened a page yet.
+			if (closed || (!guests.has(id) && seat < 0)) return;
 			if (seat >= 0) set(up(state, seat, clock(), true));
 			guests.delete(id);
 			sending.delete(id);
@@ -533,7 +571,7 @@ export function openPoker(options: PokerOptions): RoomApp {
 		},
 		close() {
 			closed = true;
-			for (const t of [timer, testTimer, hallTimer]) clearTimeout(t);
+			for (const t of [timer, testTimer, poorTimer, hallTimer, pulseTimer]) clearTimeout(t);
 			peers.clear();
 			store.close();
 		},
