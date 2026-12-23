@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import { createServer as http } from "node:http";
 import { WebSocket } from "ws";
 import { address, cloudflare, hostEnv, wrangler } from "./cloudflare.mjs";
+// GitHub starts everything on Windows below the ordinary priority, and a room there went without the processor for six
+// seconds at a time. A person's computer starts the program as an ordinary one (docs/adr/0044-short-silence.md).
+if (process.env.CI && process.platform === "win32") setPriority(process.pid, constants.priority.PRIORITY_NORMAL);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function freePort() {
 	const s = createServer().listen(0, "127.0.0.1");
