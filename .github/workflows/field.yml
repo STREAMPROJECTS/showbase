@@ -219,6 +219,29 @@ jobs:
         run: |
           node tests/long-lobby.mjs 6
           node scripts/worker-capacity.mjs "$SHOWBASE_TEST_WRANGLER" 500
+  cameras:
+    # The organizer's computer passes the cameras of the poker table on: an ordinary table and three bad lines.
+    name: cameras of a table
+    runs-on: ubuntu-latest
+    concurrency:
+      group: field-cameras-${{ github.ref }}
+      cancel-in-progress: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.13.1
+      - run: npm install --global pnpm@11.15.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node tests/cameras.stand.mjs 3 8
+      - run: node tests/cameras-line.mjs hidden
+      - run: node tests/cameras-line.mjs losses
+      - run: node tests/cameras-line.mjs narrow
+      - run: node tests/cameras-line.mjs weak
   evening:
     name: One lobby for a whole evening
     runs-on: ubuntu-latest

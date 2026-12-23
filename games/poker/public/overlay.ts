@@ -31,6 +31,7 @@ session.onFrame((frame) => {
 	document.documentElement.classList.toggle("transparent", !scene?.solid);
 	document.body.dataset.phase = g.phase;
 	camera.want(g.cameras);
+	camera.focus = g.turn;
 	camera.silence(!scene?.voices);
 	byId("line").replaceChildren(
 		...(g.phase === "setup" ? [] : [h("b", { text: `${chips(g.blinds.small)} / ${chips(g.blinds.big)}` }), h("span", { text: `анте ${chips(g.blinds.ante)}` }), h("span", { text: `Раздача ${g.hand}` })]));

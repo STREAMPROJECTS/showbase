@@ -401,6 +401,38 @@ body[data-page="table"] {
 .room-grid.with-rail {
 	grid-template-columns: minmax(0, 1fr) 340px;
 }
+.table-room {
+	display: grid;
+	grid-template-rows: minmax(0, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
+	min-height: 0;
+}
+.cameras {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px 12px;
+	margin: 0;
+	padding: 6px 12px;
+	background: var(--surface-2);
+	color: var(--yellow);
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-align: center;
+	text-wrap: balance;
+}
+.cameras[hidden] {
+	display: none;
+}
+.cameras button {
+	flex: none;
+	min-height: 32px;
+	padding: 0 12px;
+	border-radius: 10px;
+	font-size: 14px;
+}
 .table {
 	min-width: 0;
 	min-height: 0;
@@ -1657,6 +1689,24 @@ body[data-page="overlay"] {
 		grid-column: 1 / -1;
 	}
 }
+/* The name of a combination is longer than what the smallest phones have left beside the buttons. */
+@media (max-width: 380px) {
+	.combo-now {
+		display: flex;
+		align-items: baseline;
+		justify-content: center;
+		gap: 8px;
+		grid-row: 2;
+		grid-column: 1 / -1;
+	}
+	.combo-now[hidden] {
+		display: none;
+	}
+	.cameras {
+		padding: 5px 8px;
+		font-size: 13px;
+	}
+}
 /* A tall narrow table: the side chairs move up, the board takes the whole width. */
 @container (max-aspect-ratio: 1 / 1) or (
 	(max-width: 520px) and (min-height: 280px)
@@ -1839,6 +1889,73 @@ body[data-page="overlay"] {
 	}
 	.seated .deck {
 		min-height: 48px;
+	}
+}
+
+/* Less than that is no place for a slider: the ready bets and the exact amount stand one above the other. */
+@media (max-height: 520px) and (min-width: 561px) and (max-width: 900px) {
+	.dock {
+		gap: 4px 10px;
+		padding-inline: 8px;
+	}
+	.bets {
+		grid-template-columns: 36px minmax(0, 1fr) 36px;
+		gap: 4px;
+	}
+	.presets button {
+		min-width: 0;
+		padding: 0 2px;
+		font-size: 12px;
+	}
+	.bet-line {
+		display: contents;
+	}
+	.bet-line input[type="range"] {
+		display: none;
+	}
+	.presets {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-row: 1;
+	}
+	.step {
+		grid-row: 2;
+		width: 36px;
+		min-height: 32px;
+	}
+	.step:first-child {
+		grid-column: 1;
+	}
+	.step:last-child {
+		grid-column: 3;
+	}
+	.bet-head {
+		grid-row: 2;
+		grid-column: 2;
+	}
+	.bet-head input {
+		width: 100%;
+		text-align: center;
+	}
+	.moves {
+		gap: 5px;
+	}
+	.move {
+		min-height: 64px;
+		padding: 0 2px;
+		border-radius: 12px;
+	}
+	.move b {
+		font-size: 15px;
+	}
+	.move span {
+		font-size: 13px;
+	}
+}
+/* Which camera and how loud is chosen with the phone upright. */
+@media (max-height: 520px) and (min-width: 561px) and (max-width: 719px) {
+	.devices button:nth-child(n + 3) {
+		display: none;
 	}
 }
 

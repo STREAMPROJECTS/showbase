@@ -1,4 +1,5 @@
 // The sounds of the table, made on the spot: cards, chips, a knock for a check, the bell of one's own turn.
+import { gestures } from "./camera.js";
 import type { GameView } from "./table.js";
 
 type Effect = "card" | "chips" | "check" | "fold" | "turn" | "hurry" | "win" | "level";
@@ -13,7 +14,7 @@ export class Sounds {
 		this.volume = saved >= 0 && saved <= 1 ? saved : 0.6;
 		// A browser lets a page sound only after the person has touched it; OBS has no such rule.
 		const wake = () => void this.audio()?.resume().catch(() => {});
-		for (const name of ["pointerdown", "keydown"]) addEventListener(name, wake, { passive: true });
+		for (const name of gestures) addEventListener(name, wake, { passive: true });
 	}
 	private audio() {
 		if (typeof AudioContext !== "function") return undefined;

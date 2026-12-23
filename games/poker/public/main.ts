@@ -119,6 +119,25 @@ const own: Record<Kind, HTMLButtonElement> = {
 	video: iconButton("videoOff", "Включить камеру", () => turn("video"), "device"),
 	audio: iconButton("audioOff", "Включить микрофон", () => turn("audio"), "device"),
 };
+/** Nobody has to guess why there is no picture; the game itself goes on without the cameras. */
+const cameraNote = byId("cameras");
+function noteOf(g: GameView): string {
+	const filmed = camera.mine.video || camera.mine.audio || g.host.video || g.host.audio || g.chairs.some((c, slot) => slot !== seat() && (c?.video || c?.audio));
+	if (!filmed) return "";
+	if (camera.state === "connecting") return performance.now() - camera.since > 4000 ? "Подключаем камеры…" : "";
+	if (camera.state === "failed") return "Камеры не подключились: сеть не пускает прямое соединение. Игре это не мешает.";
+	if (camera.state === "full") return "Все места для камер заняты.";
+	if (camera.state === "on" && camera.level === 1) return "Связь слабая: видно только ведущего и того, кто ходит.";
+	if (camera.state === "on" && camera.level === 0) return "Связь слабая: остались только голоса.";
+	return "";
+}
+function cameraNews(g: GameView) {
+	const text = noteOf(g);
+	if (cameraNote.dataset.is === text) return;
+	cameraNote.dataset.is = text;
+	cameraNote.hidden = !text;
+	cameraNote.replaceChildren(h("span", { text }), ...(camera.state === "failed" ? [h("button", { type: "button", text: "Ещё раз", onclick: () => camera.retry() })] : []));
+}
 const devices = iconButton("gear", "Выбрать камеру и микрофон", () => deviceSheet(camera), "device");
 const soundButton = iconButton("sound", "Громкость", () => sheet({
 	title: "Громкость",
@@ -271,11 +290,12 @@ function draw() {
 	if (!g) return;
 	const place = seat();
 	const mine = you?.turn != null && !g.pause;
+	camera.focus = g.turn;
 	document.body.dataset.phase = g.phase;
 	document.body.dataset.mark = String(g.mark);
 	document.body.classList.toggle("mine", mine);
 	document.body.classList.toggle("seated", place >= 0 && g.phase === "play");
-	camera.want(g.cameras && (place >= 0 || session.role === "owner"));
+	camera.want(!out && g.cameras && (place >= 0 || session.role === "owner"));
 	if (place < 0 && session.role !== "owner") camera.leave();
 	header(g);
 	const sit = canSit(g);
@@ -307,7 +327,7 @@ function draw() {
 	panel.hidden = !railOpen;
 	byId("game").classList.toggle("with-rail", railOpen);
 	// What lies under the panel cannot be pressed or reached with the keyboard.
-	for (const under of [byId("table"), byId("dock"), byId("tools")]) under.inert = railOpen && narrow.matches;
+	for (const under of [byId("table"), cameraNote, byId("dock"), byId("tools")]) under.inert = railOpen && narrow.matches;
 	// An open list stays open: the panel is drawn anew when it closes.
 	if (railOpen && !(document.activeElement instanceof HTMLSelectElement && panel.contains(document.activeElement))) {
 		const shut = iconButton("cross", "Закрыть", toggleRail, "ghost narrow-only");
@@ -324,6 +344,7 @@ function tick() {
 	if (!g) return;
 	const now = session.now();
 	tickClocks(document, now);
+	cameraNews(g);
 	const left = g.stage === "bets" && g.until !== null ? Math.max(0, g.until - now) : null;
 	const mine = you?.turn != null && !g.pause;
 	ring.hidden = g.phase !== "play";
@@ -335,7 +356,7 @@ function tick() {
 	ring.style.setProperty("--left", left === null || !g.span ? "0" : String(Math.round((left / g.span) * 100)));
 	if (mine && left !== null) sounds.hurry(left);
 	const line = deck.querySelector<HTMLElement>(".words > p:only-child:not(.who-moves)");
-	if (line && g.phase === "play" && !g.pause && (g.stage === "done" || (g.stage === "wait" && !g.note)) && g.until !== null) line.textContent = soon(g);
+	if (line && g.phase === "play" && !g.pause && (g.stage === "done" || g.stage === "wait") && g.until !== null) line.textContent = soon(g);
 }
 setInterval(tick, 250);
 const update = calm(draw);
@@ -353,9 +374,15 @@ session.onFrame((frame) => {
 	if (fresh) draw();
 	else update();
 });
+/** This page is not in the lobby any more. */
+let out = false;
 session.onStatus((status) => {
+	out = status.state === "failed" || status.state === "signin";
 	if (status.state === "online") camera.online();
-	if (status.state === "failed" || status.state === "signin") {
+	if (status.state === "offline") camera.offline();
+	if (out) {
+		camera.leave();
+		camera.want(false);
 		byId("wait").hidden = true;
 		closeSheet();
 	}

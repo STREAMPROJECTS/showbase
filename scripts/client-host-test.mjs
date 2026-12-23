@@ -315,7 +315,8 @@ try {
 	await table.getByRole("button", { name: "Включить камеру" }).click();
 	await table.getByRole("button", { name: "Выключить камеру" }).waitFor({ timeout: 15000 });
 	// The picture goes to the program and is ready for the others at the table.
-	await table.getByText("Начать турнир").first().waitFor();
+	// In a narrow window the panel with «Начать турнир» is folded; what to do next is said under the table in any.
+	await table.locator("#dock").getByText("Посадите за стол хотя бы двоих.").waitFor();
 	assert.equal(await camera(table), "given");
 	if (process.env.SHOWBASE_SHOTS) await table.screenshot({ path: `${process.env.SHOWBASE_SHOTS}/program-table.png` });
 	await stopLobby();

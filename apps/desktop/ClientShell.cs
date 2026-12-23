@@ -1262,6 +1262,8 @@ namespace Showbase
                     bool device = e.PermissionKind == CoreWebView2PermissionKind.Camera || e.PermissionKind == CoreWebView2PermissionKind.Microphone;
                     e.State = device && SameOrigin(e.Uri) && SameOrigin(core.Source) && new Uri(core.Source).AbsolutePath == "/poker/"
                         ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                    // Remembered, the answer would hold for every page of this address; the program answers anew each time.
+                    e.SavesInProfile = false;
                 };
                 core.DownloadStarting += delegate(object s, CoreWebView2DownloadStartingEventArgs e) { e.Cancel = true; };
                 core.ContainsFullScreenElementChanged += delegate { FullScreen(core.ContainsFullScreenElement); };

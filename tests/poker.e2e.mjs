@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { after, before, describe } from "node:test";
 import { chromium } from "playwright-core";
 import { atOnce, browserArgs } from "./cloudflare.mjs";
@@ -30,9 +31,10 @@ async function room(t, options = {}) {
 	let host = await lab.host(device);
 	await host.ready("room_online");
 	const tickets = new Map(), errors = [];
-	async function open(url, viewport, name) {
+	async function open(url, viewport, name, prepare) {
 		const context = await browser.newContext({ viewport, permissions: ["camera", "microphone"] });
 		t.after(() => context.close());
+		if (prepare) await context.addInitScript(prepare);
 		await context.route("**/api/play-ticket", (route) => {
 			if (!name) return route.fulfill({ status: 401, json: { error: "Войдите через Twitch." } });
 			if (!tickets.has(name)) tickets.set(name, randomUUID());
@@ -53,7 +55,7 @@ async function room(t, options = {}) {
 		assert.deepEqual(errors, []);
 	});
 	return {
-		lab, open,
+		lab, open, device,
 		get host() { return host; },
 		owner: await open(host.links.local_owner, desktop),
 		relay: { stop: () => relay.stop(), start: async () => (relay = await lab.relay()) },
@@ -218,6 +220,87 @@ describe("the poker table with real browsers", { concurrency: atOnce(3) }, () =>
 		await Promise.all([...pages, desk].map((p) => sees(p, 2)));
 	});
 
+	test("cameras: back at once after a break, words when there is no way for them, off for whoever is out", { timeout: 100000 }, async (t) => {
+		const { owner, open, host, shot, device } = await room(t);
+		// The lines of these pages are in the test's hands: the game's channel can be cut, the way of the cameras closed.
+		const hold = () => {
+			const Real = RTCPeerConnection;
+			window.channels = [];
+			window.RTCPeerConnection = class extends Real {
+				constructor(options) {
+					super(window.walled ? { ...options, iceServers: [], iceTransportPolicy: "relay" } : options);
+					this.addEventListener("datachannel", (event) => window.channels.push(event.channel));
+				}
+			};
+			window.voices = [];
+			window.Audio = class extends Audio {
+				constructor(...source) {
+					super(...source);
+					if (!source.length) window.voices.push(this);
+				}
+			};
+			const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+			window.tracks = [];
+			navigator.mediaDevices.getUserMedia = async (wish) => {
+				const stream = await real(wish);
+				window.tracks.push(...stream.getTracks());
+				return stream;
+			};
+		};
+		const pages = await Promise.all(["Аня", "Борис"].map((name) => open(host.links.player, phone, name, hold)));
+		const [anna, boris] = pages;
+		await owner.waitForFunction(() => document.querySelectorAll("#rail .people li").length > 2);
+		await press(owner, "Рассадить случайно");
+		for (const page of pages) for (const what of ["Включить камеру", "Включить микрофон"]) await press(page, what);
+		await Promise.all(pages.map((page) => sees(page, 2)));
+		assert.equal(await anna.locator("#cameras").isVisible(), false);
+		// An iPhone keeps its own volume whatever a page sets: only silence reaches it.
+		const heard = () => anna.evaluate(() => window.voices.filter((voice) => voice.srcObject && !voice.muted).length);
+		assert.ok(await heard() > 0);
+		await press(anna, "Громкость");
+		const volume = anna.getByRole("slider", { name: "Стол и голоса" });
+		await volume.fill("0");
+		assert.equal(await heard(), 0);
+		await volume.fill("80");
+		assert.ok(await heard() > 0);
+		await anna.keyboard.press("Escape");
+		for (const end = Date.now() + 15000; (await host.stats()).rtc.ready < 2; await sleep(200)) assert.ok(Date.now() < end, "No direct line");
+		await sleep(1200);
+		const old = await anna.evaluate(() => {
+			window.old = [...document.querySelectorAll(".stage .tile video:not(.mirror)")].map((v) => v.srcObject).filter(Boolean)[0]?.id;
+			for (const channel of window.channels) channel.close();
+			return window.old;
+		});
+		assert.ok(old);
+		const cut = Date.now();
+		// The old picture would stay on the screen for a while: only a new one counts.
+		await anna.waitForFunction(() => [...document.querySelectorAll(".stage .tile video:not(.mirror)")].some((v) => !v.hidden && v.srcObject && v.srcObject.id !== window.old && v.videoWidth), undefined, { timeout: 12000 });
+		await boris.waitForFunction(() => document.querySelectorAll(".stage .chair.filmed").length === 2, undefined, { timeout: 12000 });
+		t.diagnostic(`cameras are back ${Date.now() - cut} ms after the break`);
+
+		// The same person, but nothing lets the cameras through: the page says so and the others do not wait for the voice.
+		await boris.evaluate(() => {
+			window.walled = true;
+			for (const channel of window.channels) channel.close();
+		});
+		await boris.locator("#cameras", { hasText: "Камеры не подключились" }).waitFor({ timeout: 30000 });
+		await shot(boris, "phone-no-cameras");
+		assert.equal(await boris.locator(".chair.own.filmed").count(), 1);
+		await anna.waitForFunction(() => document.querySelectorAll(".stage .chair.filmed").length === 1 && !document.querySelector(".chair:not(.own) .signs span"));
+		await boris.evaluate(() => (window.walled = false));
+		await press(boris, "Ещё раз");
+		await Promise.all(pages.map((page) => sees(page, 2)));
+		await boris.locator("#cameras").waitFor({ state: "hidden" });
+
+		// Out of the lobby is out of the picture, and the light of the camera goes out.
+		const db = new DatabaseSync(join(device.env.SHOWBASE_DATA, "room.sqlite"), { readOnly: true });
+		const guest = db.prepare("SELECT id FROM sessions WHERE role='player' AND name='Борис'").get();
+		db.close();
+		host.child.send({ kick: guest.id });
+		await boris.getByText("Ведущий убрал вас из лобби.").waitFor();
+		assert.deepEqual(await boris.evaluate(() => [...new Set(window.tracks.map((track) => track.readyState))]), ["ended"]);
+		await anna.waitForFunction(() => document.querySelectorAll(".stage .chair.filmed").length === 1);
+	});
 	test("the organizer plays with an operator's help: pause, break of the table, leaving, the end", { timeout: 80000 }, async (t) => {
 		const { owner, open, host, shot } = await room(t);
 		const operator = await open(host.links.admin, desktop);

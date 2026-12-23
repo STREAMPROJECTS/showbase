@@ -83,9 +83,10 @@ export function person(o: { name: string; slot: number; own: boolean; camera: Ca
 
 export async function deviceSheet(camera: CameraLine) {
 	const part = async (kind: "video" | "audio", label: string) => {
-		const list = await camera.devices(kind);
+		const { list, unnamed } = await camera.devices(kind);
+		const none = unnamed ? (kind === "video" ? "Сначала включите камеру" : "Сначала включите микрофон") : kind === "video" ? "Камера не найдена" : "Микрофон не найден";
 		const select = h("select", { "aria-label": label, disabled: !list.length },
-			...(list.length ? list.map((d) => h("option", { value: d.id, text: d.name, selected: d.chosen })) : [h("option", { text: kind === "video" ? "Камера не найдена" : "Микрофон не найден" })]));
+			...(list.length ? list.map((d) => h("option", { value: d.id, text: d.name, selected: d.chosen })) : [h("option", { text: none })]));
 		// Choosing a device means wanting it: it goes on with it.
 		select.addEventListener("change", () => void camera.turn(kind, true, select.value));
 		return h("label", { class: "field" }, h("span", { text: label }), select);

@@ -10,11 +10,13 @@ import type { Answer, Ask } from "./cameras.js";
 const cameraSlots = 9;
 const videoType = 96, audioType = 111;
 /** Kilobits a second for one camera. */
-const quality = { least: 90, first: 320, most: 480 };
+const quality = { least: 90, first: 250, most: 480 };
 /** What all cameras together may take of the organizer's line. */
 const uplink = Number(process.env.SHOWBASE_CAMERA_UPLINK_KBPS) || 20_000;
-/** A test may lose packets on purpose, one in so many. */
-const lose = Number(process.env.SHOWBASE_CAMERA_LOSS) || 0;
+/** No camera needs more than this, whatever its page sends, in kilobits a second. */
+const roof = { video: 1500, audio: 200 };
+/** Lost packets that go out again: to one page this many in so many milliseconds, fewer on a full line, and the same one only once. */
+const resend = { most: 12, full: 3, within: 200 };
 const say = (answer: Answer) => {
 	if (process.connected) process.send?.(answer);
 };
@@ -28,7 +30,7 @@ class Out {
 	private seqShift = 0;
 	private timeShift = 0;
 	/** The last packets, for those who have lost one. */
-	private readonly kept: (Buffer | undefined)[] = [];
+	private kept: (Buffer | undefined)[] = [];
 	readonly asked = new Map<number, number>();
 	constructor(readonly ssrc: number, private readonly keep: number, private readonly step: number) {}
 	/** Gives the packet its place in the endless stream. */
@@ -40,8 +42,6 @@ class Out {
 			this.source = source;
 			this.seqShift = (this.seq + 1 - seq) & 0xffff;
 			this.timeShift = (this.time + this.step - time) >>> 0;
-			this.kept.length = 0;
-			this.asked.clear();
 		}
 		const next = (seq + this.seqShift) & 0xffff;
 		packet.writeUInt16BE(next, 2);
@@ -63,21 +63,43 @@ class Out {
 	original(seq: number) {
 		return (seq - this.seqShift) & 0xffff;
 	}
+	/** What was filmed before is gone: a camera that is hidden or switched off is not asked for its past. */
 	clear() {
 		this.from = undefined;
+		this.kept = [];
+		this.asked.clear();
 	}
 }
 const pictures = Array.from({ length: cameraSlots }, (_, n) => new Out(0x5b000001 + n, 1024, 4500));
 const voices = Array.from({ length: cameraSlots }, (_, n) => new Out(0x5b000101 + n, 0, 960));
 const covered = Array.from({ length: cameraSlots }, () => ({ video: false, audio: false }));
+/** One camera as one watcher gets it: with a numbering of its own, so that a camera not sent for a while leaves no hole. */
+interface View {
+	on: boolean;
+	shift: number;
+	last: number;
+	/** Numbers before this one were not meant for this watcher. */
+	since: number;
+	/** What the watcher has told: packets it still misses and how far it has got; `lost0` and `high0` a second ago. */
+	lost: number;
+	high: number;
+	lost0: number;
+	high0: number;
+}
 const keyAsked: number[] = [];
 const keyWaits: (NodeJS.Timeout | undefined)[] = [];
 let focus: number | null = null;
 let target = quality.first;
+/** Where the organizer's line gave in last time, for how many seconds nobody tries to go beyond it, and how long it is well. */
+let ceiling = Number.POSITIVE_INFINITY, held = 0, calm = 60;
+/** What one camera may send now, in bytes a second. */
+let share = (roof.video * 1000) / 8;
 
 interface Page {
 	id: string;
 	n: number;
+	/** On the organizer's own computer: this page takes nothing of the line. */
+	local: boolean;
 	pc: PeerConnection;
 	slot: number | null;
 	sends: { video: boolean; audio: boolean };
@@ -88,10 +110,21 @@ interface Page {
 	got: { ssrc: number; high: number; cycles: number; first: number; count: number; expected: number; before: number; sr: number; srAt: number };
 	/** 2: all pictures; 1: only the one who is to act and the organizer; 0: voices only. */
 	level: number;
+	views: View[];
+	/** Bytes this camera may still send at once. */
+	credit: { video: number; audio: number; at: number };
+	/** What has been sent again of late. */
+	again: { at: number; left: number; sent: Set<number>; before: Set<number> };
+	/** Pictures sent to this page since the last look, the share of them it has lost, and what has come in kilobits a second. */
+	sent: { packets: number; bytes: number };
 	lost: number;
+	came: number;
+	/** Seconds in a row, and how many good ones it takes before more is tried. */
 	bad: number;
 	good: number;
 	patience: number;
+	/** The last try to send more has not proved itself yet. */
+	trying: boolean;
 	timer: NodeJS.Timeout;
 }
 const pages = new Map<string, Page>();
@@ -117,13 +150,58 @@ function forward(page: Page, kind: "video" | "audio", packet: Buffer) {
 	gotBytes += packet.length;
 	if (kind === "video") count(page, packet);
 	if (!page.sends[kind] || covered[slot]?.[kind]) return;
+	if (!affordable(page, kind, packet.length)) return;
 	const out = (kind === "video" ? pictures : voices)[slot] as Out;
-	if (out.take(page, packet) && kind === "video") key(slot);
-	for (const other of pages.values()) {
-		if (other === page || !other.open || (kind === "video" && !sees(other, slot))) continue;
-		if (lose && Math.random() * lose < 1) continue;
-		send(other.out[kind][slot], packet);
+	const fresh = out.take(page, packet);
+	if (kind === "audio") {
+		for (const other of pages.values()) if (other !== page && other.open) send(other.out.audio[slot], packet);
+		return;
 	}
+	if (fresh) key(slot);
+	for (const other of pages.values()) {
+		if (other === page || !other.open) continue;
+		const view = other.views[slot] as View;
+		if (sees(other, slot)) show(other, slot, view, packet);
+		else view.on = false;
+	}
+}
+const ahead = (a: number, b: number) => (a - b) & 0xffff;
+function show(page: Page, slot: number, view: View, packet: Buffer) {
+	const seq = packet.readUInt16BE(2);
+	if (!view.on) {
+		view.on = true;
+		view.since = seq;
+		view.shift = ahead(view.last + 1, seq);
+	}
+	const age = ahead(seq, view.since);
+	// Late, and from the time when this watcher did not get the camera.
+	if (age >= 0x8000) return;
+	// The numbers go round: the mark follows them at a distance.
+	if (age > 0x4000) view.since = ahead(seq, 0x2000);
+	const mine = (seq + view.shift) & 0xffff;
+	if (ahead(mine, view.last) < 0x8000) view.last = mine;
+	picture(page, slot, numbered(packet, mine));
+}
+function picture(page: Page, slot: number, packet: Buffer) {
+	page.sent.packets++;
+	page.sent.bytes += packet.length;
+	send(page.out.video[slot], packet);
+}
+function numbered(packet: Buffer, seq: number) {
+	const copy = Buffer.from(packet);
+	copy.writeUInt16BE(seq, 2);
+	return copy;
+}
+/** A page may be a changed one: whatever it sends, the line of the organizer is not filled with it. */
+function affordable(page: Page, kind: "video" | "audio", bytes: number) {
+	const { credit } = page;
+	const now = Date.now(), seconds = (now - credit.at) / 1000;
+	credit.at = now;
+	const most = { video: share, audio: (roof.audio * 1000) / 8 };
+	for (const one of ["video", "audio"] as const) credit[one] = Math.min(most[one], credit[one] + seconds * most[one]);
+	if (credit[kind] < bytes) return false;
+	credit[kind] -= bytes;
+	return true;
 }
 function count(page: Page, packet: Buffer) {
 	const { got } = page;
@@ -137,15 +215,15 @@ function count(page: Page, packet: Buffer) {
 		}
 	}
 }
-/** Asks the camera for a whole picture, at most twice a second. */
+/** Asks the camera for a whole picture, at most twice a second: it is large, and on a full line it only makes things worse. */
 function key(slot: number) {
 	if (keyWaits[slot]) return;
-	const wait = (keyAsked[slot] ?? 0) + 500 - Date.now();
+	const wait = (keyAsked[slot] ?? 0) + (calm < 3 ? 1000 : 500) - Date.now();
 	const ask = () => {
 		keyWaits[slot] = undefined;
-		keyAsked[slot] = Date.now();
 		const page = pictures[slot]?.from;
 		if (!page?.open) return;
+		keyAsked[slot] = Date.now();
 		const packet = Buffer.alloc(12);
 		packet.writeUInt32BE(0x81ce0002, 0);
 		packet.writeUInt32BE(1, 4);
@@ -158,7 +236,7 @@ function key(slot: number) {
 
 /** What a watcher answers: lost packets, a wish for a whole picture, how well the line does. */
 function feedback(page: Page, slot: number, packet: Buffer) {
-	const out = pictures[slot] as Out;
+	const out = pictures[slot] as Out, view = page.views[slot] as View;
 	for (let at = 0; at + 4 <= packet.length; ) {
 		const form = (packet[at] as number) & 31, kind = packet[at + 1] as number;
 		const end = Math.min(packet.length, at + 4 + packet.readUInt16BE(at + 2) * 4);
@@ -170,10 +248,13 @@ function feedback(page: Page, slot: number, packet: Buffer) {
 				for (let bit = 0; bit < 16; bit++) if (mask & (1 << bit)) missing.push((first + bit + 1) & 0xffff);
 			}
 			const upstream: number[] = [];
-			for (const seq of missing.slice(0, 200)) {
+			for (const wanted of missing.slice(0, 200)) {
+				const seq = ahead(wanted, view.shift);
+				if (!view.on || ahead(seq, view.since) >= 0x8000 || ahead(out.seq, seq) > 1000) continue;
 				const kept = out.again(seq);
-				if (kept) send(page.out.video[slot], kept);
-				else if (Date.now() - (out.asked.get(seq) ?? 0) > 60) {
+				if (kept) {
+					if (oncemore(page, slot * 65536 + seq)) picture(page, slot, numbered(kept, wanted));
+				} else if (Date.now() - (out.asked.get(seq) ?? 0) > 60) {
 					if (out.asked.size > 500) out.asked.clear();
 					out.asked.set(seq, Date.now());
 					upstream.push(out.original(seq));
@@ -191,9 +272,26 @@ function feedback(page: Page, slot: number, packet: Buffer) {
 		} else if (kind === 206 && (form === 1 || form === 4)) key(slot);
 		else if (kind === 200 || kind === 201)
 			for (let i = at + (kind === 200 ? 28 : 8), n = 0; n < form && i + 24 <= end; n++, i += 24)
-				if (packet.readUInt32BE(i) !== 0) page.lost = Math.max(page.lost, (packet[i + 4] as number) / 256);
+				if (packet.readUInt32BE(i) === out.ssrc) {
+					// The share in the same report belongs to the few packets since the last one: a single loss looks like a half.
+					view.lost = packet.readIntBE(i + 5, 3);
+					view.high = packet.readUInt32BE(i + 8);
+				}
 		at = end;
 	}
+}
+/** On a full line a lost packet that is sent again and again only pushes out the new ones. */
+function oncemore(page: Page, what: number) {
+	const { again } = page;
+	const now = Date.now();
+	if (now - again.at >= resend.within) {
+		page.again = { at: now, left: calm < 3 ? resend.full : resend.most, before: now - again.at < 2 * resend.within ? again.sent : new Set(), sent: new Set() };
+		return oncemore(page, what);
+	}
+	if (again.left <= 0 || again.sent.has(what) || again.before.has(what)) return false;
+	again.left--;
+	again.sent.add(what);
+	return true;
 }
 /** The sender's clock: sent back, it tells the page how far away this computer is. */
 function clock(page: Page, packet: Buffer) {
@@ -223,14 +321,17 @@ function open(ask: Extract<Ask, { t: "open" }>) {
 		return pc.addTrack(a);
 	};
 	const page: Page = {
-		id: ask.id, n: ask.n, pc, slot: ask.slot, sends: ask.sends, open: false,
+		id: ask.id, n: ask.n, local: ask.local, pc, slot: ask.slot, sends: ask.sends, open: false,
 		in: { video: video("video", true), audio: audio("audio", true) },
 		out: {
 			video: pictures.map((out, n) => video(`v${n}`, false, out.ssrc, n)),
 			audio: voices.map((out, n) => audio(`a${n}`, false, out.ssrc, n)),
 		},
 		got: { ssrc: 0, high: 0, cycles: 0, first: 0, count: 0, expected: 0, before: 0, sr: 0, srAt: 0 },
-		level: 2, lost: 0, bad: 0, good: 0, patience: 15,
+		level: 2, views: pictures.map(() => ({ on: false, shift: 0, last: 0, since: 0, lost: 0, high: 0, lost0: 0, high0: 0 })),
+		credit: { video: share, audio: (roof.audio * 1000) / 8, at: Date.now() },
+		again: { at: 0, left: 0, sent: new Set(), before: new Set() },
+		sent: { packets: 0, bytes: 0 }, lost: 0, came: 0, bad: 0, good: 0, patience: 15, trying: false,
 		timer: setTimeout(() => fail(page), 15_000),
 	};
 	pages.set(ask.id, page);
@@ -278,20 +379,57 @@ function close(id: string) {
 
 /** Once a second: every camera hears how it arrives and how much it may send. */
 function reports() {
-	const live = pictures.filter((out) => out.from?.open).length;
 	const watching = [...pages.values()].filter((page) => page.open);
-	const lines = Math.max(1, live * Math.max(1, watching.length - 1));
+	for (const page of watching) hear(page);
+	const far = watching.filter((page) => !page.local);
+	const lines = Math.max(1, far.reduce((n, page) => n + pictures.filter((out, slot) => out.from?.open && out.from !== page && sees(page, slot)).length, 0));
 	const limit = Math.min(quality.most, uplink / lines);
+	share = (Math.max(2 * quality.least, Math.min(roof.video, (2 * uplink) / lines)) * 1000) / 8;
 	// One weak line is that watcher's own; when half of the table loses packets, it is the organizer's line.
-	const losing = watching.filter((page) => page.lost > 0.05).length;
-	if (losing && losing * 2 >= watching.length - 1) target = Math.max(quality.least, target * 0.8);
-	else target = Math.min(limit, target * 1.05);
+	const losing = far.filter((page) => page.lost > 0.06).length;
+	const common = losing > 0 && losing * 2 >= far.length;
+	// Then everybody gets a coarser picture first. Pictures are taken away only when that has not helped.
+	const spare = common && target > quality.least * 1.05;
+	if (common) {
+		if (calm > 3) {
+			// What has come through is the width of the line, and a part of it stays free.
+			ceiling = Math.max(quality.least, Math.min(target, far.reduce((n, page) => n + page.came, 0) / lines) * 0.85);
+		}
+		calm = 0;
+		held = 30;
+		target = Math.min(ceiling, target * 0.75);
+	} else {
+		calm++;
+		// While half of the table gets no pictures, a quiet line says nothing about its width.
+		if (far.filter((page) => page.level < 2).length * 2 < Math.max(1, far.length)) {
+			if (target < ceiling) target = Math.min(ceiling, target * 1.05);
+			else if (--held <= 0) {
+				ceiling *= 1.1;
+				held = 10;
+			}
+		}
+	}
 	target = Math.max(quality.least, Math.min(limit, target));
 	for (const page of watching) {
-		adapt(page);
-		page.lost = 0;
+		if (!spare || page.level < 2) adapt(page);
+		page.sent = { packets: 0, bytes: 0 };
 		if (page.slot !== null && page.sends.video && page.got.ssrc) report(page, Math.round(target * 1000));
 	}
+}
+/** What the page has lost in this second and has not got again. While pictures go out and no news comes, the last word holds. */
+function hear(page: Page) {
+	let lost = 0, came = 0;
+	for (const view of page.views) {
+		lost += view.lost - view.lost0;
+		came += Math.max(0, view.high - view.high0);
+		view.lost0 = view.lost;
+		view.high0 = view.high;
+	}
+	const { packets, bytes } = page.sent;
+	if (came) {
+		page.lost = Math.max(0, Math.min(1, lost / came));
+		page.came = packets ? ((came - Math.max(0, lost)) * (bytes / packets) * 8) / 1000 : 0;
+	} else if (!packets) page.lost = page.came = 0;
 }
 function adapt(page: Page) {
 	if (page.lost > 0.12) {
@@ -299,19 +437,23 @@ function adapt(page: Page) {
 		if (++page.bad >= 4 && page.level > 0) {
 			page.level--;
 			page.bad = 0;
-			page.patience = Math.min(120, page.patience * 2);
+			// It was too early: the next try comes later.
+			if (page.trying) page.patience = Math.min(120, page.patience * 2);
+			page.trying = false;
 			say({ t: "level", id: page.id, n: page.n, level: page.level });
 		}
 		return;
 	}
 	page.bad = 0;
-	if (page.lost > 0.03 || page.level === 2) {
-		page.good = 0;
-		return;
+	page.good = page.lost > 0.03 ? 0 : page.good + 1;
+	if (page.good > 60) {
+		page.trying = false;
+		page.patience = 15;
 	}
-	if (++page.good < page.patience) return;
+	if (page.level === 2 || page.good < page.patience) return;
 	page.good = 0;
 	page.level++;
+	page.trying = true;
 	say({ t: "level", id: page.id, n: page.n, level: page.level });
 	for (const [slot, out] of pictures.entries()) if (out.from && sees(page, slot)) key(slot);
 }
@@ -358,8 +500,9 @@ process.on("message", (ask: Ask) => {
 		}
 		if (ask.t === "cover") {
 			covered[ask.slot] = { video: ask.video, audio: ask.audio };
-			// The watchers have missed a part: only a whole picture brings it back.
-			if (!ask.video) key(ask.slot);
+			// Shown again, the camera starts from a whole picture, and nothing of what it saw meanwhile is kept.
+			if (ask.video) pictures[ask.slot]?.clear();
+			if (ask.audio) voices[ask.slot]?.clear();
 			return;
 		}
 		if (ask.t === "stats") {

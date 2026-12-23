@@ -1,11 +1,13 @@
 // The page's side of the cameras: one connection to the organizer's computer, which passes on the pictures and the
 // voices of the others. The camera and the microphone are off until their owner presses the button, and go off at once.
 import type { CameraNews } from "../../../packages/sdk/index.js";
-import { cameraSlots } from "./table.js";
+import { cameraSlots, hostSlot } from "./table.js";
 
 export type Kind = "video" | "audio";
 export type CameraState = "off" | "connecting" | "on" | "unavailable" | "full" | "failed";
 const devices = { video: "showbase/camera", audio: "showbase/microphone" } as const;
+/** What browsers take for a wish of the person: Safari and Chrome do not agree about it. */
+export const gestures = ["pointerdown", "pointerup", "touchend", "click", "keydown"] as const;
 const remembered = (kind: Kind) => localStorage.getItem(devices[kind]) ?? "";
 
 /**
@@ -30,7 +32,11 @@ const problem = (error: unknown, kind: Kind) => {
 
 export class CameraLine {
 	state: CameraState = "off";
+	/** Since when. */
+	since = 0;
 	level = 2;
+	/** The chair that is to act: on a weak line only it and the organizer are still sent. */
+	focus: number | null = null;
 	readonly mine: Record<Kind, MediaStreamTrack | null> = { video: null, audio: null };
 	readonly speaking = new Set<number>();
 	private pc: RTCPeerConnection | undefined;
@@ -54,8 +60,8 @@ export class CameraLine {
 			say(text: string): void;
 		},
 	) {
-		// A page nobody has touched yet may not play sound; the first press anywhere lets it.
-		addEventListener("pointerdown", () => this.play(), true);
+		// A page nobody has touched yet may not play sound; the first press anywhere lets it. A finger counts only when it goes up.
+		for (const name of gestures) addEventListener(name, () => this.play(), true);
 	}
 	/** Whether this page should see the others at all. */
 	want(on: boolean) {
@@ -69,13 +75,25 @@ export class CameraLine {
 			this.set("off");
 		}
 	}
-	/** The room was lost and is back: the old connection may be dead with it. */
+	/** The room was lost and is back: for the organizer's computer this is a new page, and the old connection is closed there. */
 	online() {
-		if (this.wanted && this.pc?.connectionState !== "connected") {
-			this.tries = 0;
-			this.ask();
-		}
+		clearTimeout(this.away);
+		if (this.wanted) this.retry();
 		this.tell();
+	}
+	/** The room does not answer. Nobody sees the person any more, so after a while the camera's light goes out too. */
+	offline() {
+		clearTimeout(this.away);
+		this.away = setTimeout(() => {
+			if (this.mine.video || this.mine.audio) this.o.say("Лобби не отвечает. Камера и микрофон выключены.");
+			this.leave();
+		}, 120_000);
+	}
+	private away: ReturnType<typeof setTimeout> | undefined;
+	/** Once more from the beginning: the person has asked for it, or the room is back. */
+	retry() {
+		this.tries = 0;
+		this.ask();
 	}
 	private ask() {
 		clearTimeout(this.again);
@@ -91,12 +109,16 @@ export class CameraLine {
 		this.end();
 		if (!this.wanted) return;
 		this.set("failed");
-		if (this.tries++ < 6) this.again = setTimeout(() => this.ask(), Math.min(60_000, 3000 * 2 ** this.tries));
+		this.again = setTimeout(() => this.ask(), Math.min(120_000, 3000 * 2 ** ++this.tries));
 	}
 	private set(state: CameraState) {
 		if (state === this.state) return;
+		const was = this.state;
 		this.state = state;
-		this.o.changed();
+		this.since = performance.now();
+		// The others are told that somebody is filmed only while the picture can reach them.
+		if (state === "on" || was === "on") this.tell();
+		else this.o.changed();
 	}
 	news(news: CameraNews) {
 		if (news.level !== undefined) {
@@ -182,15 +204,16 @@ export class CameraLine {
 
 	// ---- what the others send ----
 	picture(slot: number): MediaStream | null {
+		// The last picture of a camera that is not sent now would stand still like a frozen person.
+		if (this.level < 2 && (this.level < 1 || (slot !== this.focus && slot !== hostSlot))) return null;
 		const stream = this.pictures[slot] ?? null;
 		return stream?.getTracks()[0]?.muted ? null : stream;
 	}
 	private hear(slot: number, track: MediaStreamTrack) {
 		const voice = new Audio();
 		voice.srcObject = new MediaStream([track]);
-		voice.volume = (this.volumes[slot] ?? 1) * this.master;
-		voice.muted = this.quiet;
 		this.voices[slot] = voice;
+		this.loud(slot);
 		void voice.play().catch(() => {});
 	}
 	private play() {
@@ -199,20 +222,27 @@ export class CameraLine {
 	volume(slot: number, value?: number) {
 		if (value !== undefined) {
 			this.volumes[slot] = value;
-			const voice = this.voices[slot];
-			if (voice) voice.volume = value * this.master;
+			this.loud(slot);
 		}
 		return this.volumes[slot] ?? 1;
 	}
 	/** All the voices together. */
 	loudness(value: number) {
 		this.master = value;
-		for (const [slot, voice] of this.voices.entries()) if (voice) voice.volume = (this.volumes[slot] ?? 1) * value;
+		for (const slot of this.voices.keys()) this.loud(slot);
+	}
+	private loud(slot: number) {
+		const voice = this.voices[slot];
+		if (!voice) return;
+		const volume = (this.volumes[slot] ?? 1) * this.master;
+		voice.volume = volume;
+		// An iPhone lets nobody but its buttons set the volume; silence it does allow.
+		voice.muted = this.quiet || volume === 0;
 	}
 	/** The scene of OBS is silent unless the organizer wants the voices there. */
 	silence(on: boolean) {
 		this.quiet = on;
-		for (const voice of this.voices) if (voice) voice.muted = on;
+		for (const slot of this.voices.keys()) this.loud(slot);
 	}
 	private listen() {
 		clearInterval(this.listening);
@@ -249,12 +279,21 @@ export class CameraLine {
 				);
 			const stream = await ask(true).catch((error) => {
 				// The chosen camera is not plugged in any more: any other one will do.
-				if (device && ["OverconstrainedError", "NotFoundError"].includes((error as DOMException).name)) return ask(false);
+				const { name } = error as DOMException;
+				if (device && ["OverconstrainedError", "NotFoundError"].includes(name)) return ask(false);
+				// Many phones open one camera at a time: the old one makes way for the other.
+				if (name === "NotReadableError" && this.mine[kind]) {
+					this.stop(kind);
+					return ask(true);
+				}
 				throw error;
 			});
 			track = stream.getTracks()[0];
 		} catch (error) {
-			if (press === this.press[kind]) this.o.say(problem(error, kind));
+			if (press === this.press[kind]) {
+				this.o.say(problem(error, kind));
+				this.tell();
+			}
 			return false;
 		}
 		if (!track) return false;
@@ -274,6 +313,8 @@ export class CameraLine {
 		};
 		await this.senders[kind]?.replaceTrack(track).catch(() => {});
 		if (kind === "video") await this.limit();
+		// The person wants to be seen: no waiting for the next attempt.
+		if (this.wanted && this.state === "failed") this.retry();
 		this.tell();
 		return true;
 	}
@@ -293,14 +334,18 @@ export class CameraLine {
 		this.tell();
 	}
 	private tell() {
-		this.o.send("cam", { video: this.mine.video !== null, audio: this.mine.audio !== null });
+		const on = this.state === "on";
+		this.o.send("cam", { video: on && this.mine.video !== null, audio: on && this.mine.audio !== null });
 		this.o.changed();
 	}
-	async devices(kind: Kind): Promise<{ id: string; name: string; chosen: boolean }[]> {
+	/** `unnamed`: there are devices, but the browser names them only after the first permission. */
+	async devices(kind: Kind): Promise<{ list: { id: string; name: string; chosen: boolean }[]; unnamed: boolean }> {
 		const all = (await navigator.mediaDevices?.enumerateDevices().catch(() => [])) ?? [];
 		const now = this.mine[kind]?.getSettings().deviceId ?? remembered(kind);
-		return all
-			.filter((d) => d.kind === (kind === "video" ? "videoinput" : "audioinput") && d.deviceId)
+		const mine = all.filter((d) => d.kind === (kind === "video" ? "videoinput" : "audioinput"));
+		const list = mine
+			.filter((d) => d.deviceId)
 			.map((d, i) => ({ id: d.deviceId, name: d.label || `${kind === "video" ? "Камера" : "Микрофон"} ${i + 1}`, chosen: d.deviceId === now }));
+		return { list, unnamed: !list.length && mine.length > 0 };
 	}
 }

@@ -8,7 +8,7 @@ import { negotiationServers, policy, stun, turnOnly } from "./rtc-config.js";
 
 type Sends = { video: boolean; audio: boolean };
 export type Ask =
-	| { t: "open"; id: string; n: number; slot: number | null; sends: Sends; servers: (string | IceServer)[]; relayOnly: boolean }
+	| { t: "open"; id: string; n: number; local: boolean; slot: number | null; sends: Sends; servers: (string | IceServer)[]; relayOnly: boolean }
 	| { t: "answer"; id: string; n: number; sdp: string }
 	| { t: "place"; id: string; slot: number | null; sends: Sends }
 	| { t: "cover"; slot: number; video: boolean; audio: boolean }
@@ -29,7 +29,6 @@ interface Watcher {
 	slot: number | null;
 	sends: Sends;
 	tell: (news: CameraNews) => void;
-	started: number[];
 }
 export class Cameras implements RoomCameras {
 	private child: ChildProcess | undefined;
@@ -37,7 +36,9 @@ export class Cameras implements RoomCameras {
 	private readonly covers = new Map<number, Sends>();
 	private focused: number | null = null;
 	private n = 0;
-	private crashes = 0;
+	/** When the process of the cameras fell, and when each page asked for its connection. */
+	private crashes: number[] = [];
+	private readonly started = new Map<string, number[]>();
 	private closed = false;
 	stats: Extract<Answer, { t: "stats" }> | undefined;
 	/** Without direct connections there is no way for a picture: the relay carries only the game. */
@@ -47,16 +48,20 @@ export class Cameras implements RoomCameras {
 		if (this.closed) return;
 		const old = this.pages.get(id);
 		const now = Date.now();
-		const started = [...(old?.started ?? []).filter((at) => now - at < 60_000), now];
-		if (!this.available || this.crashes > 5) return tell({ off: "unavailable" });
+		for (const [who, times] of this.started) if (now - (times.at(-1) ?? 0) > 60_000) this.started.delete(who);
+		const started = [...(this.started.get(id) ?? []).filter((at) => now - at < 60_000), now];
+		if (!this.available) return tell({ off: "unavailable" });
+		// It falls again and again: a pause, and then another try.
+		if (this.crashes.filter((at) => now - at < 600_000).length > 5) return tell({ off: "failed" });
 		if (!old && this.pages.size >= most) return tell({ off: "full" });
 		// A page that asks again and again only loads this computer.
 		if (started.length > 8) return tell({ off: "failed" });
-		const page: Watcher = { n: ++this.n, slot: old?.slot ?? null, sends: old?.sends ?? { video: false, audio: false }, tell, started };
+		this.started.set(id, started);
+		const page: Watcher = { n: ++this.n, slot: old?.slot ?? null, sends: old?.sends ?? { video: false, audio: false }, tell };
 		this.pages.set(id, page);
 		const { iceServers, turn } = negotiationServers();
 		this.ask({
-			t: "open", id, n: page.n, slot: page.slot, sends: page.sends,
+			t: "open", id, n: page.n, local, slot: page.slot, sends: page.sends,
 			servers: local ? [] : (iceServers as (string | IceServer)[]), relayOnly: !local && turnOnly,
 		});
 		page.tell = (news) => tell(news.offer && !local ? { ...news, ...(stun ? { stun } : {}), ...(turn ? { turn } : {}) } : news);
@@ -115,7 +120,7 @@ export class Cameras implements RoomCameras {
 			if (this.child !== child) return;
 			this.child = undefined;
 			if (this.closed) return;
-			this.crashes++;
+			this.crashes = [...this.crashes.slice(-9), Date.now()];
 			// The pages ask again by themselves; the next question starts a new process.
 			for (const page of this.pages.values()) page.tell({ off: "failed" });
 		};
