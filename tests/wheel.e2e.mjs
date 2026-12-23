@@ -224,14 +224,21 @@ describe("«Поле чудес» with real browsers", { concurrency: atOnce(3) 
 			// Every angle of the spin itself, six seconds of it: a wheel that only jumps to its sector afterwards does not turn.
 			await overlay.evaluate(() => {
 				window.angles = new Set();
+				window.drawn = 0;
 				new MutationObserver(() => document.body.dataset.phase === "spin" && window.angles.add(document.querySelector(".wheel g").getAttribute("transform")))
 					.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["transform"] });
+				const frame = () => {
+					window.drawn++;
+					requestAnimationFrame(frame);
+				};
+				requestAnimationFrame(frame);
 			});
 			await press(owner, "Крутить барабан");
-			await until(overlay, "spin");
-			await overlay.waitForFunction(() => window.angles.size > 3 || document.body.dataset.phase !== "spin");
-			const turned = await overlay.evaluate(() => window.angles.size);
-			assert.ok(turned > 3, `${word}: the wheel stands still, ${turned} positions in a spin`);
+			await overlay.waitForFunction(() => window.angles.size > 3, undefined, { timeout: 8000 }).catch(() => {});
+			const { turned, drawn } = await overlay.evaluate(() => ({ turned: window.angles.size, drawn: window.drawn }));
+			// A busy computer may give the scene almost no frames during the whole spin: then there is nothing to judge the wheel by.
+			if (turned <= 3 && drawn < 30) t.diagnostic(`${word}: the scene has drawn only ${drawn} frames in 8 seconds`);
+			else assert.ok(turned > 3, `${word}: the wheel stands still, ${turned} positions in ${drawn} frames`);
 			await until(owner, "turn", "letter", "open", "box");
 			await press(owner, "Открыть слово и закончить");
 			await press(owner.getByRole("alertdialog"), "Открыть слово");

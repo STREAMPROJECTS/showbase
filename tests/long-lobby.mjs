@@ -69,6 +69,9 @@ try {
 		}],
 		// Nobody is thrown out: three barrels are drawn with the site away, then it returns.
 		["сайт пропал на 5 секунд", async () => {
+			// The game goes on without the site only for those who are in directly: three players and the operator.
+			for (const end = Date.now() + 20000; (await host.stats()).rtc.ready < 4; await sleep(200))
+				assert.ok(Date.now() < end, "Somebody stays on the server though a direct way is open");
 			relay.child?.kill("SIGKILL");
 			await relay.stop();
 			await sleep(1000);
