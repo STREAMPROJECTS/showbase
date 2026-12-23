@@ -331,6 +331,10 @@ p.live-empty { color:var(--secondary); font-weight:620 }
 }
 .chips button[aria-pressed="true"] { background:var(--paper); border-color:var(--paper); color:var(--ink) }
 .editions { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr)); gap:30px 24px }
+/* Four games are one row of four or two rows of two, never three and a lonely one. */
+.editions:has(> :nth-child(4):last-child) { grid-template-columns:repeat(4,minmax(0,1fr)) }
+@media (max-width:1119px) { .editions:has(> :nth-child(4):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media (max-width:640px) { .editions:has(> :nth-child(4):last-child) { grid-template-columns:minmax(0,1fr) } }
 .game-tile { position:relative; padding:16px 16px 18px; border-radius:var(--r-card); background:var(--paper); color:var(--ink); transition:transform 220ms var(--spring),box-shadow 220ms }
 .game-tile .game-card { display:block }
 .game-tile .game-jacket {

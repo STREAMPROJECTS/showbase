@@ -112,7 +112,7 @@ function tile(g: Listing, m: Model) {
 		<button class="tile-card" type="button" data-act="go" data-tab="store" data-sub="game:${esc(g.id)}" aria-label="${esc(g.title)}">
 			<span class="tile-art"><img src="${sticker(g.id)}" alt=""></span>
 			<span class="tile-body"><small>${esc(g.category ?? "")}</small>${pixelTitle(g.title, "h3")}
-			<span class="tile-foot">${badge(g)}${owned ? `<span class="owned">${icon("check")}В библиотеке</span>` : g.players ? `<span class="players">${esc(g.players)}</span>` : ""}</span></span>
+			<span class="tile-foot">${owned ? `<span class="owned">${icon("check")}В библиотеке</span>` : badge(g)}${g.players ? `<span class="players">${esc(g.players)}</span>` : ""}</span></span>
 		</button>
 	</article>`;
 }
@@ -157,7 +157,7 @@ function store(m: Model) {
 			: ""
 	}
 	<div class="section-row"><h2>Все игры <span class="count">${games.length}</span></h2><div class="chips">${chips}</div></div>
-	<div class="tile-grid" id="store-grid">${storeGrid(m)}</div>`;
+	<div class="tile-room"><div class="tile-grid" id="store-grid">${storeGrid(m)}</div></div>`;
 }
 
 function storeGame(m: Model, id: string) {
