@@ -1234,7 +1234,7 @@ namespace Showbase
                 Line(LotomalField ? "Через сервер Showbase (закрытый пилот)." : "Напрямую к этому компьютеру. Сайт Showbase только знакомит игроков с Host, игра идёт между ними и этим компьютером.", 10, 54, Muted);
                 var guests = new DarkCheckBox
                 {
-                    Text = "Разрешить вход по коду в новые комнаты",
+                    Text = "Разрешить вход по коду в новые лобби",
                     Width = Span,
                     Height = 34,
                     Checked = Flag("guestOpen"),
@@ -1248,7 +1248,7 @@ namespace Showbase
                 Line("Когда вход по коду закрыт, новому игроку или зрителю нужна одноразовая ссылка на 5 минут.", 10, 44, Muted);
                 var list = new DarkCheckBox
                 {
-                    Text = "Показывать запущенную комнату в локальном списке лобби",
+                    Text = "Показывать лобби в открытом списке",
                     Width = Span,
                     Height = 38,
                     Checked = Flag("listed"),

@@ -127,7 +127,7 @@ if(!$LiveDemo){
     Write-Output 'PASS native account offers Twitch and has no credential fields'
     if($LiveDemo){
         Click-HostButton 'Настройки'
-        Click-HostButton 'Показывать запущенную комнату в локальном списке лобби'
+        Click-HostButton 'Показывать лобби в открытом списке'
     }
     Click-HostButton 'Лобби'
     Click-HostButton 'Создать лобби'
@@ -169,7 +169,7 @@ if(!$LiveDemo){
     [void](Find-HostElement 'Продолжить лобби')
     Click-HostButton 'Магазин'
     Click-HostButton 'Настройки'
-    Click-HostButton 'Разрешить вход по коду в новые комнаты'
+    Click-HostButton 'Разрешить вход по коду в новые лобби'
     Click-HostButton 'Лобби'
     Click-HostButton 'Создать новое'
     [void](Find-HostElement 'Открыть экран игрока')
