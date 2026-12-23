@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { constants, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { createServer as http } from "node:http";
 import { WebSocket } from "ws";
 import { address, cloudflare, hostEnv, wrangler } from "./cloudflare.mjs";
@@ -13,12 +13,23 @@ import { address, cloudflare, hostEnv, wrangler } from "./cloudflare.mjs";
 // seconds at a time. A person's computer starts the program as an ordinary one (docs/adr/0044-short-silence.md).
 if (process.env.CI && process.platform === "win32") setPriority(process.pid, constants.priority.PRIORITY_NORMAL);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * A free port that stays free until its owner starts. The system itself gives ports above 32767 to outgoing
+ * connections, and one of those took a port between the look and the start.
+ */
 export async function freePort() {
-	const s = createServer().listen(0, "127.0.0.1");
-	await once(s, "listening");
-	const port = s.address().port;
-	await new Promise((r) => s.close(r));
-	return port;
+	for (let tries = 0; ; tries++) {
+		const port = randomInt(20000, 32000);
+		const s = createServer().listen(port, "127.0.0.1");
+		try {
+			await once(s, "listening");
+		} catch (error) {
+			if (tries > 50) throw error;
+			continue;
+		}
+		await new Promise((r) => s.close(r));
+		return port;
+	}
 }
 // `within` runs the process somewhere else, e.g. in a network namespace of a field stand.
 export function processFor(entry, env, args = [], within = []) {
