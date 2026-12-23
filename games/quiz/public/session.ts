@@ -408,6 +408,9 @@ function fail(code: string) {
 }
 
 // ---- a direct channel to the organizer's computer ----
+// How long a silent channel is waited for. A phone between two masts or a computer that is busy for a moment says
+// "disconnected" after about six seconds, and mostly the same channel goes on right after it: nothing is lost then.
+const patience = 4000;
 class DirectChannel {
 	ended = false;
 	released = false;
@@ -417,6 +420,7 @@ class DirectChannel {
 	path: "relay" | "connecting" | "moving" | "direct" | "turn" = "relay";
 	pc: RTCPeerConnection | undefined;
 	dc: RTCDataChannel | undefined;
+	silence: ReturnType<typeof setTimeout> | undefined;
 	constructor(
 		readonly socket: Line,
 		readonly onText: (text: string) => void,
@@ -489,11 +493,13 @@ class DirectChannel {
 				dc.onerror = () => this.fail();
 			};
 			pc.onconnectionstatechange = () => {
-				if (
-					pc.connectionState === "failed" ||
-					pc.connectionState === "disconnected"
-				)
-					this.fail();
+				const state = pc.connectionState;
+				if (state === "failed") this.fail();
+				else if (state === "disconnected") this.silence ??= setTimeout(() => this.fail(), patience);
+				else if (state === "connected") {
+					clearTimeout(this.silence);
+					this.silence = undefined;
+				}
 			};
 			await pc.setRemoteDescription({ type: "offer", sdp });
 			await pc.setLocalDescription(await pc.createAnswer());
@@ -558,6 +564,7 @@ class DirectChannel {
 	}
 	close() {
 		this.ended = true;
+		clearTimeout(this.silence);
 		this.pc?.close();
 	}
 }

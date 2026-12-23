@@ -1,10 +1,14 @@
 // Signaling uses the authenticated room WebSocket. Game frames use the ordered DC.
 import type { Line } from "../../packages/protocol/thin-line.js";
 
+// How long a silent channel is waited for. A phone between two masts or a computer that is busy for a moment says
+// "disconnected" after about six seconds, and mostly the same channel goes on right after it: nothing is lost then.
+const patience = 4000;
 export class BrowserChannel {
 	private pc?: RTCPeerConnection;
 	private dc?: RTCDataChannel;
 	private ended = false;
+	private silence: ReturnType<typeof setTimeout> | undefined;
 	released = false;
 	/** The Host was told that this page listens to the direct channel from now on. */
 	asked = false;
@@ -87,11 +91,13 @@ export class BrowserChannel {
 				dc.onerror = () => this.fail();
 			};
 			pc.onconnectionstatechange = () => {
-				if (
-					pc.connectionState === "failed" ||
-					pc.connectionState === "disconnected"
-				)
-					this.fail();
+				const state = pc.connectionState;
+				if (state === "failed") this.fail();
+				else if (state === "disconnected") this.silence ??= setTimeout(() => this.fail(), patience);
+				else if (state === "connected") {
+					clearTimeout(this.silence);
+					this.silence = undefined;
+				}
 			};
 			await pc.setRemoteDescription({ type: "offer", sdp });
 			await pc.setLocalDescription(await pc.createAnswer());
@@ -159,6 +165,7 @@ export class BrowserChannel {
 	}
 	close() {
 		this.ended = true;
+		clearTimeout(this.silence);
 		this.pc?.close();
 	}
 }

@@ -166,7 +166,8 @@ async function room(t, game) {
 	}
 	const owner = await open(host.links.local_owner, "Owner");
 	const start = owner.getByRole("button", { name: "Начать игру" });
-	await start.waitFor();
+	// The counter, the module of our own checks, has another first screen.
+	if (game !== "showbase.test-game") await start.waitFor();
 	return {
 		links: host.links, open, owner, start, host, relay, data: device.env.SHOWBASE_DATA,
 		// The program keeps its local address over a restart; the organizer's page comes back by it.
@@ -349,6 +350,54 @@ for (const [width, height] of [
 		const metrics = await player.evaluate(() => window.testInfo);
 		t.diagnostic(JSON.stringify({ bytes: img.length, visible, ...metrics }));
 		assert.ok(visible && metrics.closes === 0 && !metrics.rejections.length, `The picture did not show, or the channel was lost: ${JSON.stringify(metrics)}\nAt the press:${asked}\nNow:${visible || (await seen())}`);
+	});
+
+/** Every direct channel of the page, and a way to say about one what a browser says when the line falls silent. */
+function watchedChannels() {
+	const Native = window.RTCPeerConnection;
+	window.channels = [];
+	window.RTCPeerConnection = class extends Native {
+		constructor(...args) {
+			super(...args);
+			window.channels.push(this);
+			this.addEventListener("datachannel", (e) => {
+				this.line = e.channel;
+			});
+		}
+		get connectionState() {
+			return this.said ?? super.connectionState;
+		}
+		say(state) {
+			this.said = state;
+			this.dispatchEvent(new Event("connectionstatechange"));
+		}
+	};
+}
+// "disconnected" is a silence, not an end: until 1.1.0 every page left a living channel at once and came back by a
+// new one, in the middle of a question.
+for (const id of ["quiz-board", "lotomal", "showbase.test-game"])
+	test(`${id}: a short silence keeps the direct channel, a long one brings a new one`, async (t) => {
+		const { links, open } = await room(t, id);
+		const player = await open(links.player, "PlayerQA", watchedChannels);
+		if (id === "showbase.test-game") {
+			await player.getByLabel("Имя", { exact: true }).fill("PlayerQA");
+			await player.getByRole("button", { name: "Войти" }).click();
+		}
+		const lines = () => player.evaluate(() => window.channels.map((pc) => pc.line?.readyState));
+		const settled = async (wanted, within) => {
+			for (const end = Date.now() + within; JSON.stringify(await lines()) !== JSON.stringify(wanted); await sleep(100))
+				assert.ok(Date.now() < end, `Expected ${wanted}, the channels are ${await lines()}`);
+		};
+		await settled(["open"], 20000);
+		await player.evaluate(() => window.channels[0].say("disconnected"));
+		await sleep(2000);
+		assert.deepEqual(await lines(), ["open"], "The page left the channel at the first silence");
+		await player.evaluate(() => window.channels[0].say("connected"));
+		// Longer than the page waits: the old alarm must be off.
+		await sleep(3500);
+		assert.deepEqual(await lines(), ["open"], "The page left a channel that had come back");
+		await player.evaluate(() => window.channels[0].say("disconnected"));
+		await settled(["closed", "open"], 20000);
 	});
 
 // Every answer with a part of a file comes a quarter of a second late, as from the other side of the world.

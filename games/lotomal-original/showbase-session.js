@@ -344,6 +344,9 @@
 	// ---- a direct channel to the organizer's computer ----
 	// Signaling goes over the room WebSocket; once the ordered Data Channel opens, game frames use it
 	// and the WebSocket to the Showbase server closes. Traffic then flows between the player and the organizer.
+	// How long a silent channel is waited for. A phone between two masts or a computer that is busy for a moment says
+	// "disconnected" after about six seconds, and mostly the same channel goes on right after it: nothing is lost then.
+	const patience = 4000;
 	class DirectChannel {
 		constructor(socket, receive, lost) {
 			this.socket = socket;
@@ -402,7 +405,13 @@
 					dc.onerror = () => this.fail();
 				};
 				pc.onconnectionstatechange = () => {
-					if (pc.connectionState === "failed" || pc.connectionState === "disconnected") this.fail();
+					const state = pc.connectionState;
+					if (state === "failed") this.fail();
+					else if (state === "disconnected") this.silence ??= setTimeout(() => this.fail(), patience);
+					else if (state === "connected") {
+						clearTimeout(this.silence);
+						this.silence = undefined;
+					}
 				};
 				await pc.setRemoteDescription({ type: "offer", sdp });
 				await pc.setLocalDescription(await pc.createAnswer());
@@ -459,6 +468,7 @@
 		}
 		close() {
 			this.ended = true;
+			clearTimeout(this.silence);
 			this.pc?.close();
 		}
 	}

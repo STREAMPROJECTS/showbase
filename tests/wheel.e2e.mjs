@@ -257,6 +257,9 @@ describe("«Поле чудес» with real browsers", { concurrency: atOnce(3) 
 		const hint = "Очень подробное задание. ".repeat(12).trim();
 		const { owner } = await room(t, Array.from({ length: 900 }, () => ({ word: "САМОВАР", hint })));
 		const size = (n) => owner.locator("#words h2 .count").filter({ hasText: new RegExp(`^${n}$`) }).waitFor();
+		// The page answers a press in a fifth of a second. Playwright alone takes five to find a button by its role among
+		// eighteen hundred of them, so here a button is found by its words.
+		const press = (page, name) => page.locator("button").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
 		await size(900);
 		await press(owner, "Добавить слова");
 		const lines = Array.from({ length: 100 }, () => `Маяк — ${hint}`.slice(0, 118)).join("\n");
