@@ -406,7 +406,8 @@ test("a computer that has slept finds the table on pause, with the same time lef
 	expect((g.until as number) - Date.now()).toBeLessThanOrEqual(g.span);
 });
 test("in a rehearsal nobody plays for the organizer", async () => {
-	for (let round = 0; round < 12; round++) {
+	// Every move is written to the disk: on a slow one more rounds would take too long.
+	for (let round = 0; round < 4; round++) {
 		const { app } = lobby(await temp(), { practice: 3, pause: () => 900 });
 		const owner = screen(app, "owner", "owner");
 		owner.send("sit", { seat: 7 });

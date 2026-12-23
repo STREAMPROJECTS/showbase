@@ -10,7 +10,7 @@ import type { Answer, Ask } from "./cameras.js";
 const cameraSlots = 9;
 const videoType = 96, audioType = 111;
 /** Kilobits a second for one camera. */
-const quality = { least: 90, first: 250, most: 480 };
+const quality = { least: 90, first: 160, most: 480 };
 /** What all cameras together may take of the organizer's line. */
 const uplink = Number(process.env.SHOWBASE_CAMERA_UPLINK_KBPS) || 20_000;
 /** No camera needs more than this, whatever its page sends, in kilobits a second. */
@@ -80,18 +80,27 @@ interface View {
 	last: number;
 	/** Numbers before this one were not meant for this watcher. */
 	since: number;
-	/** What the watcher has told: packets it still misses and how far it has got; `lost0` and `high0` a second ago. */
+	/** What the watcher has told and when: packets it still misses, how far it has got. */
 	lost: number;
 	high: number;
-	lost0: number;
-	high0: number;
+	told: number;
+	/** The same at the last look of this computer, and how many packets a second came between the two. */
+	seen: { lost: number; high: number; told: number };
+	flow: number;
 }
 const keyAsked: number[] = [];
 const keyWaits: (NodeJS.Timeout | undefined)[] = [];
 let focus: number | null = null;
 let target = quality.first;
-/** Where the organizer's line gave in last time, for how many seconds nobody tries to go beyond it, and how long it is well. */
-let ceiling = Number.POSITIVE_INFINITY, held = 0, calm = 60;
+/** What the organizer's line carries, as far as it is known, and for how many seconds nobody tries to go beyond it. */
+let ceiling = Number.POSITIVE_INFINITY, held = 0;
+/** Seconds since the line was too full, and for how many it has been so. */
+let calm = 60, full = 0;
+/** Every try to go beyond the known width costs everybody some seconds of bad pictures: after a failed one the next comes later. */
+const waits = { first: 30, most: 600 };
+let wait = waits.first, trying = false;
+/** Seconds with the coarsest picture there is. */
+let coarse = 0;
 /** What one camera may send now, in bytes a second. */
 let share = (roof.video * 1000) / 8;
 
@@ -276,6 +285,7 @@ function feedback(page: Page, slot: number, packet: Buffer) {
 					// The share in the same report belongs to the few packets since the last one: a single loss looks like a half.
 					view.lost = packet.readIntBE(i + 5, 3);
 					view.high = packet.readUInt32BE(i + 8);
+					view.told = Date.now();
 				}
 		at = end;
 	}
@@ -328,7 +338,7 @@ function open(ask: Extract<Ask, { t: "open" }>) {
 			audio: voices.map((out, n) => audio(`a${n}`, false, out.ssrc, n)),
 		},
 		got: { ssrc: 0, high: 0, cycles: 0, first: 0, count: 0, expected: 0, before: 0, sr: 0, srAt: 0 },
-		level: 2, views: pictures.map(() => ({ on: false, shift: 0, last: 0, since: 0, lost: 0, high: 0, lost0: 0, high0: 0 })),
+		level: 2, views: pictures.map(() => ({ on: false, shift: 0, last: 0, since: 0, lost: 0, high: 0, told: 0, seen: { lost: 0, high: 0, told: 0 }, flow: 0 })),
 		credit: { video: share, audio: (roof.audio * 1000) / 8, at: Date.now() },
 		again: { at: 0, left: 0, sent: new Set(), before: new Set() },
 		sent: { packets: 0, bytes: 0 }, lost: 0, came: 0, bad: 0, good: 0, patience: 15, trying: false,
@@ -388,60 +398,79 @@ function reports() {
 	// One weak line is that watcher's own; when half of the table loses packets, it is the organizer's line.
 	const losing = far.filter((page) => page.lost > 0.06).length;
 	const common = losing > 0 && losing * 2 >= far.length;
-	// Then everybody gets a coarser picture first. Pictures are taken away only when that has not helped.
-	const spare = common && target > quality.least * 1.05;
 	if (common) {
 		if (calm > 3) {
-			// What has come through is the width of the line, and a part of it stays free.
-			ceiling = Math.max(quality.least, Math.min(target, far.reduce((n, page) => n + page.came, 0) / lines) * 0.85);
+			if (trying) wait = Math.min(waits.most, wait * 2);
+			trying = false;
+			full = 0;
+		}
+		// The cameras need a second to follow, and the news another one: no haste with the next step.
+		if (full++ % 2 === 0) {
+			// What comes through a full line is its width, and a part of it stays free.
+			const width = far.reduce((n, page) => n + page.came, 0) / lines;
+			ceiling = Math.max(quality.least, Math.min(ceiling, target, width * 0.85));
+			target = Math.min(ceiling, target * 0.8);
 		}
 		calm = 0;
-		held = 30;
-		target = Math.min(ceiling, target * 0.75);
+		held = wait;
 	} else {
 		calm++;
 		// While half of the table gets no pictures, a quiet line says nothing about its width.
 		if (far.filter((page) => page.level < 2).length * 2 < Math.max(1, far.length)) {
-			if (target < ceiling) target = Math.min(ceiling, target * 1.05);
+			if (target < ceiling) target = Math.min(ceiling, target * 1.04);
 			else if (--held <= 0) {
-				ceiling *= 1.1;
+				ceiling *= 1.05;
 				held = 10;
+				trying = true;
 			}
 		}
+		if (ceiling > quality.most) wait = waits.first;
 	}
 	target = Math.max(quality.least, Math.min(limit, target));
+	coarse = target > quality.least * 1.05 ? 0 : coarse + 1;
+	// Everybody gets a coarser picture first. Pictures are taken away only when that has not helped.
+	const spare = common && coarse < 5;
+	// Somebody has got more pictures a while ago, and now the line is full: that was too much for it.
+	const early = common && far.find((page) => page.trying && page.level > 0);
+	if (early) less(early);
 	for (const page of watching) {
 		if (!spare || page.level < 2) adapt(page);
 		page.sent = { packets: 0, bytes: 0 };
 		if (page.slot !== null && page.sends.video && page.got.ssrc) report(page, Math.round(target * 1000));
 	}
 }
-/** What the page has lost in this second and has not got again. While pictures go out and no news comes, the last word holds. */
+/** What the page has lost of late and has not got again. While pictures go out and no news comes, the last word holds. */
 function hear(page: Page) {
-	let lost = 0, came = 0;
-	for (const view of page.views) {
-		lost += view.lost - view.lost0;
-		came += Math.max(0, view.high - view.high0);
-		view.lost0 = view.lost;
-		view.high0 = view.high;
-	}
 	const { packets, bytes } = page.sent;
-	if (came) {
-		page.lost = Math.max(0, Math.min(1, lost / came));
-		page.came = packets ? ((came - Math.max(0, lost)) * (bytes / packets) * 8) / 1000 : 0;
-	} else if (!packets) page.lost = page.came = 0;
+	let lost = 0, came = 0, flow = 0;
+	for (const view of page.views) {
+		const { seen } = view;
+		const more = view.high - seen.high, gone = view.lost - seen.lost, seconds = (view.told - seen.told) / 1000;
+		// The watchers report when they like, after half a second or after two.
+		if (more > 0 && seconds > 0) {
+			lost += gone;
+			came += more;
+			view.flow = seen.told ? Math.max(0, more - Math.max(0, gone)) / seconds : 0;
+			view.seen = { lost: view.lost, high: view.high, told: view.told };
+		} else if (!view.on || Date.now() - view.told > 3000) view.flow = 0;
+		flow += view.flow;
+	}
+	if (came) page.lost = Math.max(0, Math.min(1, lost / came));
+	else if (!packets) page.lost = 0;
+	if (packets) page.came = (flow * (bytes / packets) * 8) / 1000;
+}
+function less(page: Page) {
+	page.level--;
+	page.bad = page.good = 0;
+	// It was too early: the next try comes later.
+	if (page.trying) page.patience = Math.min(300, page.patience * 2);
+	page.trying = false;
+	say({ t: "level", id: page.id, n: page.n, level: page.level });
 }
 function adapt(page: Page) {
 	if (page.lost > 0.12) {
 		page.good = 0;
-		if (++page.bad >= 4 && page.level > 0) {
-			page.level--;
-			page.bad = 0;
-			// It was too early: the next try comes later.
-			if (page.trying) page.patience = Math.min(120, page.patience * 2);
-			page.trying = false;
-			say({ t: "level", id: page.id, n: page.n, level: page.level });
-		}
+		if (++page.bad >= 4 && page.level > 0) less(page);
 		return;
 	}
 	page.bad = 0;

@@ -1,5 +1,5 @@
 // Cameras of one table over bad lines: what the people at the table still see. Real Chrome pages, the real camera process.
-// node tests/cameras-line.mjs narrow|losses|weak|hidden
+// node tests/cameras-line.mjs narrow|losses|weak|hidden ['{"rate":700}'] — the second word changes the line, only to look.
 import { lab, wait } from "./fixtures/camera-lab.mjs";
 
 const lines = {
@@ -12,6 +12,7 @@ const lines = {
 };
 const name = process.argv[2] ?? "narrow";
 const { people, line } = lines[name];
+Object.assign(line, JSON.parse(process.argv[3] ?? "{}"));
 let bad = 0;
 const check = (ok, text) => { console.log(ok ? "PASS" : "FAIL", text); if (!ok) bad++; };
 const table = await lab({ line });
@@ -42,10 +43,11 @@ try {
 	if (name === "narrow" || name === "losses") {
 		const all = await watch(60);
 		// The width of the line becomes known when it is full for the first time.
-		const known = all.slice(3).flatMap((x) => x.fps.flat());
+		const known = all.slice(5).flatMap((x) => x.fps.flat()), first = Math.max(...all.slice(0, 5).map((x) => x.fps.flat()).map((row) => row.filter((fps) => fps === 0).length));
 		const least = Math.min(...known), mean = known.reduce((a, b) => a + b, 0) / known.length;
 		check(all.every((x) => Object.values(x.levels).every((l) => l === 2)), "nobody loses the pictures");
-		check(least >= 6 && mean >= 14, `the pictures move all the time: at least ${least}, on average ${mean.toFixed(1)} a second`);
+		check(first <= 1, `while the width of the line is being found, at most one picture stands still for four seconds: ${first}`);
+		check(least >= 8 && mean >= 14, `the pictures move all the time: at least ${least}, on average ${mean.toFixed(1)} a second`);
 	} else if (name === "weak") {
 		let low = 2, others = 2, back;
 		const steps = [];
