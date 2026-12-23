@@ -78,13 +78,14 @@ export class CameraLine {
 	/** The room was lost and is back: for the organizer's computer this is a new page, and the old connection is closed there. */
 	online() {
 		clearTimeout(this.away);
+		this.away = undefined;
 		if (this.wanted) this.retry();
 		this.tell();
 	}
 	/** The room does not answer. Nobody sees the person any more, so after a while the camera's light goes out too. */
 	offline() {
-		clearTimeout(this.away);
-		this.away = setTimeout(() => {
+		// Every attempt that fails says so again: the time goes from the first of them.
+		this.away ??= setTimeout(() => {
 			if (this.mine.video || this.mine.audio) this.o.say("Лобби не отвечает. Камера и микрофон выключены.");
 			this.leave();
 		}, 120_000);
@@ -328,6 +329,9 @@ export class CameraLine {
 	}
 	/** The person has left the table: nothing of them is sent any more. */
 	leave() {
+		// A camera the browser is still opening is not wanted any more either.
+		this.press.video++;
+		this.press.audio++;
 		if (!this.mine.video && !this.mine.audio) return;
 		this.stop("video");
 		this.stop("audio");

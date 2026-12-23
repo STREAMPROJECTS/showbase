@@ -127,6 +127,7 @@ function noteOf(g: GameView): string {
 	if (camera.state === "connecting") return performance.now() - camera.since > 4000 ? "Подключаем камеры…" : "";
 	if (camera.state === "failed") return "Камеры не подключились: сеть не пускает прямое соединение. Игре это не мешает.";
 	if (camera.state === "full") return "Все места для камер заняты.";
+	if (camera.state === "unavailable") return "Здесь нет прямой связи для камер, поэтому вы играете без них.";
 	if (camera.state === "on" && camera.level === 1) return "Связь слабая: видно только ведущего и того, кто ходит.";
 	if (camera.state === "on" && camera.level === 0) return "Связь слабая: остались только голоса.";
 	return "";
