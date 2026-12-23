@@ -134,7 +134,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		await cold.goto(origin + "/#home", { waitUntil: "commit" });
 		await cold.locator(".discovery").getByText("Доступно", { exact: true }).first().waitFor();
 		assert.ok(await cold.locator("#navigation a").count() > 0);
-		assert.equal(await cold.locator(".game-ticket img").count(), 3);
+		assert.equal(await cold.locator(".game-ticket img").count(), 4);
 		const input = cold.getByLabel("Код лобби", { exact: true });
 		await input.fill("A1B2");
 		await input.evaluate(el => el.setSelectionRange(2, 2));
@@ -142,7 +142,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 		// Nobody plays now: the home page keeps quiet about it, the page of lobbies says so.
 		await cold.locator("#live-list .empty").waitFor({ state: "attached" });
 		assert.equal(await cold.locator(".community").isVisible(), false);
-		assert.deepEqual(await cold.locator(".ticker-row").first().locator(".fact:visible b").allTextContents(), ["3"]);
+		assert.deepEqual(await cold.locator(".ticker-row").first().locator(".fact:visible b").allTextContents(), ["4"]);
 		assert.equal(await input.inputValue(), "A1B2");
 		assert.ok(await input.evaluate(el => document.activeElement === el && el.selectionStart === 2));
 	} finally {
@@ -184,7 +184,7 @@ test("Alpha discovery, account, library, installer, guest room and responsive na
 	await p.getByRole("heading", { name: "Скачать Showbase Host", level: 1 }).waitFor();
 	await page("catalog", "Каталог игр");
 	// Every game is out: there is nothing to choose from, so there are no buttons for it.
-	assert.equal(await p.locator(".game-card").count(), 3);
+	assert.equal(await p.locator(".game-card").count(), 4);
 	assert.equal(await p.locator("[data-status]").count(), 0);
 	await p.locator(".game-card", { hasText: "Поле чудес" }).click();
 	await p.getByRole("heading", { name: "Поле чудес", exact: true }).waitFor();
